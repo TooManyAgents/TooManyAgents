@@ -34,7 +34,8 @@ import toomanyagents.wards.Wards;
 
 /** Shows every station's and ward's area as an outline, with its name. View only; nothing is ever edited here. */
 public final class SurveyMode {
-    private static final int WARD = 0xEEDDAD;
+    // Prismarine for a ward that's on, grey for one that's off.
+    private static final int WARD_ON = 0x7FD8C4, WARD_OFF = 0x8A8A8A;
     private static final float FILL = 0.16F;
     private static SurveyMode instance;
     // Lines and faces draw straight to the main target so they also show under Fabulous graphics.
@@ -127,15 +128,17 @@ public final class SurveyMode {
         return boxes.stream().filter(box -> box.dimension().equals(dimension)).toList();
     }
 
-    /** Active wards in this dimension; one that's off protects nothing, so it isn't shown. */
+    /** Wards in this dimension, on or off. */
     private List<Wards.Ward> wards() {
         var client = Minecraft.getInstance();
         if (!on || client.level == null) return List.of();
         String dimension = client.level.dimension().location().toString();
-        return wards.stream().filter(ward -> ward.active() && ward.dimension().equals(dimension)).toList();
+        return wards.stream().filter(ward -> ward.dimension().equals(dimension)).toList();
     }
 
     private static AABB area(Wards.Ward ward) { return AABB.encapsulatingFullBlocks(ward.min(), ward.max()); }
+
+    private static int color(Wards.Ward ward) { return ward.active() ? WARD_ON : WARD_OFF; }
 
     private void tick(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
@@ -156,26 +159,26 @@ public final class SurveyMode {
         // Every area's sides get a translucent fill in its own color, under the same outlines.
         var faces = buffers.getBuffer(FACES);
         for (var box : shown) faces(pose, faces, box.area().inflate(0.004).move(camera.reverse()), box.color());
-        for (var ward : wards) faces(pose, faces, area(ward).inflate(0.004).move(camera.reverse()), WARD);
+        for (var ward : wards) faces(pose, faces, area(ward).inflate(0.004).move(camera.reverse()), color(ward));
         buffers.endBatch(FACES);
 
         var lines = buffers.getBuffer(LINES);
         for (var box : shown) outline(pose, lines, box.area().inflate(0.004).move(camera.reverse()), box.color(), 0.85F);
-        for (var ward : wards) outline(pose, lines, area(ward).inflate(0.004).move(camera.reverse()), WARD, 0.85F);
+        for (var ward : wards) outline(pose, lines, area(ward).inflate(0.004).move(camera.reverse()), color(ward), 0.85F);
         linkedScreens(pose,lines,camera,shown);
         buffers.endBatch(LINES);
 
         // Faint copies through blocks keep areas readable behind walls and floors.
         var ghosts = buffers.getBuffer(GHOST_LINES);
         for (var box : shown) outline(pose, ghosts, box.area().inflate(0.004).move(camera.reverse()), box.color(), 0.18F);
-        for (var ward : wards) outline(pose, ghosts, area(ward).inflate(0.004).move(camera.reverse()), WARD, 0.18F);
+        for (var ward : wards) outline(pose, ghosts, area(ward).inflate(0.004).move(camera.reverse()), color(ward), 0.18F);
         buffers.endBatch(GHOST_LINES);
 
         for (var ward : wards) {
             var area = area(ward);
             var at = new Vec3(area.getCenter().x, area.maxY + 0.3, area.getCenter().z);
             float alpha = (float) Math.clamp((48 - at.distanceTo(camera)) / 8, 0, 1);
-            if (alpha > 0) label(pose, buffers, event, camera, at, Component.literal("Ward").withColor(WARD), alpha);
+            if (alpha > 0) label(pose, buffers, event, camera, at, Component.literal(ward.active() ? "Ward" : "Ward - off").withColor(color(ward)), alpha);
         }
 
         for (var box : shown) {

@@ -590,7 +590,7 @@ final class CameraCapture {
      */
     private static Resources load() {
         try {
-            // Models for blocks the game draws in code: BlueMap's for block entities and ours for the ward.
+            // Models for blocks the game draws in code: BlueMap's for block entities.
             // They are kept outside assets/ so the game itself never loads them.
             var own = ModList.get().getModFileById("too_many_agents").getFile().getSecureJar().getRootPath();
             var roots = new ArrayList<Path>();

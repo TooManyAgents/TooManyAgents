@@ -1,0 +1,16 @@
+{
+  "variants": {
+    "active=true,axis=z,pressed=false": {"model": "too_many_agents:block/ward"},
+    "active=true,axis=x,pressed=false": {"model": "too_many_agents:block/ward", "y": 90},
+    "active=true,axis=y,pressed=false": {"model": "too_many_agents:block/ward", "x": 90},
+    "active=true,axis=z,pressed=true": {"model": "too_many_agents:block/ward_pressed"},
+    "active=true,axis=x,pressed=true": {"model": "too_many_agents:block/ward_pressed", "y": 90},
+    "active=true,axis=y,pressed=true": {"model": "too_many_agents:block/ward_pressed", "x": 90},
+    "active=false,axis=z,pressed=false": {"model": "too_many_agents:block/ward_off"},
+    "active=false,axis=x,pressed=false": {"model": "too_many_agents:block/ward_off", "y": 90},
+    "active=false,axis=y,pressed=false": {"model": "too_many_agents:block/ward_off", "x": 90},
+    "active=false,axis=z,pressed=true": {"model": "too_many_agents:block/ward_off_pressed"},
+    "active=false,axis=x,pressed=true": {"model": "too_many_agents:block/ward_off_pressed", "y": 90},
+    "active=false,axis=y,pressed=true": {"model": "too_many_agents:block/ward_off_pressed", "x": 90}
+  }
+}

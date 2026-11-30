@@ -110,7 +110,6 @@ public final class ClientControls {
         new toomanyagents.ui.AgentKey(modBus, () -> service.get(), avatars, id -> openChatOnTick = id);
         new toomanyagents.ui.BowCasting(modBus, () -> service.get(), this::managed);
         toomanyagents.ui.SpawnGhost.register();
-        toomanyagents.ui.WardRenderer.register(modBus);
         new toomanyagents.ui.UnownedBodiesPrompt(service);
     }
 
@@ -261,7 +260,7 @@ public final class ClientControls {
         var client=Minecraft.getInstance();var agents=service.get();
         var block=client.level.getBlockEntity(pos);
         String dimension=client.level.dimension().location().toString();
-        if(client.level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.WardBlock) {
+        if(client.level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.GuardianWardBlock) {
             var row=JsonState.array(JsonState.obj(agents.projects(),"world"),"wards").asList().stream().map(JsonElement::getAsJsonObject)
                 .filter(r -> { var w=toomanyagents.wards.Wards.Ward.of(r); return w.dimension().equals(dimension) && w.pos().equals(pos); }).findFirst();
             // Anyone may change it.
@@ -435,7 +434,7 @@ public final class ClientControls {
                         var block=client.level.getBlockEntity(pos);
                         if(action.equals("station") && !(block instanceof toomanyagents.stations.StationBlockEntity)
                             || action.equals("project_block") && !(block instanceof toomanyagents.stations.ProjectBlockEntity)
-                            || action.equals("ward") && !(block instanceof toomanyagents.wards.WardBlockEntity))
+                            || action.equals("ward") && !(client.level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.GuardianWardBlock))
                             throw new IllegalArgumentException("The requested block is not loaded at that position.");
                         openBlock(pos);
                     }

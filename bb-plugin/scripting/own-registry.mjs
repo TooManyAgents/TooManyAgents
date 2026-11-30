@@ -2,7 +2,7 @@
 // native IDs are mapped by full resource name by item-wire.mjs.
 export function ownItems(vanilla) {
   const first = Math.max(...vanilla.map(item => item.id)) + 1;
-  return [['screen', 'Screen', 64], ['station', 'Station', 64], ['project_block', 'Project', 64], ['summoning_bow', 'Soul Bow', 1], ['ward', 'Ward', 64], ['spawn_bow', 'Spawn Bow', 1]]
+  return [['screen', 'Screen', 64], ['station', 'Station', 64], ['project_block', 'Project', 64], ['summoning_bow', 'Soul Bow', 1], ['guardian_ward', 'Guardian Ward', 64], ['spawn_bow', 'Spawn Bow', 1]]
     .map(([name, displayName, stackSize], index) => ({ id: first + index, name: `too_many_agents:${name}`, stackSize, displayName }));
 }
 
@@ -24,7 +24,7 @@ export function extraItems(guest, nativeNames, stackSizes) {
 // Blocks beyond vanilla, ours and other mods', use the native state IDs, properties and per-state collision boxes observed at script begin.
 // The game lists them in ID order, each block's states after the last's. One that doesn't fit is left out, unless it is ours.
 export function withOwnBlocks(data, observed, nativeItems, stackSizes) {
-  const names = new Set(['too_many_agents:station', 'too_many_agents:project_block', 'too_many_agents:ward']);
+  const names = new Set(['too_many_agents:station', 'too_many_agents:project_block', 'too_many_agents:guardian_ward']);
   if (!Array.isArray(observed) || observed.length < names.size) throw new Error('Missing native station block registry');
   const extra = extraItems(data.itemsArray, nativeItems, stackSizes);
   const itemsArray = [...data.itemsArray, ...extra];

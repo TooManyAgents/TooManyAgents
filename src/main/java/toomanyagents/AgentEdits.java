@@ -19,7 +19,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.neoforged.neoforge.event.level.ExplosionEvent;
-import toomanyagents.wards.WardBlock;
+import toomanyagents.wards.GuardianWardBlock;
 import toomanyagents.wards.Wards;
 
 /**
@@ -87,8 +87,10 @@ public final class AgentEdits {
     public static boolean before(Level level, BlockPos pos, BlockState next) {
         if (!(level instanceof ServerLevel server) || agent == null) return true;
         var now = level.getBlockState(pos);
+        // No agent switches, breaks or places a ward.
+        if (now.getBlock() instanceof GuardianWardBlock) { warded++; return false; }
         if (now.getBlock() == next.getBlock()) { pending.push(UNKEPT); return true; }
-        if (next.getBlock() instanceof WardBlock) return false;
+        if (next.getBlock() instanceof GuardianWardBlock) return false;
         if (Wards.locked(server, pos)) { warded++; return false; }
         if (!creative || !keeping(server.getServer()) || dropped.getOrDefault(agent, -1) == turn) { pending.push(UNKEPT); return true; }
         // A container spills what it holds as it goes, so it comes back empty rather than holding a second copy.

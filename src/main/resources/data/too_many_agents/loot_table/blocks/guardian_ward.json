@@ -6,7 +6,7 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "too_many_agents:ward"
+          "name": "too_many_agents:guardian_ward"
         }
       ],
       "conditions": [

@@ -670,6 +670,8 @@ public final class AgentHands extends FakePlayer {
             // loaded-line and visible-face checks, including partial block shapes.
             hit = new BlockHitResult(Vec3.atLowerCornerOf(pos).add(cursorPos), hit.getDirection(), pos, false);
         }
+        // Only a player's hand switches a ward.
+        if (toomanyagents.wards.GuardianWardBlock.onButton(level().getBlockState(pos), pos, hit)) throw error("block_is_warded");
         if (!getItemInHand(hand).isItemEnabled(level().enabledFeatures())) throw error("item_is_disabled");
         BlockPlaceContext placement = null;
         if (getItemInHand(hand).getItem() instanceof net.minecraft.world.item.BlockItem) {

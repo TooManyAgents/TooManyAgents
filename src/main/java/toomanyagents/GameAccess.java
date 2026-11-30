@@ -666,7 +666,7 @@ final class GameAccess {
                 throw error("That block is too far away.");
             String refusal = toomanyagents.stations.Stations.refusal(level, pos, viewer.getUUID());
             if (refusal != null) throw error(refusal);
-            if (level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.WardBlock) {
+            if (level.getBlockState(pos).getBlock() instanceof toomanyagents.wards.GuardianWardBlock) {
                 if (!JsonState.text(request,"operation").equals("save")) throw error("Unknown block UI operation.");
                 var ward=toomanyagents.wards.Wards.get(current).configure(level,pos,request.getAsJsonObject("fields"));
                 worldInfo=worldSnapshot(current);

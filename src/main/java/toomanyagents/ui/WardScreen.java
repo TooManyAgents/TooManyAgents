@@ -2,7 +2,6 @@ package toomanyagents.ui;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
@@ -10,44 +9,36 @@ import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
+import toomanyagents.wards.GuardianWardBlock;
 import toomanyagents.wards.Wards;
 
-/** A ward's own panel, like a beacon's: whether it keeps agents out, and how far it reaches. Saves as it closes. */
+/** A ward's own panel, like a beacon's: whether it's on, how far it reaches, and a button to show that area. Saves as it closes. */
 public final class WardScreen extends Screen {
-    private static final String ABOUT = "Agents can't place or break blocks in the protected area.";
     // Controls sit 7 in from the frame, as in a container; text sits at 8.
-    private static final int INNER = AreaRow.WIDTH, WIDTH = INNER + 14, HALF = (INNER - 2) / 2, FAINT = 0x6B6B6B;
+    private static final int INNER = AreaRow.WIDTH, WIDTH = INNER + 14, HALF = (INNER - 2) / 2, HEIGHT = 18 + 24 + AreaRow.HEIGHT + 7;
 
     private final AgentUiAccess access;
     private final Wards.Ward ward;
     private int size, up, down, left, top;
     private boolean active, busy;
-    private List<FormattedCharSequence> about = List.of();
     private AreaRow area;
 
     /** A ward as the world publishes it in row. Anyone may change it. */
     public WardScreen(AgentUiAccess access, JsonObject row) {
-        super(Component.literal("Ward"));
-        this.access = access; this.ward = Wards.Ward.of(row);
+        super(Wards.GUARDIAN_WARD.get().getName());
+        this.access = access; ward = Wards.Ward.of(row);
         size = ward.size(); up = ward.up(); down = ward.down(); active = ward.active();
     }
 
-    private int buttonsTop() { return top + 18 + about.size() * 10 + 4; }
-    private int panelHeight() { return buttonsTop() + 24 + AreaRow.HEIGHT + 7 - top; }
-
     @Override protected void init() {
-        about = font.split(Component.literal(ABOUT), INNER - 2);
         left = (width - WIDTH) / 2;
-        top = (height - panelHeight()) / 2;
+        top = (height - HEIGHT) / 2;
         boolean enabled = !busy;
-        int x = left + 7, y = buttonsTop();
-        // Saves first, so the area shown is the one just set. A ward that's off has no area to show.
-        var show = Button.builder(Component.literal("Show area"), b -> save(SurveyMode::start)).bounds(x + HALF + 2, y, HALF, 20).build();
-        show.active = enabled && active;
-        var on = addRenderableWidget(CycleButton.onOffBuilder(active).create(x, y, HALF, 20, Component.literal("Active"), (b, v) -> show.active = active = v));
-        on.active = enabled;
-        addRenderableWidget(show);
+        int x = left + 7, y = top + 18;
+        addRenderableWidget(CycleButton.onOffBuilder(active).create(x, y, HALF, 20, Component.literal("Active"), (b, v) -> active = v)).active = enabled;
+        // Saves first, so the area shown is the one just set.
+        addRenderableWidget(Button.builder(Component.literal("Show area"), b -> save(SurveyMode::start))
+            .bounds(x + HALF + 2, y, HALF, 20).build()).active = enabled;
         area = new AreaRow(x, y + 24,
             new Stepper(font, size, 1, Wards.MAX_SIZE, 2, v -> size = v, enabled),
             new Stepper(font, up, 0, Wards.MAX_REACH, 1, v -> up = v, enabled),
@@ -57,9 +48,8 @@ public final class WardScreen extends Screen {
 
     @Override public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
         renderTransparentBackground(g);
-        Panel.frame(g, left, top, WIDTH, panelHeight());
+        Panel.frame(g, left, top, WIDTH, HEIGHT);
         g.drawString(font, title, left + 8, top + 6, Panel.INK, false);
-        for (int i = 0; i < about.size(); i++) g.drawString(font, about.get(i), left + 8, top + 18 + i * 10, FAINT, false);
         area.render(g, font);
     }
 
@@ -77,7 +67,7 @@ public final class WardScreen extends Screen {
     private void save(Runnable next) {
         if (busy) return;
         // A ward broken while this was open has nothing left to save.
-        boolean gone = !(minecraft.level != null && minecraft.level.getBlockState(ward.pos()).getBlock() instanceof toomanyagents.wards.WardBlock);
+        boolean gone = !(minecraft.level != null && minecraft.level.getBlockState(ward.pos()).getBlock() instanceof GuardianWardBlock);
         if (gone || size == ward.size() && up == ward.up() && down == ward.down() && active == ward.active()) { next.run(); return; }
         busy = true;
         rebuildWidgets();

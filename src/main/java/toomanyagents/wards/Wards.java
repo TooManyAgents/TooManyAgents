@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
@@ -16,38 +15,32 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.SoundType;
-import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
 import net.minecraft.world.level.material.PushReaction;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.event.server.ServerStartedEvent;
 import net.neoforged.neoforge.registries.DeferredBlock;
-import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 /**
- * Areas the user keeps world agents from changing. Inside an active ward, agents can look, walk and use doors, but can't
- * change one block into another. No agent may place or remove a ward, and the player is never affected.
+ * Areas the user keeps world agents from changing, each around a guardian ward. Inside an active ward, agents can look,
+ * walk and use doors, but can't change one block into another. No agent may place or remove a ward, and the player is
+ * never affected.
  * Every placed ward, including unloaded ones, so an area stays protected while its ward's chunk is unloaded.
  * A ward applies to every agent and belongs to no one: any player places, breaks, turns on or off and resizes it.
  */
 public final class Wards extends SavedData {
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("too_many_agents");
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("too_many_agents");
-    private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES = DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, "too_many_agents");
-    public static final DeferredBlock<WardBlock> WARD = BLOCKS.register("ward", () -> new WardBlock(BlockBehaviour.Properties.of()
-        .noOcclusion().lightLevel(state -> state.getValue(WardBlock.ACTIVE) ? 7 : 0).mapColor(MapColor.COLOR_PURPLE).requiresCorrectToolForDrops()
-        .strength(3.0F, 3_600_000F).sound(SoundType.AMETHYST).pushReaction(PushReaction.BLOCK)));
-    public static final DeferredItem<BlockItem> WARD_ITEM = ITEMS.registerSimpleBlockItem(WARD, new Item.Properties());
-    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<WardBlockEntity>> WARD_ENTITY = BLOCK_ENTITIES.register("ward",
-        () -> BlockEntityType.Builder.of(WardBlockEntity::new, WARD.get()).build(null));
+    public static final DeferredBlock<GuardianWardBlock> GUARDIAN_WARD = BLOCKS.register("guardian_ward", () -> new GuardianWardBlock(BlockBehaviour.Properties.of()
+        .noOcclusion().lightLevel(state -> state.getValue(GuardianWardBlock.ACTIVE) ? 7 : 0)
+        .mapColor(MapColor.QUARTZ).requiresCorrectToolForDrops().strength(3.0F, 3_600_000F).sound(SoundType.CHAIN).pushReaction(PushReaction.BLOCK)));
+    public static final DeferredItem<BlockItem> GUARDIAN_WARD_ITEM = ITEMS.registerSimpleBlockItem(GUARDIAN_WARD, new Item.Properties());
 
     public static final int MAX_SIZE = 129, MAX_REACH = (MAX_SIZE - 1) / 2;
     /** A new ward's area: its width across, and how far it reaches up and down. */
@@ -94,9 +87,8 @@ public final class Wards extends SavedData {
     public static void register(IEventBus modBus) {
         BLOCKS.register(modBus);
         ITEMS.register(modBus);
-        BLOCK_ENTITIES.register(modBus);
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
-            if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) event.accept(WARD_ITEM);
+            if (event.getTabKey() == CreativeModeTabs.FUNCTIONAL_BLOCKS) event.accept(GUARDIAN_WARD_ITEM);
         });
         // The ward screen and area view read what's published, so publish as the world opens.
         toomanyagents.Contained.listen(ServerStartedEvent.class, event -> get(event.getServer()));
@@ -123,7 +115,7 @@ public final class Wards extends SavedData {
 
     /** Server thread: whether agents are kept from changing the block here, because an active ward covers it, or it is a ward. */
     public static boolean locked(ServerLevel level, BlockPos pos) {
-        if (level.getBlockState(pos).getBlock() instanceof WardBlock) return true;
+        if (level.getBlockState(pos).getBlock() instanceof GuardianWardBlock) return true;
         var wards = get(level.getServer()).wards.values();
         if (wards.isEmpty()) return false;
         String dimension = level.dimension().location().toString();
@@ -132,8 +124,17 @@ public final class Wards extends SavedData {
         return false;
     }
 
-    void placed(ServerLevel level, BlockPos pos) {
-        wards.putIfAbsent(key(level, pos), new Ward(level.dimension().location().toString(), pos.immutable(), DEFAULT_SIZE, DEFAULT_REACH, DEFAULT_REACH, true));
+    /** A ward block appeared here. Any record already here outlived its block, so it starts again. */
+    void placed(ServerLevel level, BlockPos pos, boolean active) {
+        wards.put(key(level, pos), new Ward(level.dimension().location().toString(), pos.immutable(), DEFAULT_SIZE, DEFAULT_REACH, DEFAULT_REACH, active));
+        changed(level.getServer());
+    }
+
+    /** A ward block was switched on or off, by its button, its screen or a command: the block is what's true. */
+    void switched(ServerLevel level, BlockPos pos, boolean active) {
+        var ward = wards.get(key(level, pos));
+        if (ward == null || ward.active() == active) return;
+        wards.put(key(level, pos), new Ward(ward.dimension(), ward.pos(), ward.size(), ward.up(), ward.down(), active));
         changed(level.getServer());
     }
 
@@ -141,21 +142,17 @@ public final class Wards extends SavedData {
         if (wards.remove(key(level, pos)) != null) changed(level.getServer());
     }
 
-    /** Applies the ward screen's size, reach up and down, and whether it's active. The block shows whether it is. */
+    /** Applies the ward screen's size, reach up and down, and whether it's on, which it switches on the block. */
     public Ward configure(ServerLevel level, BlockPos pos, JsonObject fields) {
         var ward = wards.get(key(level, pos));
         if (ward == null) throw new IllegalStateException("That ward no longer exists.");
-        ward = new Ward(ward.dimension(), ward.pos(),
+        wards.put(key(level, pos), new Ward(ward.dimension(), ward.pos(),
             fields.has("size") ? odd(fields.get("size").getAsInt()) : ward.size(),
             fields.has("up") ? reach(fields.get("up").getAsInt()) : ward.up(),
-            fields.has("down") ? reach(fields.get("down").getAsInt()) : ward.down(),
-            fields.has("active") ? fields.get("active").getAsBoolean() : ward.active());
-        wards.put(key(level, pos), ward);
-        var state = level.getBlockState(pos);
-        if (state.getBlock() instanceof WardBlock && state.getValue(WardBlock.ACTIVE) != ward.active())
-            level.setBlock(pos, state.setValue(WardBlock.ACTIVE, ward.active()), Block.UPDATE_ALL);
+            fields.has("down") ? reach(fields.get("down").getAsInt()) : ward.down(), ward.active()));
         changed(level.getServer());
-        return ward;
+        if (fields.has("active")) GuardianWardBlock.turn(level, pos, fields.get("active").getAsBoolean());
+        return wards.get(key(level, pos));
     }
 
     private static int odd(int size) { return Math.clamp(size | 1, 1, MAX_SIZE); }

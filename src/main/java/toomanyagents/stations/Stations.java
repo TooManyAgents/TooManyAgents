@@ -27,7 +27,6 @@ import net.minecraft.world.level.material.PushReaction;
 import net.neoforged.bus.api.IEventBus;
 import net.minecraft.world.InteractionResult;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
-import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.event.level.BlockEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
@@ -35,7 +34,7 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
 import net.neoforged.neoforge.registries.DeferredRegister;
-import toomanyagents.wards.WardBlock;
+import toomanyagents.wards.GuardianWardBlock;
 
 /**
  * Station and project blocks, their items, the summoning bow, and the rules for changing them: anyone breaks any of
@@ -125,7 +124,9 @@ public final class Stations {
     /** Whether the click opens a station, project block or ward's screen: not when sneaking, nor dipping a bow into a project block. */
     public static boolean opensScreen(PlayerInteractEvent.RightClickBlock event) {
         var block = event.getLevel().getBlockState(event.getPos()).getBlock();
-        if (!(block instanceof StationBlock || block instanceof ProjectBlock || block instanceof WardBlock)) return false;
+        if (!(block instanceof StationBlock || block instanceof ProjectBlock || block instanceof GuardianWardBlock)) return false;
+        // A ward's buttons switch it rather than opening its screen.
+        if (GuardianWardBlock.onButton(event.getLevel().getBlockState(event.getPos()), event.getPos(), event.getHitVec())) return false;
         return !event.getEntity().isShiftKeyDown() && !(block instanceof ProjectBlock && event.getItemStack().getItem() instanceof SummoningBow);
     }
 

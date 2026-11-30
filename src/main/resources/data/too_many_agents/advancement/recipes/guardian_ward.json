@@ -14,7 +14,7 @@
     "has_the_recipe": {
       "trigger": "minecraft:recipe_unlocked",
       "conditions": {
-        "recipe": "too_many_agents:ward"
+        "recipe": "too_many_agents:guardian_ward"
       }
     }
   },
@@ -26,7 +26,7 @@
   ],
   "rewards": {
     "recipes": [
-      "too_many_agents:ward"
+      "too_many_agents:guardian_ward"
     ]
   }
 }

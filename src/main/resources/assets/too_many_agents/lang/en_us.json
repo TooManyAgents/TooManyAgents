@@ -7,7 +7,7 @@
   "entity.too_many_agents.screen": "Screen",
   "block.too_many_agents.station": "Station",
   "block.too_many_agents.project_block": "Project Block",
-  "block.too_many_agents.ward": "Ward",
+  "block.too_many_agents.guardian_ward": "Guardian Ward",
   "item.too_many_agents.summoning_bow": "Soul Bow",
   "item.too_many_agents.spawn_bow": "Spawn Bow",
   "gamerule.agentKeepInventory": "Agents keep inventory after death",
