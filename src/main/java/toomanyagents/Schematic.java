@@ -36,6 +36,8 @@ import java.util.*;
 final class Schematic {
     static final int MAX_CELLS = 1 << 20;
     private static final int UNKNOWN = -1;
+    // An upgraded block state's name in NBT.
+    private static final String STATE_NAME = /*? if >=26.3 {*/"id"/*?} else {*//*"Name"*//*?}*/;
 
     final int sizeX, sizeY, sizeZ;
     final List<BlockState> palette;
@@ -224,6 +226,13 @@ final class Schematic {
         tag.put("size", ints(1, 1, 1));
         tag.put("entities", new ListTag());
         int current = SharedConstants.WORLD_VERSION;
+        //? if >=26.3 {
+        // Block states have been {id, properties} since data version 5006, and {Name, Properties} as we build them before.
+        if ((version < 0 ? current : version) >= 5006) for (var entry : palette) if (entry instanceof CompoundTag state) {
+            if (state.remove("Name") instanceof Tag name) state.put("id", name);
+            if (state.remove("Properties") instanceof Tag properties) state.put("properties", properties);
+        }
+        //?}
         return DataFixTypes.STRUCTURE.update(fixer, tag, version < 0 ? current : version, current);
     }
 
@@ -442,10 +451,10 @@ final class Schematic {
             var result = new int[states.size()];
             for (int i = 0; i < states.size(); i++) {
                 var tag = states.get(i) instanceof CompoundTag state ? state : new CompoundTag();
-                var name = Identifier.tryParse(Nbt.string(tag, "Name"));
+                var name = Identifier.tryParse(Nbt.string(tag, STATE_NAME));
                 if (name == null || !BuiltInRegistries.BLOCK.containsKey(name)) {
                     result[i] = UNKNOWN;
-                    unknown.add(Nbt.string(tag, "Name"));
+                    unknown.add(Nbt.string(tag, STATE_NAME));
                 } else result[i] = add(NbtUtils.readBlockState(blocks, tag));
             }
             return result;

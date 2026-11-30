@@ -7,7 +7,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
-import com.mojang.serialization.Lifecycle;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,7 +24,6 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.commands.CommandBuildContext;
-import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.functions.CommandFunction;
@@ -33,13 +31,10 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.HolderSet;
-import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.Registry;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.resources.RegistryDataLoader;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceKey;
@@ -51,10 +46,6 @@ import net.minecraft.util.GsonHelper;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.storage.loot.LootDataType;
-import net.minecraft.world.level.storage.loot.ValidationContext;
-import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
-import net.minecraft.world.phys.Vec2;
-import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.conditions.ConditionalOps;
 import net.neoforged.neoforge.common.conditions.ICondition;
 import net.neoforged.neoforge.common.loot.IGlobalLootModifier;
@@ -69,6 +60,17 @@ import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.storage.loot.ValidationContextSource;
 //?}
+//? if <26.3 {
+/*import com.mojang.serialization.Lifecycle;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.core.MappedRegistry;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.world.level.storage.loot.ValidationContext;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
+*///?}
 
 /**
  * Checks a datapack's files the way the game will load them: each with its own loader's parser or codec, as tolerant
@@ -110,14 +112,9 @@ final class PackChecks {
         Map.entry("structures", "structure"), Map.entry("tags/items", "tags/item"), Map.entry("tags/blocks", "tags/block"),
         Map.entry("tags/entity_types", "tags/entity_type"), Map.entry("tags/fluids", "tags/fluid"),
         Map.entry("tags/game_events", "tags/game_event"), Map.entry("tags/functions", "tags/function"));
-    //? if >=26.3 {
     private static final Map<String, LootDataType<?>> LOOT = Map.of(
-        "loot_table", LootDataType.TABLE, "predicate", LootDataType.PREDICATE, "item_modifier", LootDataType.MODIFIER,
-        "slot_source", LootDataType.SLOT_SOURCE, "context_float_provider", LootDataType.FLOAT_PROVIDER, "context_int_provider", LootDataType.INT_PROVIDER);
-    //?} else {
-    /*private static final Map<String, LootDataType<?>> LOOT = Map.of(
-        "loot_table", LootDataType.TABLE, "predicate", LootDataType.PREDICATE, "item_modifier", LootDataType.MODIFIER);
-    *///?}
+        "loot_table", LootDataType.TABLE, "predicate", LootDataType.PREDICATE, "item_modifier", LootDataType.MODIFIER/*? if >=26.3 {*/,
+        "slot_source", LootDataType.SLOT_SOURCE, "context_float_provider", LootDataType.FLOAT_PROVIDER, "context_int_provider", LootDataType.INT_PROVIDER/*?}*/);
 
     private enum Type { RECIPE, LOOT, ADVANCEMENT, FUNCTION, STRUCTURE, TAG, FUNCTION_TAG, DATA_MAP, LOOT_MODIFIER, LOOT_MODIFIER_LIST, REGISTRY }
 
@@ -538,6 +535,11 @@ final class PackChecks {
             var parts = dataPath(file.path());
             if (parts == null || !file.path().endsWith(".json") || !Identifier.isValidNamespace(parts[0]) || !Identifier.isValidPath(parts[1])) continue;
             var data = registryDir(parts[1]);
+            //? if >=26.3 {
+            // Advancements, recipes and loot load as registries too, and an error in one stops the world opening.
+            if (data == null) data = RegistryDataLoader.RELOADABLE_REGISTRIES.stream()
+                .filter(each -> parts[1].startsWith(Registries.elementsDirPath(each.key()) + "/")).findFirst().orElse(null);
+            //?}
             if (data == null) continue;
             String dir = Registries.elementsDirPath(data.key());
             var id = Identifier.fromNamespaceAndPath(parts[0], parts[1].substring(dir.length() + 1, parts[1].length() - ".json".length()));

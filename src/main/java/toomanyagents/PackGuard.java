@@ -359,7 +359,12 @@ public final class PackGuard {
     /** This mod's folder in the world, next to datapacks/. */
     private static Path guard(Path world) { return world.resolve(Packs.STAGING); }
 
-    private static Path clean(Path world, String name) { return guard(world).resolve("clean").resolve(name); }
+    //? if >=26.3 {
+    // Each Minecraft version keeps its own: a pack that opened on the version a world was upgraded from may stop it opening on this one.
+    private static Path clean(Path world, String name) { return guard(world).resolve("clean-" + net.minecraft.SharedConstants.getCurrentVersion().name()).resolve(name); }
+    //?} else {
+    /*private static Path clean(Path world, String name) { return guard(world).resolve("clean").resolve(name); }
+    *///?}
 
     private static Path failed(Path world, String name) { return guard(world).resolve("failed").resolve(name); }
 

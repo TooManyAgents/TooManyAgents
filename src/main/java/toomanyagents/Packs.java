@@ -48,7 +48,6 @@ import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
-import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.WorldGenSettings;
 import net.minecraft.world.level.storage.LevelResource;
@@ -61,8 +60,10 @@ import net.minecraft.server.packs.metadata.pack.PackFormat;
 import net.minecraft.tags.TagLoader;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.NoiseRouterData;
-//?} else
-//import net.neoforged.neoforge.registries.DataPackRegistriesHooks;
+//?} else {
+/*import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
+import net.neoforged.neoforge.registries.DataPackRegistriesHooks;
+*///?}
 import toomanyagents.PackChecks.Effect;
 import toomanyagents.PackChecks.Findings;
 import toomanyagents.PackChecks.PackFile;
@@ -433,7 +434,7 @@ final class Packs {
                 String name = file.substring(0, dot);
                 switch (file.substring(dot + 1)) {
                     case "old" -> {
-                        if (putBack(world.resolve(LevelResource.DATAPACK_DIR./*? if >=26.3 {*/id()/*?} else {*//*getId()*//*?}*/).resolve(name), entry, staging.resolve(name + ".new"), true) == null)
+                        if (putBack(world.resolve(LevelResource.DATAPACK_DIR.id()).resolve(name), entry, staging.resolve(name + ".new"), true) == null)
                             LOG.warn("Put pack {} back as it was before a change that didn't finish", name);
                     }
                     case "new", "done" -> { if (!uploading.contains(entry)) discard(entry); }
@@ -588,7 +589,11 @@ final class Packs {
                 var world = loaded(RegistryDataLoader.load(manager, context, RegistryDataLoader.WORLD_REGISTRIES, Runnable::run, tags));
                 var dimensions = loaded(RegistryDataLoader.load(manager, Stream.concat(context.stream(), world.listRegistries()).toList(),
                     RegistryDataLoader.DIMENSION_REGISTRIES, Runnable::run, tags));
-                var registries = layers.replaceFrom(RegistryLayer.WORLD, world, dimensions).compositeAccess();
+                var layered = layers.replaceFrom(RegistryLayer.WORLD, world, dimensions);
+                // Advancements, recipes and loot, which load as registries too: an error in one also stops the world opening.
+                loaded(RegistryDataLoader.load(manager, TagLoader.buildUpdatedLookups(layered.getAccessForLoading(RegistryLayer.RELOADABLE), tags),
+                    RegistryDataLoader.RELOADABLE_REGISTRIES, Runnable::run, tags));
+                var registries = layered.compositeAccess();
                 // The world's dimensions as its saved settings keep them, read back against these registries as opening reads them.
                 var settings = server.getWorldGenSettings();
                 var options = settings.options();
