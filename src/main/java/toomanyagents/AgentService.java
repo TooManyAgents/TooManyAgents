@@ -120,7 +120,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             synchronized(this) {
                 if(!instance.equals(connectedInstance)) { closeScopes(null,"bb_changed"); projectRows(new JsonArray()); connected=false; connectedInstance=instance; worldProjectId=""; }
             }
-            bb.call(object("op","session.attach","connectionId",attachment,"bbInstanceId",instance,"protocol",3,"worldId",worldId,"worldSessionId",session,"callbackUrl",callbackUrl,"callbackToken",callbackToken)).join();
+            bb.call(object("op","session.attach","connectionId",attachment,"bbInstanceId",instance,"protocol",3,"worldId",worldId,"worldSessionId",session,"callbackUrl",callbackUrl,"callbackToken",callbackToken,"minecraft",minecraft())).join();
             synchronized(this) { if(!currentSession(session) || !attachment.equals(connectionId)) return; }
             var state=rpc("world.sync",object("bbInstanceId",instance)).join().getAsJsonObject();
             synchronized(this) {
@@ -1399,6 +1399,23 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             bb.call(object("op","session.detach","connectionId",connectionId,"worldId",loadedWorldId,"worldSessionId",session)).exceptionally(failure -> null);
         }
     }
+    /** The game this world runs in: its version, what a pack.mcmeta's "pack" says for its formats, and KubeJS's version or null. */
+    private static JsonObject minecraft() {
+        var version=net.minecraft.SharedConstants.getCurrentVersion();
+        var kubejs=net.neoforged.fml.ModList.get().getModContainerById("kubejs").map(mod -> mod.getModInfo().getVersion().toString()).orElse(null);
+        return object("version",/*? if >=1.21.6 {*/version.name()/*?} else {*//*version.getName()*//*?}*/,
+            "dataPack",packFormat(net.minecraft.server.packs.PackType.SERVER_DATA),"resourcePack",packFormat(net.minecraft.server.packs.PackType.CLIENT_RESOURCES),"kubejs",kubejs);
+    }
+
+    private static JsonElement packFormat(net.minecraft.server.packs.PackType type) {
+        //? if >=1.21.9 {
+        var format=net.minecraft.SharedConstants.getCurrentVersion().packVersion(type);
+        return net.minecraft.server.packs.metadata.pack.PackFormat.packCodec(type).codec()
+            .encodeStart(com.mojang.serialization.JsonOps.INSTANCE,new net.minecraft.util.InclusiveRange<>(format)).getOrThrow();
+        //?} else
+        //return object("pack_format",net.minecraft.SharedConstants.getCurrentVersion().getPackVersion(type));
+    }
+
     private static String message(Throwable error) { while((error instanceof CompletionException || error instanceof ExecutionException) && error.getCause()!=null) error=error.getCause(); return error.getMessage()==null?error.getClass().getSimpleName():error.getMessage(); }
     /** Reports a synchronous failure (e.g. a stale world session) as a failed future, so UI handlers never see it thrown. */
     private static <T> CompletableFuture<T> guarded(Supplier<CompletableFuture<T>> body) {

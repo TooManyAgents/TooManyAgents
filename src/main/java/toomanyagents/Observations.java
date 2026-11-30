@@ -5,7 +5,6 @@ import com.google.gson.JsonObject;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.Vec3;
 
 final class Observations {
@@ -80,9 +79,6 @@ final class Observations {
             var agent = new JsonObject();
             agent.addProperty("id", Nbt.string(saved, "too_many_agents_agent"));
             if (entity.getCustomName() != null) agent.addProperty("name", entity.getCustomName().getString());
-            if (entity instanceof Mob mob) {
-                agent.addProperty("navigationDone", mob.getNavigation().isDone());
-            }
             var owner = entity.level().getServer() == null ? null : AgentHands.owner(entity);
             if (owner != null) agent.addProperty("owner", toomanyagents.stations.Stations.ownerName(entity.level().getServer(), owner));
             result.add("agent", agent);

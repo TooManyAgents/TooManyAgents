@@ -12,12 +12,15 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -130,15 +133,17 @@ final class ScriptColumns {
             var surface = GroundSight.surfaces(chunk);
             for (int i = 0; i < sections.length; i++) sections[i] = unseen(level, sections[i], chunk.getPos(), level.getSectionYFromSectionIndex(i), sight, surface);
         }
-        int size = 0;
-        for (var section : sections) size = Math.addExact(size, section.getSerializedSize());
-        if (size > 2 * 1024 * 1024) throw new IllegalStateException("column_wire_limit");
-        var buffer = new FriendlyByteBuf(Unpooled.buffer(size, size));
+        var buffer = new FriendlyByteBuf(Unpooled.buffer(4096, 2 * 1024 * 1024));
         byte[] wire;
         try {
-            for (var section : sections) section.write(buffer);
+            //? if >=1.21.2 {
+            var biomes = level.registryAccess().lookupOrThrow(Registries.BIOME);
+            //?} else
+            //var biomes = level.registryAccess().registryOrThrow(Registries.BIOME);
+            for (var section : sections) write(buffer, section, biomes);
             wire = new byte[buffer.readableBytes()]; buffer.readBytes(wire);
-        } finally { buffer.release(); }
+        } catch (IndexOutOfBoundsException tooLarge) { throw new IllegalStateException("column_wire_limit"); }
+        finally { buffer.release(); }
         var pos = chunk.getPos();
         //? if >=26.1 {
         var row = JsonState.object("x", pos.x(), "z", pos.z(), "minY", level.getMinY(),
@@ -168,6 +173,52 @@ final class ScriptColumns {
         row.add("blockEntities", entities);
         return row;
     }
+
+    /**
+     * A section as scripts read it, the same whatever the game version: 1.21.1's network layout. The count is of
+     * non-air blocks plus fluids, then the block states and the biomes, each as bits, palette and length-prefixed longs.
+     */
+    private static void write(FriendlyByteBuf out, LevelChunkSection section, Registry<Biome> biomes) {
+        var states = section.getStates();
+        var distinct = new ArrayList<BlockState>();
+        int[] count = {0};
+        states.count((state, n) -> {
+            distinct.add(state);
+            if (!state.isEmpty()) count[0] += n;
+            if (!state.getFluidState().isEmpty()) count[0] += n;
+        });
+        out.writeShort(count[0]);
+        var ids = new int[4096];
+        if (distinct.size() == 1) java.util.Arrays.fill(ids, Block.getId(distinct.getFirst()));
+        else for (int i = 0; i < ids.length; i++) ids[i] = Block.getId(states.get(i & 15, i >> 8, i >> 4 & 15));
+        container(out, ids, 4, 8, ceilLog2(Block.BLOCK_STATE_REGISTRY.size()));
+        var biomeIds = new int[64];
+        for (int i = 0; i < biomeIds.length; i++) biomeIds[i] = biomes.getId(section.getBiomes().get(i & 3, i >> 4, i >> 2 & 3).value());
+        container(out, biomeIds, 1, 3, ceilLog2(biomes.size()));
+    }
+
+    /** Values as a paletted container: one value alone, else a palette up to indirect bits, else global ids. Longs don't span. */
+    private static void container(FriendlyByteBuf out, int[] values, int fewestBits, int indirect, int global) {
+        var palette = new ArrayList<Integer>();
+        var index = new java.util.HashMap<Integer, Integer>();
+        for (int value : values) index.computeIfAbsent(value, id -> { palette.add(id); return palette.size() - 1; });
+        if (palette.size() == 1) { out.writeByte(0); out.writeVarInt(palette.getFirst()); out.writeVarInt(0); return; }
+        int bits = Math.max(fewestBits, ceilLog2(palette.size()));
+        boolean paletted = bits <= indirect;
+        if (!paletted) bits = global;
+        out.writeByte(bits);
+        if (paletted) { out.writeVarInt(palette.size()); for (int id : palette) out.writeVarInt(id); }
+        int perLong = 64 / bits, longs = (values.length + perLong - 1) / perLong;
+        out.writeVarInt(longs);
+        for (int word = 0; word < longs; word++) {
+            long packed = 0;
+            for (int j = 0, i = word * perLong; j < perLong && i < values.length; j++, i++)
+                packed |= (long) (paletted ? index.get(values[i]) : values[i]) << (j * bits);
+            out.writeLong(packed);
+        }
+    }
+
+    private static int ceilLog2(int size) { return 32 - Integer.numberOfLeadingZeros(size - 1); }
 
     /** The section as the body knows it: a copy with what it doesn't know turned to rock, or the section itself when it knows all of it. */
     private static LevelChunkSection unseen(ServerLevel level, LevelChunkSection section, ChunkPos chunk, int sectionY, GroundSight sight, int[] surface) {

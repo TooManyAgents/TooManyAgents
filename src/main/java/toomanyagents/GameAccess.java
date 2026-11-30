@@ -159,7 +159,8 @@ final class GameAccess {
     private final Object queueLock = new Object();
     private final Set<ToolScope> toolScopes = new HashSet<>();
     private final ArrayDeque<PendingCall> toolQueue = new ArrayDeque<>();
-    private record ActionStop(Body body, String session, String scriptId) {}
+    // A stop without a script id stops what runs when it was asked for, not a script begun after it.
+    private record ActionStop(Body body, String session, String scriptId, long at) {}
     private final Set<ActionStop> actionStops = ConcurrentHashMap.newKeySet();
     // The game clock runs only while the game does. Every bound on agent work uses it,
     // so pausing never expires a queued call, a script or its lease.
@@ -457,7 +458,7 @@ final class GameAccess {
     /** Stop is accepted even while paused, and applied before the next action controller tick. */
     void requestActionStop(Body body, String expectedSession, String scriptId) {
         if (body != null && expectedSession != null && expectedSession.equals(worldSession.get())) {
-            actionStops.add(new ActionStop(body, expectedSession, scriptId));
+            actionStops.add(new ActionStop(body, expectedSession, scriptId, System.nanoTime()));
         }
     }
 
@@ -465,7 +466,7 @@ final class GameAccess {
         for (var stop : actionStops) {
             if (!actionStops.remove(stop) || !stop.session.equals(worldSession.get())) continue;
             var controller = actions.get(stop.body);
-            if (controller != null && (stop.scriptId == null || controller.controlsScript(stop.scriptId))) controller.releaseScript();
+            if (controller != null && (stop.scriptId == null ? !controller.scriptBeganAfter(stop.at) : controller.controlsScript(stop.scriptId))) controller.releaseScript();
         }
     }
 
@@ -1987,7 +1988,7 @@ final class GameAccess {
                     var registries = scriptRegistries((ServerLevel) mob.level());
                     snapshot.add("itemRegistries", registries.items());
                     snapshot.add("registryCodecs", registries.codecs());
-                    snapshot.add("ownBlocks", registries.ownBlocks());
+                    snapshot.addProperty("gameData", registries.gameData().fingerprint());
                     snapshot.add("recipes", registries.recipes());
                 }
                 yield snapshot;
@@ -2003,6 +2004,8 @@ final class GameAccess {
                 () -> controller.holdsScript(id)));
             // After a pack change: the reload dropped the old registries, so these are the new recipes.
             case "recipes" -> JsonState.object("recipes", scriptRegistries((ServerLevel) mob.level()).recipes());
+            // The tables begin named by their fingerprint, for a plugin that doesn't have them yet.
+            case "gameData" -> scriptRegistries((ServerLevel) mob.level()).gameData().tables();
             case "resumeBehavior" -> { controller.resumeBehavior(); yield new JsonObject(); }
             case "schematic" -> {
                 var plan = controller.plan(args);
@@ -2063,7 +2066,15 @@ final class GameAccess {
     }
 
     /** The server's registries as a script's begin gives them. Every begin shares them, so they are read-only. */
-    private record ScriptRegistries(MinecraftServer server, JsonObject items, JsonArray codecs, JsonArray ownBlocks, JsonArray recipes) {}
+    private record ScriptRegistries(MinecraftServer server, JsonObject items, JsonArray codecs, GameData gameData, JsonArray recipes) {}
+    /** The game's static tables, which scripts read, and a fingerprint that changes with them. */
+    private record GameData(JsonObject tables, String fingerprint) {
+        static GameData of(ServerLevel level) {
+            var tables = ScriptGameData.build(level);
+            var digest = com.google.common.hash.Hashing.sha256().hashString(JsonState.wire(tables), java.nio.charset.StandardCharsets.UTF_8).toString();
+            return new GameData(tables, digest);
+        }
+    }
     // Server thread: built once per server, whose registries are fixed while it runs; dropped when it stops or reloads.
     private ScriptRegistries scriptRegistries;
 
@@ -2071,7 +2082,7 @@ final class GameAccess {
         var known = scriptRegistries;
         if (known != null && known.server() == level.getServer()) return known;
         scriptRegistries = new ScriptRegistries(level.getServer(), ScriptItems.registries(level), ScriptRegistryData.snapshot(level),
-            ScriptRegistryData.ownBlocks(level), ScriptRecipes.snapshot(level.getServer()));
+            GameData.of(level), ScriptRecipes.snapshot(level.getServer()));
         return scriptRegistries;
     }
 
@@ -3170,7 +3181,7 @@ final class GameAccess {
                     event.addProperty("cause", cause.getId());
                     var secondary = Observations.entity(cause);
                     ScriptEntities.enrich(cause, secondary, items);
-                    if (originalItem != null) secondary.add("droppedItem", JsonState.object("wire", items.wire(originalItem)));
+                    if (originalItem != null) secondary.add("droppedItem", JsonState.object("stack", items.stack(originalItem)));
                     entities.add(secondary);
                 }
                 event.add("entities", entities);

@@ -79,6 +79,7 @@ export interface BodyAPI {
   rainState: number | null;
   /** 0-1 */
   thunderState: number | null;
+  /** the game's Minecraft version, e.g. '1.21.1' or '26.3' */
   version: string;
   /** names by this world's numeric id, for ids found in item components, e.g. nativeRegistries['minecraft:enchantment'][id]; not the ids in registry */
   nativeRegistries: Record<string, string[]>;

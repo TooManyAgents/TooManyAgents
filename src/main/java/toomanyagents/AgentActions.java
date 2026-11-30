@@ -12,6 +12,11 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+//? if >=26.3 {
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+//?} else {
+/*import net.minecraft.world.entity.vehicle.boat.Boat;
+*///?}
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -43,7 +48,7 @@ final class AgentActions {
 
     private boolean ownsElytraFlight;
     private final Set<String> heldControls = new HashSet<>();
-    private net.minecraft.world.entity.vehicle.boat.Boat controlledBoat;
+    private /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/ controlledBoat;
     private float vehicleLeft, vehicleForward;
     private ScriptVehicleControls mountedControls;
     final Mob mob;
@@ -96,6 +101,7 @@ final class AgentActions {
     // Its first action keeps the body where the script leaves it, as a turn's hold does.
     private boolean pinned;
     private long scriptDeadline, scriptHeartbeat, scriptStartedWall, scriptStartedGame;
+    private int accessLostTicks;
     private CompletableFuture<JsonObject> completion;
     private ScriptStream stateStream;
     private java.util.function.Function<Boolean, JsonObject> stateSnapshot;
@@ -162,6 +168,7 @@ final class AgentActions {
     boolean turnScripted() { return scripted() && !idleScript; }
     String currentScriptId() { return scriptId; }
     boolean controlsScript(String id) { return Objects.equals(scriptId, id); }
+    boolean scriptBeganAfter(long nanos) { return scripted() && scriptStartedWall - nanos > 0; }
     /** Whether that script still has its lease, now. */
     boolean holdsScript(String id) { expireScript(); return controlsScript(id); }
     // In mob ticks: when a script last had an action running, last attacked something itself, and was last stopped for an attack.
@@ -533,7 +540,7 @@ final class AgentActions {
         // is published. Failures must remain uncertain, never before-start.
         // Vehicle eligibility syncs the proxy's item use/equipment first.
         if (type.equals("control") && request.get("state").getAsBoolean() && mob.isPassenger()
-            && !(text(request, "control").equals("sneak") && !(mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.Boat))) {
+            && !(text(request, "control").equals("sneak") && !(mob.getVehicle() instanceof /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/))) {
             requireVehicleController();
         }
         // An idle script acting between turns must not hold the behavior until the next turn ends; speech moves nothing.
@@ -621,7 +628,10 @@ final class AgentActions {
         travelled = false;
         try {
             expireScript();
-            if (!minecraftAccess && scripted()) releaseScript();
+            // A guest's state reaches the host a quarter second at a time, so a script its player started just after
+            // joining can begin before the host hears its agent has access. Only a loss that lasts ends the script.
+            accessLostTicks = minecraftAccess || !scripted() ? 0 : accessLostTicks + 1;
+            if (accessLostTicks > 10) releaseScript();
             hands.tickHands();
             // Starvation can kill the body during its hands' tick; the death is handled as any other.
             if (!mob.isAlive()) return;
@@ -736,7 +746,7 @@ final class AgentActions {
                     finish("completed", "elytra_started", result);
                 }
                 case "creative_slot" -> finish("completed", "creative_slot_set", hands.creativeSlot(
-                    integer(args, "menuId", -1), menuGeneration(), integer(args, "slot", -1), text(args, "wire")));
+                    integer(args, "menuId", -1), menuGeneration(), integer(args, "slot", -1), args.get("stack") instanceof JsonObject stack ? stack : null));
                 case "attack" -> {
                     // The detail says how the swing went (hit, no_damage, cooldown, missed_out_of_reach, denied), so recent actions show it.
                     foughtAt = mob.tickCount;
@@ -825,7 +835,7 @@ final class AgentActions {
                     requireVehicleController();
                     float left = (float) Math.clamp(number(args, "left"), -1, 1);
                     float forward = (float) Math.clamp(number(args, "forward"), -1, 1);
-                    if (mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.Boat boat) {
+                    if (mob.getVehicle() instanceof /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/ boat) {
                         controlledBoat = boat;
                         vehicleLeft = left;
                         vehicleForward = forward;
@@ -836,7 +846,7 @@ final class AgentActions {
                     String control = text(args, "control");
                     if (args.get("state").getAsBoolean()) heldControls.add(control);
                     else heldControls.remove(control);
-                    if (mob.isPassenger() && !(mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.Boat)) {
+                    if (mob.isPassenger() && !(mob.getVehicle() instanceof /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/)) {
                         if (heldControls.contains("sneak")) {
                             clearControls();
                             hands.dismountBody();
@@ -998,8 +1008,8 @@ final class AgentActions {
     }
 
     private void requireVehicleController() {
-        if (mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.Boat boat) {
-            if (boat.getControllingPassenger() != mob) throw error("not_vehicle_controller");
+        if (mob.getVehicle() instanceof /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/ boat) {
+            if (boat.getFirstPassenger() != mob) throw error("not_vehicle_controller");
         } else {
             hands.syncBody();
             ScriptVehicleControls.requireEligible(mob, hands, mob.getVehicle());
@@ -1030,7 +1040,7 @@ final class AgentActions {
         if (mountedControls != null) mountedControls.poll();
         var boat = controlledBoat;
         if (boat == null) return;
-        if (boat.isRemoved() || mob.getVehicle() != boat || boat.getControllingPassenger() != mob) {
+        if (boat.isRemoved() || mob.getVehicle() != boat || boat.getFirstPassenger() != mob) {
             clearVehicleControls();
             return;
         }
@@ -1056,7 +1066,7 @@ final class AgentActions {
             mountedControls = null;
             previous.close();
         }
-        if (controlledBoat != null && controlledBoat.getControllingPassenger() == mob) {
+        if (controlledBoat != null && controlledBoat.getFirstPassenger() == mob) {
             controlledBoat.setInput(false, false, false, false);
             controlledBoat.setPaddleState(false, false);
         }
@@ -1065,7 +1075,7 @@ final class AgentActions {
     }
 
     private void applyControls() {
-        if (mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.boat.Boat boat && boat.getControllingPassenger() == mob) {
+        if (mob.getVehicle() instanceof /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/ boat && boat.getFirstPassenger() == mob) {
             controlledBoat = boat;
             vehicleLeft = (heldControls.contains("left") ? 1 : 0) - (heldControls.contains("right") ? 1 : 0);
             vehicleForward = (heldControls.contains("forward") ? 1 : 0) - (heldControls.contains("back") ? 1 : 0);

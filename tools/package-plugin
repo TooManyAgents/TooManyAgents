@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the plugin and bundle its runtime files for installation from the mod JAR."""
 import json
+import re
 import hashlib
 from pathlib import Path
 import shutil
@@ -16,23 +17,17 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / 'bb-plugin'
 
 
-def minecraft_data_files(data):
-    # minecraft-data carries every Java and Bedrock version (~430 MB). Ship the
-    # files its loader reads for this game: version tables and 1.21.1's data,
-    # which dataPaths.json may point at earlier version directories.
-    paths = json.loads((data / 'dataPaths.json').read_text())['pc']['1.21.1']
-    needed = {data / 'dataPaths.json'}
-    needed.update((data / 'pc/common').rglob('*'))
-    needed.update((data / 'bedrock/common').rglob('*'))
-    for key, directory in paths.items():
-        matches = [file for file in (data / directory).iterdir() if file.stem == key]
-        if not matches:
-            raise RuntimeError(f'minecraft-data has no 1.21.1 {key} in {directory}.')
-        needed.update(matches)
-    return needed
+def check_versions():
+    # The plugin plays exactly the Minecraft versions the mod builds for.
+    targets = re.search(r'versions\(([^)]*)\)', (ROOT / 'settings.gradle.kts').read_text())
+    built = re.findall(r'"([^"]+)"', targets.group(1)) if targets else []
+    plays = json.loads((PLUGIN / 'surface/minecraft-versions.json').read_text())
+    if sorted(built) != sorted(plays):
+        raise RuntimeError(f'bb-plugin/surface/minecraft-versions.json lists {plays}, but settings.gradle.kts builds {built}: make them the same.')
 
 
 def main():
+    check_versions()
     # BB validates tool instructions when loading, after its bundle has built.
     # Catch this limit here so a valid build cannot ship an unloadable plugin.
     units = lambda text: len(text.encode('utf-16-le')) // 2
@@ -45,7 +40,8 @@ def main():
         import { intro } from './notices.ts';
         const modes = ['adventure', 'survival', 'survival_invulnerable', 'creative', 'creative_commands', 'gamemaster'];
         const rules = { agentKeepInventory: false, agentRespawnLikePlayers: false };
-        console.log(Math.max(...modes.map(mode => intro({ name: 'A'.repeat(16), settings: { mode, mob: 'minecraft:glow_squid' } }, 'P'.repeat(16), rules).length)));
+        const game = { version: '26.30.30', dataPack: {}, resourcePack: { min_format: 999, max_format: [999, 99] }, kubejs: '2601.1.99-build.999' };
+        console.log(Math.max(...modes.map(mode => intro({ name: 'A'.repeat(16), settings: { mode, mob: 'minecraft:glow_squid' } }, 'P'.repeat(16), rules, game).length)));
         """], cwd=PLUGIN, capture_output=True, text=True)
     if longest.returncode:
         raise RuntimeError(f"Could not measure the agent intro in notices.ts (needs Node 23.6 or newer): {longest.stderr.strip()}")
@@ -90,8 +86,9 @@ def main():
         for source in sorted(path.rglob('*')) if path.is_dir() else [path]:
             if source.is_file():
                 files[source.relative_to(PLUGIN).as_posix()] = source.read_bytes()
-    minecraft_data = PLUGIN / 'node_modules/minecraft-data/minecraft-data/data'
-    needed = minecraft_data_files(minecraft_data)
+    # minecraft-data (~430 MB) comes in only under prismarine-chunk, which the scripting bundle already holds the
+    # parts of it needs, and the game gives its own tables: ship none of it.
+    minecraft_data = PLUGIN / 'node_modules/minecraft-data'
     for package in packages:
         directory = Path(package)
         if directory == PLUGIN:
@@ -99,7 +96,7 @@ def main():
         for source in sorted(directory.rglob('*')):
             if not source.is_file() or 'node_modules' in source.relative_to(directory).parts:
                 continue
-            if source.is_relative_to(minecraft_data) and source not in needed:
+            if source.is_relative_to(minecraft_data):
                 continue
             files[source.relative_to(PLUGIN).as_posix()] = source.read_bytes()
     output = ROOT / 'build/bb-plugin.zip'

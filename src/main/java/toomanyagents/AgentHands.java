@@ -92,10 +92,7 @@ import net.neoforged.neoforge.event.EventHooks;
 import net.neoforged.neoforge.event.entity.player.PlayerContainerEvent;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.EnumMap;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.HashSet;
 import java.util.OptionalInt;
@@ -734,8 +731,10 @@ public final class AgentHands extends FakePlayer {
         menuEntity = null;
         setShiftKeyDown(secondaryUse);
         InteractionResult result;
+        passLeads(body, this);
         try { result = gameMode.useItemOn(this, level(), getItemInHand(hand), hand, hit); }
         finally {
+            passLeads(this, body);
             setShiftKeyDown(body.isShiftKeyDown());
             if (containerMenu == oldMenu) { menuOrigin = oldOrigin; menuEntity = oldEntity; }
             save();
@@ -777,7 +776,7 @@ public final class AgentHands extends FakePlayer {
         // Splash and lingering potions keep a drinkable potion's animation but are thrown.
         boolean thrown = held.getItem() instanceof net.minecraft.world.item.ThrowablePotionItem;
         if (!thrown && (animation == ItemUseAnimation.EAT || animation == ItemUseAnimation.DRINK || animation == ItemUseAnimation.BLOCK)) {
-            var food = held.get(DataComponents.FOOD);
+            var food = /*? if >=26.3 {*/ held.get(DataComponents.FOOD) /*?} else {*/ /*held.getFoodProperties(this)*//*?}*/;
             if (food != null && mortal.getAsBoolean() && !canEat(food.canAlwaysEat())) throw error("not_hungry: only always-edible food can be eaten at full hunger");
             var denied = CommonHooks.onItemRightClick(this, hand);
             if (denied != null) return interaction(denied);
@@ -985,7 +984,7 @@ public final class AgentHands extends FakePlayer {
         requireThread();
         if (nativeUseHand != event.getHand()) return;
         var original = event.getItem();
-        var food = original.get(DataComponents.FOOD);
+        var food = /*? if >=26.3 {*/ original.get(DataComponents.FOOD) /*?} else {*/ /*original.getFoodProperties(this)*//*?}*/;
         if (food != null && mortal.getAsBoolean()) getFoodData().eat(food);
         // Vanilla applies these effects to mobs but reserves consumption/remainders
         // for players. Use its inventory helper after the body received the effects.
@@ -1259,6 +1258,17 @@ public final class AgentHands extends FakePlayer {
         return best;
     }
 
+    /**
+     * The body holds the agent's leads, since it is the entity the world knows: what a leashed creature follows, what
+     * `on leasher` finds and what a saved world names. Vanilla's lead clicks (tying to a fence, untying) look for the
+     * player, so the hands hold them for the length of one.
+     */
+    private void passLeads(Entity from, Entity to) {
+        for (var leashed : level().getEntitiesOfClass(Entity.class, body.getBoundingBox().inflate(16),
+            entity -> entity instanceof net.minecraft.world.entity.Leashable leashable && leashable.getLeashHolder() == from))
+            ((net.minecraft.world.entity.Leashable) leashed).getLeashData().setLeashHolder(to);
+    }
+
     JsonObject interact(Entity target, Vec3 localHit) {
         syncBody();
         requireIdleHands();
@@ -1269,6 +1279,7 @@ public final class AgentHands extends FakePlayer {
         menuOrigin = null;
         menuEntity = target;
         InteractionResult result;
+        passLeads(body, this);
         try {
             // As a player's click, at a point on the creature (which an armor stand answers to): by default where the
             // line from the eyes to its middle meets it.
@@ -1292,6 +1303,7 @@ public final class AgentHands extends FakePlayer {
             *///?}
         }
         finally {
+            passLeads(this, body);
             if (containerMenu == oldMenu) { menuOrigin = oldOrigin; menuEntity = oldEntity; }
             save();
         }
@@ -1394,12 +1406,12 @@ public final class AgentHands extends FakePlayer {
         return snapshot();
     }
 
-    JsonObject creativeSlot(int menuId, long generation, int slot, String wire) {
+    JsonObject creativeSlot(int menuId, long generation, int slot, JsonObject item) {
         checkMenuAction(menuId, generation);
         if (!isCreative()) throw error("creative_mode_required");
         if (slot < 1 || slot > 45) throw error("invalid_creative_inventory_slot");
         var items = new ScriptItems(serverLevel());
-        var stack = items.read(wire);
+        var stack = items.read(item);
         if (!stack.isEmpty()) {
             if (!stack.isItemEnabled(level().enabledFeatures())) throw error("item_is_disabled");
             if (stack.getCount() < 1 || stack.getCount() > stack.getMaxStackSize()) throw error("invalid_item_count");
@@ -1418,7 +1430,7 @@ public final class AgentHands extends FakePlayer {
                 throw error("invalid_creative_item_components");
             // Validates final native serialization before touching the slot. A double chest of items this size still fits
             // the one packet that shows it to another player, which would otherwise disconnect them.
-            if (items.wire(stack).length() * 3L / 4 > 128 * 1024)
+            if (items.networkBytes(stack) > 128 * 1024)
                 throw error("creative_item_exceeds_128_KiB: a chest of items this big would disconnect other players who open it, so give it less data");
         }
         inventoryMenu.getSlot(slot).setByPlayer(stack);
@@ -1531,10 +1543,29 @@ public final class AgentHands extends FakePlayer {
         NeoForge.EVENT_BUS.post(new PlayerContainerEvent.Open(this, containerMenu));
     }
 
+    //? if >=26.3 {
+    @Override public void openNautilusInventory(net.minecraft.world.entity.animal.nautilus.AbstractNautilus nautilus, Container inventory) {
+        requireThread();
+        requireIdleHands();
+        if (isSpectator() || !canReach(nautilus)) throw error("horse_inventory_not_accessible");
+        // As openHorseInventory: the real menu, without a network screen.
+        if (containerMenu != inventoryMenu) closeContainer();
+        nextMenuId = nextMenuId % 100 + 1;
+        containerMenu = new net.minecraft.world.inventory.NautilusInventoryMenu(nextMenuId, getInventory(), inventory, nautilus, nautilus.getInventoryColumns());
+        menuOrigin = null;
+        menuEntity = nautilus;
+        observeMenu(nautilus.getDisplayName());
+        NeoForge.EVENT_BUS.post(new PlayerContainerEvent.Open(this, containerMenu));
+    }
+    //?}
+
     private String menuType() {
         if (containerMenu == inventoryMenu) return "minecraft:inventory";
-        // HorseInventoryMenu deliberately has no MenuType registry entry.
-        if (containerMenu instanceof HorseInventoryMenu) return "HorseWindow";
+        // A mount's menu deliberately has no MenuType registry entry. mineflayer calls every one a HorseWindow.
+        //? if >=26.3 {
+        if (containerMenu instanceof net.minecraft.world.inventory.AbstractMountInventoryMenu) return "HorseWindow";
+        //?} else
+        //if (containerMenu instanceof HorseInventoryMenu) return "HorseWindow";
         return BuiltInRegistries.MENU.getKey(containerMenu.getType()).toString();
     }
 
@@ -1747,14 +1778,7 @@ public final class AgentHands extends FakePlayer {
         // filter or start an asynchronous edit that escapes the action barrier.
         if (getTextFilter() != TextFilter.DUMMY) throw error("book_text_filter_requires_async_support");
         var items = new ScriptItems(serverLevel());
-        String actualKey;
-        try {
-            actualKey = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest(items.wire(book).getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException unavailable) {
-            throw new IllegalStateException("book_item_hash_unavailable", unavailable);
-        }
-        if (!actualKey.equals(expectedItemKey)) throw error("book_item_changed");
+        if (!items.stack(book).get("key").getAsString().equals(expectedItemKey)) throw error("book_item_changed");
 
         // Prepare and validate on a copy: packet limits are looser than native
         // component/save codecs. No rejection below may leave a half-edited book.
@@ -1773,7 +1797,7 @@ public final class AgentHands extends FakePlayer {
             // complete component data on failure, which could include book text.
             ItemStack.CODEC.encodeStart(registryAccess().createSerializationContext(NbtOps.INSTANCE), updated)
                 .getOrThrow(message -> error("invalid_book_components"));
-            items.wire(updated);
+            if (items.networkBytes(updated) > 1024 * 1024) throw error("invalid_book_components");
         } catch (RuntimeException invalid) {
             throw error("invalid_book_components");
         }
@@ -1914,18 +1938,18 @@ public final class AgentHands extends FakePlayer {
         }
         for (var entry : result.getAsJsonArray("inventory")) {
             var item = entry.getAsJsonObject();
-            item.addProperty("wire", items.wire(getInventory().getItem(item.get("slot").getAsInt())));
+            item.add("stack", items.stack(getInventory().getItem(item.get("slot").getAsInt())));
         }
         var equipment = result.getAsJsonObject("equipment");
         for (var slot : EquipmentSlot.values()) {
             if (equipment.has(slot.getName()))
-                equipment.getAsJsonObject(slot.getName()).addProperty("wire", items.wire(getItemBySlot(slot)));
+                equipment.getAsJsonObject(slot.getName()).add("stack", items.stack(getItemBySlot(slot)));
         }
         var menu = menuSnapshot();
-        menu.getAsJsonObject("carried").addProperty("wire", items.wire(containerMenu.getCarried()));
+        menu.getAsJsonObject("carried").add("stack", items.stack(containerMenu.getCarried()));
         for (var entry : menu.getAsJsonArray("slots")) {
             var item = entry.getAsJsonObject();
-            item.addProperty("wire", items.wire(containerMenu.getSlot(item.get("slot").getAsInt()).getItem()));
+            item.add("stack", items.stack(containerMenu.getSlot(item.get("slot").getAsInt()).getItem()));
         }
         if (containerMenu instanceof MerchantMenu merchant) menu.add("merchant", merchantSnapshot(merchant, items));
         result.add("menu", menu);
@@ -1966,7 +1990,7 @@ public final class AgentHands extends FakePlayer {
 
     private static JsonObject scriptItem(ItemStack stack, ScriptItems items) {
         var result = item(stack);
-        result.addProperty("wire", items.wire(stack));
+        result.add("stack", items.stack(stack));
         return result;
     }
 

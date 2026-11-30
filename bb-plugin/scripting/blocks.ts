@@ -16,9 +16,8 @@ export type RawBlock = InstanceType<ReturnType<typeof createBlockClass>['Block']
 export type ValidBlock = RawBlock & { type: number; stateId: number; hardness: number; material: string; drops: unknown[] };
 
 
-// Registry data is bundled at build time. Required fields: blocksArray,
-// blockCollisionShapes, materials, effectsByName,
-// enchantmentsByName, language (minecraft-data, PC 1.21.1).
+// Registry data is the game's own tables in minecraft-data's shapes. Required fields: blocksArray,
+// blockCollisionShapes, materials, effectsByName, enchantmentsByName, language.
 // Blocks are made from a state ID and the observed biome ID. The caller
 // supplies position (the bundled Vec3), light, skyLight and typed entity
 // NBT from snapshots.
@@ -188,7 +187,7 @@ export function createBlockClass (registry: BlockRegistry) {
   function digTime (block: Pick<PublicBlock, 'material' | 'hardness' | 'canHarvest'>, heldItemType: number | null, creative: boolean, inWater: boolean, notOnGround: boolean, enchantments: { name?: unknown; lvl: number }[] = [], effects: Record<number, { amplifier: number }> = {}) {
       if (creative) return 0
 
-      // minecraft-data files a block that needs a better pickaxe (ores, metal blocks, obsidian) under the tier that can't
+      // The tables file a block that needs a better pickaxe (ores, metal blocks, obsidian) under the tier that can't
       // mine it, with only that tier's tools as multipliers. Every such block is a pickaxe's.
       const material = String(block.material).startsWith('incorrect_for_') ? 'mineable/pickaxe' : block.material as string
       const materialToolMultipliers = registry.materials[material]

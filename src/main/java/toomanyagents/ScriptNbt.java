@@ -110,6 +110,62 @@ final class ScriptNbt {
         return result;
     }
 
+    /** Typed JSON back to NBT: the inverse of typed(). */
+    static Tag tag(JsonElement node) { return tag(node, 0); }
+
+    private static Tag tag(JsonElement node, int depth) {
+        var object = node.getAsJsonObject();
+        return tag(object.get("type").getAsString(), object.get("value"), depth);
+    }
+
+    private static Tag tag(String type, JsonElement value, int depth) {
+        if (depth > 128) throw new IllegalStateException("nbt_depth_limit");
+        switch (type) {
+            case "byte": return ByteTag.valueOf(value.getAsByte());
+            case "short": return ShortTag.valueOf(value.getAsShort());
+            case "int": return IntTag.valueOf(value.getAsInt());
+            case "long": return LongTag.valueOf(longOf(value));
+            case "float": return FloatTag.valueOf(value.getAsFloat());
+            case "double": return DoubleTag.valueOf(value.getAsDouble());
+            case "string": return StringTag.valueOf(value.getAsString());
+            case "byteArray": {
+                var values = value.getAsJsonArray();
+                var bytes = new byte[values.size()];
+                for (int i = 0; i < bytes.length; i++) bytes[i] = values.get(i).getAsByte();
+                return new ByteArrayTag(bytes);
+            }
+            case "intArray": {
+                var values = value.getAsJsonArray();
+                var ints = new int[values.size()];
+                for (int i = 0; i < ints.length; i++) ints[i] = values.get(i).getAsInt();
+                return new IntArrayTag(ints);
+            }
+            case "longArray": {
+                var values = value.getAsJsonArray();
+                var longs = new long[values.size()];
+                for (int i = 0; i < longs.length; i++) longs[i] = longOf(values.get(i));
+                return new LongArrayTag(longs);
+            }
+            case "list": {
+                var list = new ListTag();
+                var element = value.getAsJsonObject().get("type").getAsString();
+                for (var entry : value.getAsJsonObject().getAsJsonArray("value")) list.add(tag(element, entry, depth + 1));
+                return list;
+            }
+            case "compound": {
+                var compound = new CompoundTag();
+                for (var entry : value.getAsJsonObject().entrySet()) compound.put(entry.getKey(), tag(entry.getValue(), depth + 1));
+                return compound;
+            }
+            default: throw new IllegalStateException("unknown_nbt_type");
+        }
+    }
+
+    private static long longOf(JsonElement value) {
+        var words = value.getAsJsonArray();
+        return ((long) words.get(0).getAsInt() << 32) | (words.get(1).getAsInt() & 0xffffffffL);
+    }
+
     private static JsonElement value(Tag tag) {
         if (tag instanceof CompoundTag compound) {
             var result = new JsonObject();

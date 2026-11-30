@@ -8,7 +8,7 @@ type ItemRegistry = {
   enchantmentsByName: Record<string, { name: string }>;
 };
 
-// Plain build-time minecraft-data fields: itemsArray and
+// The game's tables in minecraft-data's shapes: itemsArray and
 // enchantmentsByName. No host dependencies or guest module loader.
 //
 // Native observations enter through fromNotch with the 1.21.1 decoded Slot

@@ -2,9 +2,9 @@ import { posix } from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import { getQuickJS } from 'quickjs-emscripten';
 
-// One body's script context, for one script. It loads the library as soon as it starts, then waits to be set up for
-// its script, so it can be started before the script needs it.
-const { library } = workerData;
+// One body's script context, for one script. It loads the library and its game's tables as soon as it starts, then
+// waits to be set up for its script, so it can be started before the script needs it.
+const { library, data } = workerData;
 // The agent's CPU slice, from the set-up message.
 let cpuSliceMs = 1000;
 let initialized = false;
@@ -492,6 +492,9 @@ function init({ bootstrap, cpuSliceMs: slice, initial }) {
 }
 
 try {
+  const tables = vm.newString(data);
+  vm.setProp(vm.global, '__mcGameDataJson', tables);
+  tables.dispose();
   evalSetup(`
     // Captured before agent code can replace the globals. BigInts, such as
     // bot.time.bigTime, become numbers, or strings when too large.
@@ -500,6 +503,8 @@ try {
     const console = Object.freeze({
       log: (...values) => __mcLog(values.map(v => typeof v === 'string' ? v : __mcJson.stringify(v)).join(' ')),
     });
+    const __mcGameData = __mcJson.parse(__mcGameDataJson);
+    delete globalThis.__mcGameDataJson;
     ${library}
   `, 'minecraft-library.js');
   parentPort.postMessage({ type: 'loaded' });

@@ -36,6 +36,7 @@
     "esbuild": "0.28.2",
     "events": "3.3.0",
     "marked": "18.2.0",
+    "minecraft-data": "3.119.0",
     "mojangson": "2.1.0",
     "pele": "1.13.0",
     "typescript": "6.0.3",
@@ -50,11 +51,7 @@
   },
   "dependencies": {
     "buffer": "6.0.3",
-    "minecraft-data": "3.119.0",
-    "minecraft-protocol": "1.68.0",
     "prismarine-chunk": "1.41.0",
-    "prismarine-nbt": "2.8.0",
-    "protodef": "1.19.0",
     "quickjs-emscripten": "0.32.0",
     "smart-buffer": "4.2.0"
   }

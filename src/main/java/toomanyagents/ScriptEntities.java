@@ -110,7 +110,7 @@ final class ScriptEntities {
 
     private static JsonObject stack(ItemStack item, ScriptItems items) {
         var result = new JsonObject();
-        result.addProperty("wire", items.wire(item));
+        result.add("stack", items.stack(item));
         return result;
     }
 

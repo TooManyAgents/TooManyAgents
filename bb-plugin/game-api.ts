@@ -13,6 +13,7 @@ import { capped } from "./notices.js";
 import { modesFor } from "./session-auto.js";
 import {
   ApiError,
+  MINECRAFT_VERSIONS,
   PROTOCOL,
   MAX_BODY_BYTES,
   describe,
@@ -23,6 +24,7 @@ import {
   uuid,
   working,
   type Args,
+  type Minecraft,
   type ObjectValue,
   type Sdk,
 } from "./protocol.js";
@@ -53,6 +55,17 @@ async function discoverReasoning(bb: BbPluginApi, listed: Listed, data: ObjectVa
 }
 
 /** Why BB could not transcribe, as the player reads it. BB's own words carry an HTTP status and the service's internals. */
+/** The game a world says it runs in, refused when this plugin doesn't play that version. */
+function minecraft(value: unknown): Minecraft {
+  const game = object(value, "minecraft");
+  const version = string(game.version, "minecraft.version");
+  if (!MINECRAFT_VERSIONS.includes(version))
+    throw new ApiError("unsupported_minecraft_version",
+      `This plugin plays Minecraft ${MINECRAFT_VERSIONS.join(" and ")}; this game is ${version}.`);
+  return { version, dataPack: object(game.dataPack, "minecraft.dataPack"), resourcePack: object(game.resourcePack, "minecraft.resourcePack"),
+    kubejs: typeof game.kubejs === "string" ? game.kubejs : null };
+}
+
 function voiceFailure(error: unknown): string {
   const status = Number(/^HTTP (\d+)/.exec(describe(error))?.[1]);
   // No service is on, signed in or chosen.
@@ -281,6 +294,7 @@ export function registerGameApi(
           worldSessionId: uuid(data.worldSessionId, "worldSessionId"),
           callbackUrl: loopbackUrl(data.callbackUrl),
           callbackToken: string(data.callbackToken, "callbackToken"),
+          minecraft: minecraft(data.minecraft),
         });
         if (joined) {
           // Conversations may have moved between plugin instances since this world was last open.

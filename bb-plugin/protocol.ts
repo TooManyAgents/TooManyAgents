@@ -1,4 +1,5 @@
 import type { BbPluginApi, JsonValue } from "@get-bb/plugin-sdk";
+import versions from "./surface/minecraft-versions.json" with { type: "json" };
 
 export type Json = JsonValue;
 export type ObjectValue = { [key: string]: Json };
@@ -12,7 +13,18 @@ export interface Session {
   worldSessionId: string;
   callbackUrl: string;
   callbackToken: string;
+  minecraft: Minecraft;
 }
+/** The game a world runs in, as it says when it attaches. */
+export interface Minecraft {
+  version: string;
+  /** What a pack.mcmeta's "pack" says for this game's data and resource pack formats, e.g. { pack_format: 34 } */
+  dataPack: ObjectValue;
+  resourcePack: ObjectValue;
+  kubejs: string | null;
+}
+/** The Minecraft versions this plugin plays: the mod's build targets, which tools/package-plugin checks. */
+export const MINECRAFT_VERSIONS: readonly string[] = versions;
 export interface Agent {
   agentId: string;
   name: string;

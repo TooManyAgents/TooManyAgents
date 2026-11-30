@@ -34,7 +34,7 @@ interface Bot {
   fireworkRocketDuration: number;   // ticks of firework boost left while gliding
   rainState: number | null;   // 0-1
   thunderState: number | null;   // 0-1
-  version: string;
+  version: string;   // the game's Minecraft version, e.g. '1.21.1' or '26.3'
   nativeRegistries: Record<string, string[]>;   // names by this world's numeric id, for ids found in item components, e.g. nativeRegistries['minecraft:enchantment'][id]; not the ids in registry
   players: Record<string, { username: string; uuid: string; displayName: ChatMessage; entity: Entity | null }>;   // online players by username; entity is null when not in bot.entities
 }
