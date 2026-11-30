@@ -58,6 +58,7 @@
     "AgentSpawnDistanceMixin",
     "AgentDespawnMixin",
     "PeacefulBodiesMixin",
+    "LegacyEntitiesMixin",
     "PeacefulBodiesTravelMixin",
     "AgentDragonFightMixin",
     "AgentDragonMixin",
