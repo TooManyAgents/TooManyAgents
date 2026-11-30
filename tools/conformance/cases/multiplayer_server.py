@@ -1,4 +1,4 @@
-"""Players on a dedicated server: the development server in run/server, which has no agents or BB of its own and serves
+"""Players on a dedicated server: the development server in run/servers/<target>, which has no agents or BB of its own and serves
 every player as a guest over the mod's link. The guest client (CONFORMANCE_GUEST, as in multiplayer.py) joins it and
 its agent does what multiplayer.py's does through a LAN host; then the runner's client joins too, and the two players'
 agents, both guests, see and hear each other. Oracles are the server's own commands, over RCON.

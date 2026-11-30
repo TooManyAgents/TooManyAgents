@@ -45,13 +45,13 @@ Each test client is its own player, named after the client. To put `beta` in `al
 
 ## Dedicated server
 
-`tools/dev server start|stop|reload|status` runs this checkout's packaged JAR on a dedicated NeoForge server in `run/server/`, headless, on `127.0.0.1:25598`. Like a client, its first start fixes its Minecraft version (`--target 26.3`); delete `run/server/` to change it. Start returns once the server is ready or has failed; its output is in `run/dev/server/server.log`, crash reports in `run/server/crash-reports/`.
+`tools/dev server start|stop|reload|status` runs this checkout's packaged JAR on a dedicated NeoForge server in `run/servers/<target>/`, headless, on `127.0.0.1:25598`. Each Minecraft version has its own directory and world; `--target 26.3` picks one, and the default is the last started server's target. One server runs at a time: `reload --target` switches, stopping the other. Start returns once the server is ready or has failed; its output is in `run/dev/server/server.log`, crash reports in `run/servers/<target>/crash-reports/`.
 
-- First start writes an offline, flat test world with command blocks, no spawn protection and RCON on `127.0.0.1:25597`. Its password stays in `run/server/server.properties`; never print it. Later starts keep edits there; delete `run/server/` for a fresh world.
+- First start writes an offline, flat test world with command blocks, no spawn protection and RCON on `127.0.0.1:25597`. Its password stays in `run/servers/<target>/server.properties`; never print it. Later starts keep edits there; delete that directory for a fresh world.
 - `tools/dev server command "op alpha"` runs any Minecraft command over RCON and prints the reply. Use it for `op`, `gamemode`, `tp`, `kill`, `execute if ...`; `tools/game command` only reaches a client's own hosted world.
 - Clients join from the title screen: `tools/game --client alpha ui dev_leave`, then `ui dev_join --json '{"port":25598}'`. A joined client's `tools/game state` has `guest`, the `address` it joined and the `host` player, blank on a dedicated server.
 - The server's world is named as the development world, so joined clients keep the `ui dev_*` controls (keys, mouse, look, press). Server-side work like `item replace` and `tp` goes through `tools/dev server command`.
-- The camera is off until `downloadMinecraftClient = true` in `run/server/config/too_many_agents-server.toml`; the mod then downloads the Minecraft client into `run/server/too-many-agents/`. The setting reloads live.
+- The camera is off until `downloadMinecraftClient = true` in `run/servers/<target>/config/too_many_agents-server.toml`; the mod then downloads the Minecraft client into `run/servers/<target>/too-many-agents/`. The setting reloads live.
 - `tools/dev server reload` builds, and restarts the server only if the build changed. Reload clients separately.
 - Only one checkout can run the server at a time, since the ports are fixed.
 
