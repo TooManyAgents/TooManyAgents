@@ -5,7 +5,7 @@
 // typed NBT, text as the text codec's NBT, stacks inside as stacks. It becomes a Slot: { itemCount, itemId,
 // addedComponentCount, removedComponentCount, components: [{ type, data }], removeComponents: [{ type }] }, with
 // numeric ids for items and registry entries. Saved forms that differ by version are read in both. A component 1.21.1
-// doesn't have keeps its typed NBT. Metadata arrives as [{ key, type, value }] and leaves in the same shape.
+// doesn't have keeps its typed NBT. Metadata arrives as [key, type, value] triples and leaves as [{ key, type, value }].
 //
 // registries = { items: names by id, references: { 'minecraft:enchantment': names by id, ... } }, the game's own.
 
@@ -261,7 +261,7 @@ export function createShapes (registries) {
   }
 
   function metadata (values) {
-    return values.map(({ key, type, value }) => ({ key, type, value: metadataValue(type, value) }));
+    return values.map(([key, type, value]) => ({ key, type, value: metadataValue(type, value) }));
   }
   function metadataValue (type, value) {
     switch (type) {

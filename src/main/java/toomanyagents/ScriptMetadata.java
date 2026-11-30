@@ -40,7 +40,7 @@ final class ScriptMetadata {
     private ScriptMetadata() {}
 
     /**
-     * The values by key, each with its serializer's name and the value by its Java type, and the keys not at their
+     * The values as [key, serializer name, value] triples, the value by its Java type, and the keys not at their
      * defaults. Numbers, text and flags as themselves (a long as a string), text components and NBT as typed NBT, stacks
      * as ScriptItems writes them, block states by id, enums by ordinal, registry entries as {id, name}, and the rest by
      * their codec as typed NBT.
@@ -53,13 +53,22 @@ final class ScriptMetadata {
         var ops = level.registryAccess().createSerializationContext(NbtOps.INSTANCE);
         var values = new JsonArray();
         var nonDefaults = new JsonArray();
+        int bytes = 0;
         for (var entry : entries) {
             if (entry == null) continue;
             var value = entry.value();
             if (!entry.isSetToDefault()) nonDefaults.add(value.id());
-            values.add(JsonState.object("key", value.id(), "type", name(value.serializer()), "value", value(value.value(), level, ops, items)));
+            var triple = new JsonArray();
+            triple.add(value.id());
+            triple.add(name(value.serializer()));
+            var written = value(value.value(), level, ops, items);
+            triple.add(written);
+            values.add(triple);
+            // The values' bytes; stacks count with the items.
+            if (!(value.value() instanceof ItemStack))
+                bytes += written.isJsonPrimitive() || written.isJsonNull() ? written.toString().length() : JsonState.wire(written).length();
         }
-        items.accountMetadataBytes(JsonState.wire(values).length());
+        items.accountMetadataBytes(bytes);
         result.add("metadata", values);
         result.add("metadataNonDefaults", nonDefaults);
     }
