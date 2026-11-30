@@ -11,7 +11,7 @@ type QuerySources = {
 type Section = { x: number, y: number, z: number, near: number, order: number[] }
 import { createWorldView } from './world-view.js'
 
-// A cube of maxDistance 32 around the body.
+// The loaded part of a search: a cube of maxDistance 64.
 const MAX_SEARCH_CELLS = 129 ** 3
 const MAX_RESULTS = 65536
 const MAX_RAY_DISTANCE = 4096

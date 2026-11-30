@@ -226,6 +226,11 @@ class ToolCase:
         text, failed = self.area.game.tool(name, arguments)
         return parse(text), failed
 
+    def exercised(self, *ids):
+        """Counts API ids that a script run through call used, such as the events it heard: the runner sees only tool
+        ids. Name an id only once the script's result shows it really happened."""
+        self.touched.update(ids)
+
     def agent(self):
         """The game's own record of the agent: idleRunning, scriptRunning, position, settings and the rest."""
         return self.area.game.http.request(f'/v1/agents/{quote(self.area.game.agent, safe="")}')

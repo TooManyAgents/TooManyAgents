@@ -8,7 +8,7 @@ export interface CreativeAPI {
     startFlying(): void;
     /** queued; you fall */
     stopFlying(): void;
-    /** routes around obstacles for your hitbox, within 128 blocks; failing turns flight off */
+    /** routes around obstacles for your hitbox, within 128 blocks: a target farther away is refused before you move; failing on the way turns flight off */
     flyTo(position: Vec3): Promise<void>;
     /** inventory window slots 1-45 (hotbar 36-44, offhand 45); null empties it */
     setInventorySlot(slot: number, item: Item | null, waitTimeout?: number): Promise<void>;

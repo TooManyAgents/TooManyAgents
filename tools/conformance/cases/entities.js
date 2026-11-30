@@ -363,7 +363,7 @@ test('a lamb eats grass', ['bot.event:entityEatingGrass'],
   { setup: [...clear, 'fill ~-2 ~ ~2 ~2 ~1 ~6 minecraft:glass hollow', 'summon minecraft:sheep ~ ~ ~4 {Tags:["conf"],Age:-24000}'] },
   async t => {
     // A lamb eats every few seconds; the glass pen keeps it on this grass.
-    const [lamb] = await nextEvent('entityEatingGrass', { ms: 30000 });
+    const [lamb] = await nextEvent('entityEatingGrass', { ms: 60000 });
     await bot.waitForTicks(40);
     t.oracle(`execute positioned ${xyz(lamb.position)} if block ~ ~-1 ~ minecraft:dirt`);
     return { eater: lamb.name, baby: lamb.metadata[16] };

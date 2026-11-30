@@ -8,7 +8,7 @@ Inventory calls run one at a time, in call order. A failed one tries to put the 
 - `clickWindow` buttons: 0 (left) or 1 (right); SWAP takes a hotbar index 0-8, or 40 for the offhand; CLONE takes 2.
 - **Variants**: pass `null` metadata. A name or type matches every component variant of an item (any enchanted sword, say); to choose one, use its exact slot.
 - As a short mob, pass `openBlock` a visible face and hit point, e.g. `openBlock(block, new Vec3(-1, 0, 0), new Vec3(0, 0.5, 0.5))`.
-- Window events: `updateSlot(slot, before, after)`, `close()` and `ready()`, once an enchanting table's offers or a villager's trades arrive.
+- Window events: `updateSlot(slot, before, after)`, `close()` and `ready()`, each time an enchanting table's offers arrive for the item put in it (a villager's trades are already there when `openVillager` returns).
 
 <!-- api -->
 ```ts
@@ -27,7 +27,7 @@ interface Bot {
 interface Item {
   displayName: string;
   type: number;
-  stackSize: number;
+  stackSize: number;   // how many this stack can hold, its own max_stack_size component included
   slot?: number;   // index in its window's slots
   customName: unknown;   // text component or null
   customLore: unknown;   // text components or null

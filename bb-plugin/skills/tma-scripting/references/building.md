@@ -25,6 +25,7 @@ interface Block {
   diggable: boolean;
   biome: { name: string };
   blockEntity?: unknown;   // simplified NBT of a chest, sign and the like; undefined when blockAt's extraInfos is false
+  entity?: unknown;   // the same block entity as prismarine-nbt typed NBT, { type: 'compound', value }
   stateId: number;
   hardness: number;
   light: number;   // 0-15

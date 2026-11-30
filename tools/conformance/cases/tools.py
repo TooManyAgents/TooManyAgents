@@ -14,16 +14,13 @@ FOREVER = 'while (true) await bot.waitForTicks(5)'
 
 def background_look_cancel(t):
     started, _ = t.call('minecraft_run', {'code': FOREVER, 'background': True})
-    # A look in the script's first moment, before its context opens, is refused as a second script: wait for it.
-    for _ in range(10):
-        looked, _ = t.call('minecraft_run', {'look': 'return bot.username'})
-        if isinstance(looked, dict):
-            break
-        time.sleep(0.5)
+    # Straight away, while the script may still be starting.
+    looked, _ = t.call('minecraft_run', {'look': 'return bot.username'})
     cancelled, failed = t.call('minecraft_run', {'cancel': True})
     after, _ = t.call('minecraft_run', {})
     assert started['running'] and looked['running'] and 'Cancelled by you' in cancelled['error'], (started, looked, cancelled)
-    return {'background': 'in the background' in started['note'], 'look': looked['look'], 'cancelled': cancelled['error'], 'cancelFailed': failed, 'after': after}
+    return {'background': 'in the background' in started['note'], 'look': looked['look'], 'cancelled': cancelled['error'], 'cancelFailed': failed,
+            'release': cancelled.get('controlRelease'), 'after': after}
 
 
 def replace(t):
@@ -31,13 +28,14 @@ def replace(t):
     refused, refused_failed = t.call('minecraft_run', {'code': 'return 1'})
     replaced, _ = t.call('minecraft_run', {'code': 'return 2', 'replace': True})
     assert refused_failed and replaced['result']['value'] == 2, (refused, replaced)
-    return {'refused': 'still running' in refused, 'result': replaced['result']['value'], 'previous': replaced['previous']['error']}
+    return {'refused': 'still running' in refused, 'result': replaced['result']['value'], 'previous': replaced['previous']['error'],
+            'release': replaced['previous'].get('controlRelease')}
 
 
 def deadline(t):
     body, failed = t.call('minecraft_run', {'code': 'await bot.waitForTicks(200); return 1', 'deadline': 1})
     assert failed and 'result' not in body, body
-    return {'error': body['error']}
+    return {'error': body['error'], 'release': body.get('controlRelease')}
 
 
 def file_and_args(t):
@@ -60,12 +58,18 @@ def idle_code_and_file(t):
 
 
 def wait_idle(t):
-    """The idle script's file, once the game says it holds the body: the plugin checks every 2 s, and a body a stopped
-    script held stays held until that script's lease expires."""
+    """The idle script's file, once the game says it holds the body: the plugin checks every 2 s, and the game keeps
+    a body a turn's script used for that turn until it sees the turn end, which through tools/game takes most of a minute."""
+    # The idle script set before this one may hold the body a moment longer: wait for it to let go first.
     for _ in range(40):
+        if not t.agent()['idleRunning']:
+            break
+        time.sleep(0.25)
+    for _ in range(90):
         if t.agent()['idleRunning']:
             looked, _ = t.call('minecraft_run', {'look': 'return 1'})
-            return looked.get('idle')
+            assert isinstance(looked, dict) and 'idle' in looked, looked
+            return looked['idle']
         time.sleep(1)
     return None
 
@@ -216,8 +220,7 @@ def screen_views(t):
         remove_screen(t)
 
 
-# The idle case comes first: a script stopped by cancel, replace or its deadline holds the body until its lease
-# expires, about 30 s, and an idle script doesn't start until then.
+# The idle case comes first, before the other cases' scripts hold the body for the turn.
 CASES = [
     ('idle code and file', ['tool:minecraft_idle', 'tool:minecraft_idle.code', 'tool:minecraft_idle.file'], idle_code_and_file),
     ('background, look and cancel', ['tool:minecraft_run', 'tool:minecraft_run.code', 'tool:minecraft_run.background',

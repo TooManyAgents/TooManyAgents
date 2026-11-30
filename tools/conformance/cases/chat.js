@@ -25,7 +25,7 @@ test('command feedback comes back as system messages', ['bot.event:message', 'bo
   bot.once('message', () => onceCount++);
   const { feedback, results } = await bot.command('scoreboard objectives list');
   const [message, position, sender] = await system;
-  // A command said in chat runs without feedback.
+  // A command said in chat returns nothing, and its feedback comes as a system message too.
   let later = 0;
   bot.on('message', (message, position) => { if (position === 'system') later++; });
   bot.chat('/scoreboard objectives list');

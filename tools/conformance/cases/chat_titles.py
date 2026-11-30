@@ -3,7 +3,7 @@ in the player list), so the development world's presentation fixture sends them 
 server would to a player: a title, a subtitle, title times, an action bar line, a clear, and a tab list header and
 footer. A listening script started first reports what it saw.
 
-A tool case's claims are only tool ids, so this case also names the events its script heard (see survival_death.py)."""
+The events its script heard count as exercised with t.exercised."""
 
 import time
 
@@ -33,8 +33,8 @@ def presentation(t):
     body, failed = t.call('minecraft_run', {})
     assert not failed, body
     value = body['result']['value']
-    t.touched.update(f'bot.event:{name}' for name, kind in [('title', 'title'), ('title_times', 'times'), ('title_clear', 'clear')]
-                     if any(row[0] == kind for row in value['seen']))
+    t.exercised(*(f'bot.event:{name}' for name, kind in [('title', 'title'), ('title_times', 'times'), ('title_clear', 'clear')]
+                  if any(row[0] == kind for row in value['seen'])))
     t.oracle('execute if entity {agent}')
     return {'sent': sent.get('nativePackets'), 'seen': value['seen'], 'header': value['header'], 'footer': value['footer']}
 

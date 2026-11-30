@@ -343,7 +343,8 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
     requireValue(item && typeof item === 'object', 'InvalidItem', input == null ? `equip needs an Item or an item name, got ${input}: did a find match nothing?` : typeof input === 'object' ? `equip needs an inventory Item, got ${item}` : `no ${input} in the inventory to equip`);
     equipmentSlot(destination); // Validate before moving a cursor or closing a menu.
     const playerItem = bot.inventory.slots[item.slot as number] === item;
-    if (playerItem && destination !== 'hand' && item.slot === equipmentSlot(destination)) return;
+    // Already there, or the same item is: as on the hotbar for the hand, it is worn as it is.
+    if (destination !== 'hand' && (playerItem && item.slot === equipmentSlot(destination) || sameStack(item, bot.inventory.slots[equipmentSlot(destination)]))) return;
     const armor = ['head', 'torso', 'legs', 'feet'].includes(destination);
     const sourceHidden = playerItem && !check(ctx).slots.some(entry => entry.inventorySlot === inventorySlot(item!.slot as number));
     if (bot.currentWindow && (armor || sourceHidden)) {

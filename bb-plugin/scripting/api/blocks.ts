@@ -44,6 +44,8 @@ export interface Block {
   biome: { name: string };
   /** simplified NBT of a chest, sign and the like; undefined when blockAt's extraInfos is false */
   blockEntity?: unknown;
+  /** the same block entity as prismarine-nbt typed NBT, { type: 'compound', value } */
+  entity?: unknown;
   /** @core */
   getProperties(): Record<string, string | number | boolean>;
   stateId: number;

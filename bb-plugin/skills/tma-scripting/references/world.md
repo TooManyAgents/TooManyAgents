@@ -69,8 +69,8 @@ interface Registry {
   items: Record<number, { id: number; name: string; displayName: string; stackSize: number }>;
   attributesByName: Record<string, unknown>;
   biomesByName: Record<string, { id: number; name: string }>;
-  effects: Record<number, { id: number; name: string }>;   // by the id in entity.effects
-  effectsByName: Record<string, { id: number; name: string }>;
+  effects: Record<number, { id: number; name: string }>;   // by the id in entity.effects; named as minecraft-data names them, e.g. 'Speed', where entity.effects say 'speed'
+  effectsByName: Record<string, { id: number; name: string }>;   // e.g. effectsByName.FireResistance
   enchantmentsByName: Record<string, { id: number; name: string; maxLevel: number }>;
   entitiesByName: Record<string, { id: number; name: string; type: string }>;
   foodsByName: Record<string, unknown>;

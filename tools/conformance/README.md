@@ -58,7 +58,8 @@ test('blockAt reads a block and its state', ['bot.blockAt', 'Block.name', 'Block
   of its received that event. Members used inside callbacks other than listeners (a `findBlocks` matcher) aren't seen.
 - Python cases (`cases/tools.py`) list `CASES = [(name, covers, [options,] function)]` and `AREA`; the function gets
   `t.call(tool, arguments) -> (body, isError)`, `t.command`, `t.oracle` and `t.agent()` (the game's record of the
-  agent), and fails with `assert`. They claim `tool:` ids.
+  agent), and fails with `assert`. They claim `tool:` ids, and the API ids a script they ran used once its result shows
+  they happened: `t.exercised('bot.event:death')`.
 
 ### Facts must be stable
 
@@ -95,5 +96,5 @@ places it on either version.
 - Each case is one script run (about half a second), so leave state as the next case expects or set it in `setup`.
 - Don't let three actions fail in a row with no call waiting, and don't leave a background script unread: either wakes
   the agent for a model turn. `death` ends the script, so a case where the agent dies can't return facts.
-- An idle script starts only once the body is free: after a script that was cancelled, replaced or hit its deadline,
-  that takes up to about 30 s.
+- An idle script starts only once the body is free, and the game keeps a body that a turn's script used for that turn
+  until it sees the turn end: through this runner that takes most of a minute.

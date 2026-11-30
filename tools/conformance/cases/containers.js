@@ -23,7 +23,7 @@ test('openContainer withdraws from a chest', ['bot.openContainer', 'Window.conta
 });
 
 // structures/containers_barrel_and_sign.nbt: a barrel holding 3 bread and 7 torches, and a sign reading Front and Back beside it.
-test('a templated barrel and sign read back', ['Window.containerItems', 'Block.blockEntity', 'Window.type'],
+test('a templated barrel and sign read back', ['Window.containerItems', 'Block.blockEntity', 'Block.entity', 'Window.type'],
   { setup: ['place template conformance:containers_barrel_and_sign ~-2 ~ ~2'] }, async t => {
     const barrel = bot.blockAt(at(-2, 0, 2));
     const window = await bot.openContainer(barrel);
@@ -31,8 +31,12 @@ test('a templated barrel and sign read back', ['Window.containerItems', 'Block.b
     const type = window.type;
     await window.close();
     for (const [name, count] of inside) t.oracle(`execute if items block ~-2 ~ ~2 container.* minecraft:${name}`, count);
-    const sign = JSON.stringify(bot.blockAt(at(-1, 0, 2), true).blockEntity);
-    return { inside, type, front: sign.includes('Front'), back: sign.includes('Back') };
+    const block = bot.blockAt(at(-1, 0, 2), true);
+    const sign = JSON.stringify(block.blockEntity);
+    // The typed NBT that blockEntity simplifies.
+    const raw = block.entity;
+    return { inside, type, front: sign.includes('Front'), back: sign.includes('Back'),
+      entity: [raw.type, JSON.stringify(raw).includes('Front'), Object.keys(raw.value).includes('front_text')] };
   });
 
 // The rest of the area's cases take what they need from a supply chest two blocks north, starting with an empty
@@ -291,8 +295,7 @@ test('a tamed donkey with a chest opens as a window', ['bot.openEntity'],
     return { ...facts, mounted: !!bot.vehicle };
   });
 
-// Known 1.21.1 bug: windows.ts lists this menu as minecraft:cartography, but its type is minecraft:cartography_table, so
-// the generic fallback leaves it without its result slot (2).
+// The menu's type is minecraft:cartography_table, and its result comes from slot 2.
 test('a cartography table names its result slot', ['Window.craftingResultSlot'],
   { setup: [...supply(), ...station([0, 'minecraft:cartography_table'])] }, async () => {
     await stocked();

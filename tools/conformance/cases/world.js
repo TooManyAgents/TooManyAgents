@@ -198,6 +198,7 @@ test('findBlocks loads block entities with useExtraInfo', ['bot.findBlocks', 'Bl
 
 test('findBlocks refuses an unknown name and an oversized search', ['bot.findBlocks'], { setup: reset }, async t => {
   const refusal = options => { try { bot.findBlocks(options); return null; } catch (e) { return e.name; } };
+  // Only the loaded part of the search counts: 65 blocks is past the working distance, so it is fine.
   return { unknownName: refusal({ matching: 'no_such_block' }), beyond64: refusal({ matching: 'stone', maxDistance: 65 }),
     pastLoaded: refusal({ matching: 'stone', maxDistance: 1000 }),
     badCount: refusal({ matching: 'stone', count: -1 }) };

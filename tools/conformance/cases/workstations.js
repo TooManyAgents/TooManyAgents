@@ -84,7 +84,7 @@ test('an enchanting table offers and enchants', ['bot.openEnchantmentTable', 'En
     await bot.moveTo(at(0, 0, 2));
     const table = await bot.openEnchantmentTable(stationBlock());
     const early = await failure(table.enchant(0));
-    // An empty table's offers are already there, all 0, so ready has fired before this listens.
+    // ready comes once the sword's offers do.
     const ready = new Promise(resolve => table.once('ready', () => resolve(true)));
     await table.putTargetItem(find('iron_sword'));
     await table.putLapis(find('lapis_lazuli'));
@@ -170,8 +170,6 @@ test('openVillager takes only a villager', ['bot.openVillager'],
     return { refused };
   });
 
-// Known 1.21.1 bug: a window emits ready while it is first synced, before the open call returns it, and never again,
-// so a script's listener can't hear it, though the docs say it comes once the table's offers arrive.
 test('an enchanting table says when its offers are ready', ['Window.event:ready'],
   { setup: [...supply('minecraft:iron_sword', 'minecraft:lapis_lazuli 3'), ...shelves] }, async () => {
     await stocked();

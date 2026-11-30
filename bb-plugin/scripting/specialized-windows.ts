@@ -9,7 +9,8 @@ type SpecializedWindow = Window & Partial<Furnace & Anvil & EnchantmentTable> & 
 };
 type FurnaceMetrics = Pick<Furnace, 'fuel' | 'fuelSeconds' | 'progress' | 'progressSeconds' | 'totalProgress'>;
 type FurnaceMethods = Omit<Furnace, keyof Window | keyof FurnaceMetrics>;
-type State = { ready: boolean; properties?: number[] };
+// ready: the game's offers or trades are known; offered: an enchanting table offers something.
+type State = { ready: boolean; offered?: boolean; properties?: number[] };
 
 type Offer = {
   baseCostA: StackObservation | Item | null; costA: StackObservation | Item | null; costB: StackObservation | Item | null; result: StackObservation | Item | null;
@@ -287,9 +288,11 @@ export function installSpecializedWindows(bot: Bot, io: IO) {
       for (let index = 0; index < 3; index++) Object.assign(window.enchantments![index], {
         level: values[index], expected: { enchant: values[index + 4], level: values[index + 7] } });
       window.xpseed = values[3];
-      const ready = valid && window.enchantments!.every(option => option.level >= 0);
-      const wasReady = state.ready; state.ready = ready;
-      if (ready && !wasReady) emitWindow(window, 'ready');
+      state.ready = valid && window.enchantments!.every(option => option.level >= 0);
+      // ready is each time offers appear for the item put in, which happens after the table is open.
+      const offered = state.ready && window.enchantments!.some(option => option.level > 0);
+      if (offered && !state.offered) emitWindow(window, 'ready');
+      state.offered = offered;
     } else if (anvilType(window.type)) {
       // The level cost of what's in the anvil.
       if (propertyArray(menu, 1)) state.properties = menu.properties.slice(0, 1);

@@ -101,7 +101,7 @@ function projection(packet: Packet, staticData: VersionData): CodecProjection {
     return { ...known[name], ...element, id, name, category: element.category, temperature: element.temperature,
       depth: element.depth, scale: element.scale, precipitation: element.precipitation, rainfall: element.downfall };
   });
-  return { biomes: array, biomesArray: array, biomesByName: Object.fromEntries(entries.map((entry, id) => [entry.name, array[id]])) };
+  return { biomes: array, biomesArray: array, biomesByName: Object.fromEntries(array.map(biome => [biome.name, biome])) };
 }
 
 export function installRegistryCodecs(registry: object, staticData: VersionData, nativeCodecs: unknown) {

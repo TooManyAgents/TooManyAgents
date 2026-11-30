@@ -76,8 +76,7 @@ test('a totem of undying saves the agent from a fall', ['bot.event:entityTotemUs
     'summon minecraft:item ~ ~40 ~1 {Item:{id:"minecraft:totem_of_undying",count:1}}'] }, async t => {
     const totems = `execute if data entity ${bot.entity.uuid} ${hands}.inventory[{id:"minecraft:totem_of_undying"}]`;
     await bot.collect({ matching: 'totem_of_undying' });
-    // Leftovers of earlier runs may hold one there already, and equip refuses to swap like for like.
-    if (bot.entity.equipment[1]?.name !== 'totem_of_undying') await bot.equip('totem_of_undying', 'off-hand');
+    await bot.equip('totem_of_undying', 'off-hand');
     const before = bot.inventory.slots.filter(item => item?.name === 'totem_of_undying').length;
     const saved = nextEvent('entityTotemUsed', { where: e => e === bot.entity, ms: 20000 });
     await bot.look(0, 0);

@@ -79,7 +79,7 @@ interface Bot {
   findBlocks(options: {   // positions, nearest first
     matching: string | number | (string | number)[] | ((block: SearchBlock) => boolean);   // block names or ids
     useExtraInfo?: boolean | ((block: Block) => boolean);   // true loads each match's blockEntity; a function filters with it loaded
-    maxDistance?: number;            // default 16, at most 64
+    maxDistance?: number;            // default 16; only loaded blocks are searched, and the loaded part can be at most 64 each way
     count?: number;                  // default 1
     point?: Vec3;                    // default: your position
   }): Vec3[];

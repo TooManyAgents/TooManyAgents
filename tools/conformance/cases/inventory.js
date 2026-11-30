@@ -105,8 +105,8 @@ test('a chest of rich items decodes', ['bot.openContainer', 'bot.nativeRegistrie
         components: at0.components.length, removed: at0.removedComponents.length, canDestroy: at0.blocksCanDestroy, canPlaceOn: at0.blocksCanPlaceOn },
       stick: { customName: text(stick.customName), lore: stick.customLore.map(text), displayName: stick.displayName, durabilityUsed: stick.durabilityUsed },
       egg: egg.spawnEggMobName,
-      // The stack's own max_stack_size, which the game enforces, beside the item's default.
-      pearl: { stackSize: stacks[21].stackSize, max: c(21).max_stack_size },
+      // The stack's own max_stack_size, which the game enforces, is its stackSize.
+      pearl: { stackSize: stacks[21].stackSize, max: c(21).max_stack_size, default: bot.registry.itemsByName.ender_pearl.stackSize },
     };
   });
 
@@ -145,10 +145,13 @@ test('store and take move only what matches', ['bot.store', 'bot.take'],
 
 test('equip fills every equipment slot', ['bot.equip', 'bot.heldItem', 'Entity.equipment', 'Entity.heldItem'],
   { setup: supply('minecraft:stone_sword', 'minecraft:shield', 'minecraft:iron_helmet', 'minecraft:iron_chestplate',
-    'minecraft:iron_leggings', 'minecraft:iron_boots') }, async t => {
+    'minecraft:iron_leggings', 'minecraft:iron_boots', 'minecraft:shield') }, async t => {
     await stocked();
     await bot.equip('stone_sword');
     await bot.equip(find('shield'), 'off-hand');
+    // The off-hand already holds a shield like the other one: that is equipped, and the other stays where it is.
+    const again = await failure(bot.equip('shield', 'off-hand'));
+    t.oracle('execute if data entity {agent} NeoForgeData.too_many_agents_hands.inventory[{id:"minecraft:shield"}]', 2);
     await bot.equip(find('iron_helmet'), 'head');
     await bot.equip(find('iron_chestplate'), 'torso');
     await bot.equip(bot.registry.itemsByName.iron_leggings.id, 'legs');
@@ -160,7 +163,7 @@ test('equip fills every equipment slot', ['bot.equip', 'bot.heldItem', 'Entity.e
       ['armor.chest', 'iron_chestplate'], ['armor.legs', 'iron_leggings'], ['armor.feet', 'iron_boots']])
       t.oracle(`execute if items entity {agent} ${slot} minecraft:${name}`, 1);
     return { held: bot.heldItem.name, entityHeld: bot.entity.heldItem?.name, equipment: bot.entity.equipment.map(item => item?.name ?? null),
-      slots: [5, 6, 7, 8, 45].map(slot => bot.inventory.slots[slot]?.name), missing, nowhere };
+      slots: [5, 6, 7, 8, 45].map(slot => bot.inventory.slots[slot]?.name), missing, nowhere, again };
   });
 
 test('unequip empties every equipment slot', ['bot.unequip'],
@@ -226,8 +229,13 @@ test('toss and tossStack drop items', ['bot.toss', 'bot.tossStack', 'Entity.getD
     const missing = await failure(bot.toss('diamond', null, 1));
     const nothing = await failure(bot.tossStack(null));
     await bot.waitForTicks(10);
-    const dropped = Object.values(bot.entities).filter(entity => entity.name === 'item')
-      .map(entity => entity.getDroppedItem()).map(item => [item.name, item.count]).sort();
+    // Counted by item: the game may merge dropped stacks or not.
+    const dropped = {};
+    for (const entity of Object.values(bot.entities)) {
+      if (entity.name !== 'item') continue;
+      const item = entity.getDroppedItem();
+      dropped[item.name] = (dropped[item.name] ?? 0) + item.count;
+    }
     t.oracle(thrown('apple'), 4);
     t.oracle(thrown('bread'), 3);
     return { dropped, left: bot.inventory.count('apple'), missing, nothing };
@@ -239,6 +247,8 @@ test('give tosses items to a player, who collects them', ['bot.give', 'bot.owner
     const collected = nextEvent('playerCollect', { ms: 8000, where: collector => collector.username === bot.owner });
     const given = await bot.give(bot.owner, 'apple', 3);
     const [collector, item] = await collected;
+    // The player picks up the rest over the next ticks.
+    for (let i = 0; i < 40 && Object.values(bot.entities).some(entity => entity.name === 'item'); i++) await bot.waitForTicks(2);
     const nobody = await failure(bot.give('nobody_here', 'apple'));
     const none = await failure(bot.give(bot.owner, 'diamond'));
     t.oracle('execute if items entity @s container.* minecraft:apple', 3);

@@ -352,6 +352,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     failures: number; shown: number; failing: number;
     // Its agent was woken once because it kept failing.
     toldFailing?: boolean;
+    // Resolves once its context is open; a look waits for that.
+    opened: Promise<void>;
     // Its report, once it has ended and given the body back. Never rejects.
     done: Promise<Report>;
     report?: Report;
@@ -492,10 +494,13 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     }, { once: true }));
     try {
       const { rootDir, library } = await (sandbox ??= loadSandbox());
+      toolSignal.throwIfAborted();
       // If begin loses its reply, release is still attempted once for this ID.
       began = true;
-      // An idle script isn't the turn's own work, so the game doesn't hold the body for the turn.
-      const initial = await call('begin', { timeoutMs, idle }, AbortSignal.any([signal, toolSignal]));
+      // An idle script isn't the turn's own work, so the game doesn't hold the body for the turn. A stop meanwhile waits
+      // for begin's reply: a begin cut short could still take the body after the end that follows it.
+      const initial = await call('begin', { timeoutMs, idle }, signal);
+      toolSignal.throwIfAborted();
       const encodeItem = createItemEncoder(initial.itemRegistries);
       const decoded = snapshotDecoder(initial.itemRegistries);
       const prepareSnapshot = (snapshot: Record<string, unknown>) => { observeAction(object(snapshot.action)); return decoded(snapshot); };
@@ -961,7 +966,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const key = `${live.worldSessionId}:${agentId}`, state = idleScripts.get(key);
     idleScripts.delete(key);
     await state?.opening;
+    // The reply comes once the old one has let go of the body.
     state?.context?.close(handover('Idle script set again'));
+    await state?.context?.released;
     return file
       ? `Your idle script is now ${file}${saved ? `, saved at ${saved}` : ''}. It runs whenever you aren't working in a turn, from the top each time, starting when this turn ends; `
         + `when it returns or throws you're woken with the result. Call this tool with nothing to stop it.`
@@ -999,6 +1006,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   ): Promise<PluginAgentToolResult> {
     const input = object(args);
     const key = `${live.worldSessionId}:${agentId}`;
+    // A look at a script or idle script that is still starting waits for it to start, or end.
+    const starting = running(key);
+    if (typeof input.look === 'string' && starting && !starting.context) await Promise.race([starting.opened, starting.done]);
+    if (typeof input.look === 'string' && !starting) await idleScripts.get(key)?.opening;
     // A look with no script to look beside runs as a script of its own.
     if (typeof input.look === 'string' && !running(key)?.context && !idleScripts.get(key)?.context) {
       input.code ??= input.look;
@@ -1052,12 +1063,13 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       await current.done;
       if (runs.get(key) && runs.get(key) !== current) return reply('Another script started meanwhile. Call with no code to wait for it.', true);
     }
-    const run: Run = { file: hasFile ? String(input.file) : '', agent, started: Date.now(), stop: new AbortController(), done: undefined as unknown as Promise<Report>,
-      failures: 0, shown: 0, failing: 0 };
+    let onOpen!: () => void;
+    const run: Run = { file: hasFile ? String(input.file) : '', agent, started: Date.now(), stop: new AbortController(),
+      opened: new Promise(resolve => { onOpen = resolve; }), done: undefined as unknown as Promise<Report>, failures: 0, shown: 0, failing: 0 };
     runs.set(key, run);
     acted.add(ctx.threadId);
     void cutOff(ctx.threadId);
-    run.done = runScript(run, key, live, ctx.threadId, source, imports, input.args ?? {}, deadlineMs).then(report => {
+    run.done = runScript(run, key, live, ctx.threadId, source, imports, input.args ?? {}, deadlineMs, onOpen).then(report => {
       if (!report.worldGone && !stopping.signal.aborted) void bb.storage.kv.delete(cutKey(ctx.threadId)).catch(() => undefined);
       run.report = report;
       run.context = undefined;
@@ -1170,7 +1182,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   }
 
   // Runs a script to its end and returns its report; the body is free again by then.
-  async function runScript(run: Run, key: string, live: Session, threadId: string, source: string, imports: ScriptImports, args: unknown, deadlineMs: number): Promise<Report> {
+  async function runScript(run: Run, key: string, live: Session, threadId: string, source: string, imports: ScriptImports, args: unknown,
+    deadlineMs: number, onOpen: () => void): Promise<Report> {
     const started = performance.now();
     let context: Context | undefined;
     let result: Awaited<ReturnType<ScriptContext['run']>> | undefined;
@@ -1193,6 +1206,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       context = await open(key, live, run.agent.agentId, threadId, deadlineMs, run.stop.signal);
       contexts.set(key, context);
       run.context = context;
+      onOpen();
       context.watch(status => {
         if (status !== 'failed' && status !== 'timeout') { run.failing = 0; return; }
         run.failures++;

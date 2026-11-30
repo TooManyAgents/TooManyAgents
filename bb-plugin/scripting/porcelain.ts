@@ -325,7 +325,8 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
   // With a Recipe, the same walk and a clear shortfall instead of a failure partway through.
   const craft = bot.craft;
   const wrappedCraft: Bot['craft'] = async (recipe, count = 1, craftingTable) => {
-    if (!Number.isInteger(count) || count < 1) return craft(recipe, count, craftingTable);
+    // The native craft refuses anything else.
+    if (!Number.isInteger(count) || count < 1 || typeof recipe !== 'string' && !Array.isArray(recipe?.delta)) return craft(recipe, count, craftingTable);
     const name = typeof recipe === 'string' ? recipe.replace(/^minecraft:/, '') : recipe?.result?.name;
     let table = craftingTable == null ? null : asBlock(craftingTable);
     const candidates = typeof recipe === 'string' ? bot.recipesAll(name!, null, true) : [recipe].filter(Boolean);

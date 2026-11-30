@@ -1,8 +1,7 @@
 """What a script can't report itself: settings the game keeps for the agent between scripts, and its death, which
 ends the script. Each case runs a script as the agent's tool call and checks the game's record of the agent.
 
-A tool case's claims are only tool ids, so these cases also name the API ids their scripts exercise, once the
-script's result shows they ran (the runner can't see inside a tool call)."""
+The API ids their scripts use count as exercised with t.exercised, once the script's result shows they ran."""
 
 import time
 
@@ -14,7 +13,7 @@ AREA = {'origin': [1000, -60, 2000], 'mode': 'survival',
 def run(t, code, ids):
     body, failed = t.call('minecraft_run', {'code': code})
     assert not failed and 'result' in body, body
-    t.touched.update(ids)
+    t.exercised(*ids)
     return body['result']['value']
 
 
@@ -53,7 +52,7 @@ def death(t):
     logs = body.get('execution', {}).get('logs', [])
     assert failed and body['error'].startswith('character_dead'), body
     assert 'death 0' in logs and 'health 0' in logs, logs
-    t.touched.update(['bot.event:death', 'bot.event:health'])
+    t.exercised('bot.event:death', 'bot.event:health')
     for _ in range(20):
         agent = t.agent()
         if agent.get('bodyState') == 'present' and (agent.get('vitals') or {}).get('health') == 20:
