@@ -215,12 +215,30 @@ test('placeBlock places the held block against a face', ['bot.placeBlock', 'Vec3
     await stocked();
     await bot.equip('oak_planks');
     await bot.placeBlock(bot.blockAt(at(2, 0, 0)), new Vec3(0, 1, 0));
-    await bot.placeBlock(bot.blockAt(at(2, 0, 0)), new Vec3(0, 0, 1));
+    // The side facing the body; the others face away from its eyes.
+    await bot.placeBlock(bot.blockAt(at(2, 0, 0)), new Vec3(-1, 0, 0));
     t.oracle('execute if block ~2 ~1 ~ minecraft:oak_planks');
-    t.oracle('execute if block ~2 ~ ~1 minecraft:oak_planks');
+    t.oracle('execute if block ~1 ~ ~ minecraft:oak_planks');
     const badFace = await code(bot.placeBlock(bot.blockAt(at(2, 0, 0)), new Vec3(1, 1, 0)));
     await emptied();
     return { badFace };
+  });
+
+test('dig and placeBlock need the block in view, not only in reach', ['bot.dig', 'bot.placeBlock', 'Vec3'],
+  { setup: [...reset, 'fill ~1 ~ ~1 ~3 ~2 ~3 minecraft:glass', 'setblock ~2 ~ ~ minecraft:stone', 'fill ~ ~ ~ ~ ~2 ~ minecraft:stone',
+    'tp {agent} ~ ~3 ~ -90 0', 'setblock ~ ~3 ~1 minecraft:chest', 'item replace block ~ ~3 ~1 container.0 with minecraft:oak_planks 1'] }, async t => {
+    await emptied();
+    await bot.take(at(0, 3, 1), () => true);
+    await bot.equip('oak_planks');
+    // A cube of glass three wide: from above, the middle shows none of its faces.
+    const buried = await code(bot.dig(bot.blockAt(at(2, 1, 2))));
+    t.oracle('execute if block ~2 ~1 ~2 minecraft:glass');
+    // From a pillar, the stone's top shows and its far side doesn't, though the cell beyond it does.
+    const farSide = await code(bot.placeBlock(bot.blockAt(at(2, 0, 0)), new Vec3(1, 0, 0)));
+    t.oracle('execute if block ~3 ~ ~ minecraft:air');
+    await bot.placeBlock(bot.blockAt(at(2, 0, 0)), new Vec3(0, 1, 0));
+    t.oracle('execute if block ~2 ~1 ~ minecraft:oak_planks');
+    return { buried, farSide };
   });
 
 // Options whose members are noted as the API reads them, so a case can claim an input type's members.
@@ -362,6 +380,29 @@ if (bot.version !== '1.21.1') test('chestLidMove reports copper chests of any ag
   { setup: [...reset, 'setblock ~2 ~ ~ minecraft:waxed_oxidized_copper_chest[facing=west]',
     'setblock ~-1 ~ ~2 minecraft:copper_chest[facing=north,type=left]', 'setblock ~ ~ ~2 minecraft:weathered_copper_chest[facing=north,type=right]'] },
   async t => ({ single: await lid(bot.blockAt(at(2, 0, 0))), double: await lid(bot.blockAt(at(-1, 0, 2))) }));
+
+test('build bridges out from a cliff, placing against its side from the edge', ['bot.build', 'BuildResult.stopped', 'BuildResult.placed'],
+  { setup: [...reset, 'fill ~-10 ~7 ~-10 ~10 ~10 ~10 minecraft:air', 'fill ~-3 ~ ~-3 ~-1 ~7 ~3 minecraft:stone', 'tp {agent} ~-2 ~8 ~ -90 0',
+    'setblock ~-3 ~8 ~-2 minecraft:chest', 'item replace block ~-3 ~8 ~-2 container.0 with minecraft:cobblestone 5'] }, async t => {
+    // A walk out over an eight-block drop: the first block goes against the cliff's side, seen from the edge of its top.
+    await emptied().catch(() => null);
+    await bot.take(at(-3, 8, -2), () => true);
+    const bridge = [0, 1, 2, 3, 4].map(dx => [origin.x + dx, origin.y + 7, origin.z, 'cobblestone']);
+    const { stopped, placed } = await bot.build(bridge);
+    for (const [x, y, z] of bridge) t.oracle(`execute if block ${x} ${y} ${z} minecraft:cobblestone`);
+    return { stopped, placed };
+  });
+
+test('build fills a solid block from the ground', ['bot.build', 'BuildResult.stopped', 'BuildResult.placed'],
+  { setup: [...reset, ...stock([['cobblestone', 18]])] }, async t => {
+    await stocked();
+    // Three by three, two high: placed back to front, no block hides the cells behind it.
+    const solid = [0, 1].flatMap(y => [2, 3, 4].flatMap(x => [-1, 0, 1].map(z => [origin.x + x, origin.y + y, origin.z + z, 'cobblestone'])));
+    const { stopped, placed } = await bot.build(solid);
+    for (const [x, y, z] of solid) t.oracle(`execute if block ${x} ${y} ${z} minecraft:cobblestone`);
+    await emptied();
+    return { stopped, placed };
+  });
 
 test('build waits for materials a Survival agent lacks', ['bot.build', 'BuildResult.stopped', 'BuildResult.placed',
   'BuildResult.remaining', 'BuildResult.waiting', 'BuildResult.examples', 'BuildResult.need', 'BuildResult.need[].need',

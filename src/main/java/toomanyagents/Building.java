@@ -254,24 +254,32 @@ final class Building {
                 && !toomanyagents.wards.Wards.locked(level, pos);
         }
 
-        /** The lowest cell ready to place now within reach of the eyes, or null; places it too when asked. Up a tower, any layer goes. */
+        /** The lowest cell ready to place now within reach and view of the eyes, or null; places it too when asked. Up a tower, any layer goes. */
         BlockPos inReach(Vec3 eye, double range, boolean place, boolean anyLayer) {
             int r = (int) Math.ceil(range);
-            BlockPos best = null;
-            double bestDistance = Double.MAX_VALUE;
             var centre = BlockPos.containing(eye);
             var held = new HashMap<Item, Integer>();
+            var ready = new ArrayList<BlockPos>();
+            var order = new HashMap<BlockPos, Double>();
             for (var cell : BlockPos.betweenClosed(centre.offset(-r, -r, -r), centre.offset(r, r, r))) {
                 var want = pending.get(cell);
                 if (want == null || !anyLayer && cell.getY() > layer + 1 || !furnishing && furnishing(want)) continue;
                 double distance = new AABB(cell).distanceToSqr(eye);
                 if (distance >= range * range) continue;
-                // Lowest first, so blocks go down before what stands on them.
-                double order = cell.getY() * 1000 + distance;
-                if (order < bestDistance && ready(cell.immutable(), want, null, held) == null) { best = cell.immutable(); bestDistance = order; }
+                var pos = cell.immutable();
+                if (ready(pos, want, null, held) != null) continue;
+                ready.add(pos);
+                // Lowest first, so blocks go down before what stands on them, then farthest first, as a player fills an
+                // area from the back, so a near block never hides one beyond it.
+                order.put(pos, pos.getY() * 1000 - distance);
             }
-            if (best != null && place) place(best);
-            return best;
+            ready.sort(Comparator.comparingDouble(order::get));
+            for (var pos : ready) {
+                if (!inView(eye, pos, range)) continue;
+                if (place) place(pos);
+                return pos;
+            }
+            return null;
         }
 
         /** The nearest cell that is ready to place and not given up on, lowest layer first; null if there is none. */
@@ -294,6 +302,26 @@ final class Building {
             if (state.isAir()) return false;
             var shape = state.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
             return state.hasBlockEntity() || shape.isEmpty() || shape.max(Direction.Axis.Y) < 0.5;
+        }
+
+        /** Whether eyes here see what a player would click to set this cell: the block it replaces or clears, or a face to place against. */
+        boolean inView(Vec3 eye, BlockPos pos, double range) {
+            var want = pending.get(pos);
+            // Clearing takes the block itself, as digging does, and so does any cell the build isn't setting, as its tower.
+            if (want == null || want.isAir()) return hands.inView(eye, pos, null, range);
+            // A placed block may replace one with an outline, as tall grass.
+            if (!level.getBlockState(pos).getShape(level, pos).isEmpty() && hands.inView(eye, pos, null, range)) return true;
+            for (var side : against(pos, want))
+                if (hands.inView(eye, pos.relative(side), side.getOpposite(), range)) return true;
+            return false;
+        }
+
+        // The sides of the cell a player can place want against: solid blocks, or the water below for a lily pad or frogspawn.
+        private List<Direction> against(BlockPos pos, BlockState want) {
+            var sides = new ArrayList<Direction>();
+            for (var side : Direction.values()) if (solid(level.getBlockState(pos.relative(side)))) sides.add(side);
+            if (want.getBlock().asItem() instanceof net.minecraft.world.item.PlaceOnWaterBlockItem && level.getFluidState(pos.below()).isSource()) sides.add(Direction.DOWN);
+            return sides;
         }
 
         void unreachable(BlockPos pos, String why) { unreachable.put(pos, why); }
@@ -323,6 +351,7 @@ final class Building {
             if (protectedBlock(have) || protectedBlock(want)) return "protected";
             if (!clearable(have, want)) return "blocked";
             if (!level.mayInteract(hands, pos) || toomanyagents.wards.Wards.locked(level, pos)) return "protected";
+            if (covered(pos)) return "covered";
             if (want.isAir()) return null;
             // The second half of a door, bed or tall plant goes in with the first.
             if (second(want)) return "pair";
@@ -334,15 +363,19 @@ final class Building {
                 if (!clearable(there, want)) return "blocked";
             }
             if (!creative && held.computeIfAbsent(item(want) == null ? Items.AIR : item(want), hands.getInventory()::countItem) < count(want)) return "materials";
-            boolean against = false;
-            for (var side : Direction.values())
-                if (solid(level.getBlockState(pos.relative(side)))) { against = true; break; }
-            // A lily pad or frogspawn goes onto the water below it, as a player places one.
-            if (want.getBlock().asItem() instanceof net.minecraft.world.item.PlaceOnWaterBlockItem && level.getFluidState(pos.below()).isSource()) against = true;
-            if (!against || !want.canSurvive(level, pos)) return "unsupported";
+            if (against(pos, want).isEmpty() || !want.canSurvive(level, pos)) return "unsupported";
             if (want.getBlock() instanceof FallingBlock && FallingBlock.isFree(level.getBlockState(pos.below()))) return "unsupported";
             if (occupant(pos, want, except) != null) return "occupied";
             return null;
+        }
+
+        // Shut in by full blocks on every side, so nothing a player clicks to set it can be seen.
+        private boolean covered(BlockPos pos) {
+            for (var side : Direction.values()) {
+                var beside = pos.relative(side);
+                if (!level.getBlockState(beside).isCollisionShapeFullBlock(level, beside)) return false;
+            }
+            return true;
         }
 
         // Water and lava take a block placed in them, as a player bridges; only air in the plan leaves them.
@@ -451,7 +484,7 @@ final class Building {
                 if (!stranded.isEmpty()) reasons.put("unanchored", stranded);
             }
             if (stopped == null) stopped = pending.isEmpty() ? "done"
-                : Stream.of("materials", "blocked", "protected", "unreachable", "occupied", "unsupported", "unanchored").filter(reasons::containsKey).findFirst()
+                : Stream.of("materials", "blocked", "protected", "covered", "unreachable", "occupied", "unsupported", "unanchored").filter(reasons::containsKey).findFirst()
                     .map(reason -> reason.equals("materials") ? "needMaterials" : reason).orElse("unsupported");
             var result = new JsonObject();
             result.addProperty("stopped", stopped);

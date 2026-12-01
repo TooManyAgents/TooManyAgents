@@ -55,8 +55,8 @@ final class FlightRoute {
     /** Where a flight may end: exactly at the target, anywhere the box holds the target point, or the nearest point with room. */
     enum Arrival { EXACT, CELL, NEAR }
 
-    /** Why a route wasn't found: the goal has no room for the box, nothing leads there, or the search gave up first. */
-    enum Failure { NO_ROOM, NO_WAY, GAVE_UP }
+    /** Why a route wasn't found: the goal has no room for the box, no point near it passes the test, nothing leads there, or the search gave up first. */
+    enum Failure { NO_ROOM, NO_SPOT, NO_WAY, GAVE_UP }
 
     /** Waypoints ending at the goal, or else at the closest point reached; end is the start when there are none. */
     record Plan(List<Vec3> waypoints, Failure failure, Vec3 end) {
@@ -148,7 +148,7 @@ final class FlightRoute {
         for (var point : BlockPos.betweenClosed(centre.offset(-radius, -below, -radius), centre.offset(radius, radius, radius)))
             if (room(point) > 0 && accepts.test(at(point))) addGoal(point.immutable());
         closestLeft = from.distanceTo(goal);
-        if (goals.isEmpty()) plan = new Plan(List.of(), Failure.NO_ROOM, from);
+        if (goals.isEmpty()) plan = new Plan(List.of(), Failure.NO_SPOT, from);
         else seed();
     }
 

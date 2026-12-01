@@ -654,8 +654,8 @@ public final class AgentHands extends FakePlayer {
         return checkedHit(pos, face);
     }
 
-    // Placing against a face: in view, or else the empty cell in front of it is, as a player
-    // whose eyes are below the top of a block still aims into the space above it.
+    // Placing against a face: in view, or else, for the top of a block whose bottom is below the eyes, the empty
+    // cell above it is, as a player whose eyes are below the top of a block still aims into the space above it.
     BlockHitResult requireBlockPlaceable(BlockPos pos, Direction face) {
         syncBody();
         var into = intoFace(getEyePosition(), pos, face);
@@ -664,6 +664,8 @@ public final class AgentHands extends FakePlayer {
     }
 
     private BlockHitResult intoFace(Vec3 eye, BlockPos pos, Direction face) {
+        // Any other face, or a top seen from below the block, would be reached from behind, around the block.
+        if (face != Direction.UP || eye.y <= pos.getY()) return null;
         var cell = Vec3.atCenterOf(pos.relative(face));
         if (!loadedLine(eye, cell)) return null;
         if (level().clip(new ClipContext(eye, cell, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, body)).getType() == HitResult.Type.BLOCK) return null;
@@ -2272,11 +2274,13 @@ public final class AgentHands extends FakePlayer {
         return new AABB(pos).distanceToSqr(eye) < range * range && inView(eye, pos, face, range);
     }
 
-    private boolean inView(Vec3 eye, BlockPos pos, Direction face, double reach) {
+    boolean inView(Vec3 eye, BlockPos pos, Direction face, double reach) {
         if (!fluidCell(pos)) return sight(eye, pos, face).hit() != null || face != null && intoFace(eye, pos, face) != null;
         // Water or lava is met at its surface by a ray that ends at reach (a bucket's, a boat's), so it takes a point
         // of the surface in view and in reach: seeing the cell beside it, or a far part of it, isn't enough.
-        return aimFrom(eye, pos, face, reach) != null;
+        if (face != null) return aimFrom(eye, pos, face, reach) != null;
+        for (var side : Direction.values()) if (aimFrom(eye, pos, side, reach) != null) return true;
+        return false;
     }
 
     private boolean fluidCell(BlockPos pos) {
@@ -2295,35 +2299,51 @@ public final class AgentHands extends FakePlayer {
         if (fluidCell(pos)) shape = level().getFluidState(pos).getShape(level(), pos);
         // An empty cell (where an entity stands, say) is in view when its cube is.
         if (shape.isEmpty() && face == null) shape = net.minecraft.world.phys.shapes.Shapes.block();
+        // Eyes inside the block (standing in a crop) see every face; otherwise a face whose plane they are behind can't be seen.
+        boolean inside = shape.bounds().move(pos).contains(eye);
         // Aim just inside the real outline: chests, slabs and stairs do not fill their block cube.
         // Try each face's middle, then towards its corners, as a player clicks whatever part of a door the wall beside it doesn't hide.
         for (var box : shape.toAabbs()) {
-            for (var candidate : candidates) for (var at : FACE_POINTS) {
-                double x = net.minecraft.util.Mth.lerp(at[0], box.minX, box.maxX), y = net.minecraft.util.Mth.lerp(at[1], box.minY, box.maxY),
-                    z = net.minecraft.util.Mth.lerp(candidate.getAxis() == Direction.Axis.Y ? at[1] : at[0], box.minZ, box.maxZ);
-                var local = switch (candidate) {
-                    case WEST -> new Vec3(box.minX + 0.0001, y, z);
-                    case EAST -> new Vec3(box.maxX - 0.0001, y, z);
-                    case DOWN -> new Vec3(x, box.minY + 0.0001, z);
-                    case UP -> new Vec3(x, box.maxY - 0.0001, z);
-                    case NORTH -> new Vec3(x, y, box.minZ + 0.0001);
-                    case SOUTH -> new Vec3(x, y, box.maxZ - 0.0001);
-                };
-                var point = Vec3.atLowerCornerOf(pos).add(local);
-                if (!loadedLine(eye, point)) continue;
-                // Like the vanilla server, plants and other blocks without collision don't hide what's behind them.
-                var blocker = level().clip(new ClipContext(eye, point, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, body));
-                if (blocker.getType() == HitResult.Type.BLOCK && !blocker.getBlockPos().equals(pos)) {
-                    if (blockerPos == null) blockerPos = blocker.getBlockPos();
-                    continue;
+            for (var candidate : candidates) {
+                if (!inside && !facing(eye, box.move(pos), candidate)) continue;
+                for (var at : FACE_POINTS) {
+                    double x = net.minecraft.util.Mth.lerp(at[0], box.minX, box.maxX), y = net.minecraft.util.Mth.lerp(at[1], box.minY, box.maxY),
+                        z = net.minecraft.util.Mth.lerp(candidate.getAxis() == Direction.Axis.Y ? at[1] : at[0], box.minZ, box.maxZ);
+                    var local = switch (candidate) {
+                        case WEST -> new Vec3(box.minX + 0.0001, y, z);
+                        case EAST -> new Vec3(box.maxX - 0.0001, y, z);
+                        case DOWN -> new Vec3(x, box.minY + 0.0001, z);
+                        case UP -> new Vec3(x, box.maxY - 0.0001, z);
+                        case NORTH -> new Vec3(x, y, box.minZ + 0.0001);
+                        case SOUTH -> new Vec3(x, y, box.maxZ - 0.0001);
+                    };
+                    var point = Vec3.atLowerCornerOf(pos).add(local);
+                    if (!loadedLine(eye, point)) continue;
+                    // Like the vanilla server, plants and other blocks without collision don't hide what's behind them.
+                    var blocker = level().clip(new ClipContext(eye, point, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, body));
+                    if (blocker.getType() == HitResult.Type.BLOCK && !blocker.getBlockPos().equals(pos)) {
+                        if (blockerPos == null) blockerPos = blocker.getBlockPos();
+                        continue;
+                    }
+                    var hit = shape.clip(eye, point, pos);
+                    // The face is the one aimed at, so naming it later finds the same point in view.
+                    if (hit != null && (hit.isInside() || hit.getDirection() == candidate)) return new Sight(hit, null);
                 }
-                var hit = shape.clip(eye, point, pos);
-                // The face is the one aimed at, so naming it later finds the same point in view.
-                // Eyes inside the block (standing in a crop) see every face.
-                if (hit != null && (hit.isInside() || hit.getDirection() == candidate)) return new Sight(hit, null);
             }
         }
         return new Sight(null, blockerPos);
+    }
+
+    // Whether the eyes are on the outer side of this face of the box.
+    private static boolean facing(Vec3 eye, AABB box, Direction face) {
+        return switch (face) {
+            case WEST -> eye.x < box.minX;
+            case EAST -> eye.x > box.maxX;
+            case DOWN -> eye.y < box.minY;
+            case UP -> eye.y > box.maxY;
+            case NORTH -> eye.z < box.minZ;
+            case SOUTH -> eye.z > box.maxZ;
+        };
     }
 
     private void checkBlockAccess(BlockPos pos) {

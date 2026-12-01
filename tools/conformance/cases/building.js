@@ -114,6 +114,31 @@ test('build places what is missing, flying', ['bot.build', 'BuildResult.stopped'
     return { first: summary(first), second: summary(second), badClear };
   });
 
+test('build reaches only cells in view', ['bot.build', 'BuildResult.stopped', 'BuildResult.placed', 'BuildResult.waiting', 'BuildResult.examples'],
+  // A pool of glass three deep, and beside it two layers with air between, so the lower one's top faces only the gap.
+  { setup: [...reset, 'fill ~2 ~-3 ~2 ~4 ~-1 ~4 minecraft:glass', 'fill ~-4 ~-3 ~2 ~-2 ~-1 ~4 minecraft:glass', 'fill ~-4 ~-2 ~2 ~-2 ~-2 ~4 minecraft:air'] },
+  async t => {
+    const layer = (x, y, name) => [0, 1, 2].flatMap(dx => [0, 1, 2].map(dz => [origin.x + x + dx, origin.y + y, origin.z + 2 + dz, name]));
+    const summary = ({ stopped, placed, waiting, examples }) => ({ stopped, placed, waiting, kinds: Object.keys(examples).sort() });
+    // The middle layer is shut in by glass on every side.
+    const covered = await bot.build(layer(2, -2, 'red_stained_glass'), { clear: 'all' });
+    for (const [x, y, z] of layer(2, -2)) t.oracle(`execute if block ${x} ${y} ${z} minecraft:glass`);
+    // The lower layer under the gap faces open air, but none a body can see into.
+    const hidden = await bot.build(layer(-4, -3, 'red_stained_glass'), { clear: 'all' });
+    for (const [x, y, z] of layer(-4, -3)) t.oracle(`execute if block ${x} ${y} ${z} minecraft:glass`);
+    // The top layer is in view.
+    const top = await bot.build(layer(2, -1, 'red_stained_glass'), { clear: 'all' });
+    for (const [x, y, z] of layer(2, -1)) t.oracle(`execute if block ${x} ${y} ${z} minecraft:red_stained_glass`);
+    return { covered: summary(covered), hidden: summary(hidden), top: summary(top) };
+  });
+
+test('build clears water in view', ['bot.build', 'BuildResult.stopped', 'BuildResult.placed'],
+  { setup: [...reset, 'setblock ~2 ~-1 ~2 minecraft:water'] }, async t => {
+    const { stopped, placed } = await bot.build([[origin.x + 2, origin.y - 1, origin.z + 2, 'air']], { clear: 'all' });
+    t.oracle('execute if block ~2 ~-1 ~2 minecraft:air');
+    return { stopped, placed };
+  });
+
 test('build turns and mirrors a plan', ['bot.build', 'BuildTarget.rotation', 'BuildTarget.mirror'], { setup: reset }, async t => {
   const step = [[0, 0, 0, 'oak_stairs[facing=east]'], [1, 0, 0, 'stone']];
   const turned = await bot.build(reading('BuildTarget', { schematic: step, origin: at(2, 0, 2), rotation: 90 }));

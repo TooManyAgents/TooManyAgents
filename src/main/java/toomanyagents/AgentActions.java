@@ -1618,7 +1618,7 @@ final class AgentActions {
         try {
             // Arriving without it in reach means the spot was misjudged; give the cell up.
             if (reachToBuild(buildTarget, pace, range)) {
-                buildJob.unreachable(buildTarget, buildJob.inTheWay(mob.getBoundingBox()) ? "you couldn't step clear of the cells you fill" : "arrived without it in reach");
+                buildJob.unreachable(buildTarget, buildJob.inTheWay(mob.getBoundingBox()) ? "you couldn't step clear of the cells you fill" : "arrived without it in reach and in view");
                 buildTarget = null;
             }
         } catch (RuntimeException unreachable) {
@@ -1658,6 +1658,7 @@ final class AgentActions {
                 // The column and the body on top stay clear of planned blocks and anything solid.
                 var column = shape.makeBoundingBox(feet).expandTowards(0, h, 0);
                 if (buildJob.inTheWay(column) || !level.noCollision(column.move(0, 0.01, 0))) return false;
+                if (!buildJob.inView(feet.add(0, h + eye, 0), cell, range)) continue;
                 height[0] = h;
                 return true;
             }
@@ -1775,21 +1776,25 @@ final class AgentActions {
         if (tower.isEmpty() && towerFor != null) { buildJob.unreachable(towerFor, "out of reach even from a tower"); towerFor = null; towerSettle = 20; }
     }
 
-    // One tick toward a spot with the cell in reach and the body clear of cells still to fill; true on arriving.
+    // One tick toward a spot with the cell in reach and in view and the body clear of cells still to fill; true on arriving.
     private boolean reachToBuild(BlockPos cell, FlightRoute.Pace pace, double range) {
-        java.util.function.Predicate<Vec3> works = feet -> new AABB(cell).distanceToSqr(feet.add(0, mob.getEyeHeight(), 0)) < range * range
-            && !buildJob.inTheWay(mob.getDimensions(mob.getPose()).makeBoundingBox(feet));
         if (pace != null) {
             travelled = true;
-            return flyAlong(() -> new FlightRoute(mob, Vec3.atCenterOf(cell), (int) Math.ceil(range) + 1, works, pace));
+            return flyAlong(() -> new FlightRoute(mob, Vec3.atCenterOf(cell), (int) Math.ceil(range) + 1, feet -> buildsFrom(feet, cell, range), pace));
         }
-        if (approachCell == null) approachCell = standingSpot(cell, works, "with " + at(cell) + " in reach");
-        if (standsAt(approachCell) && mob.onGround()) {
-            // Paths end short of the spot's middle; step the rest when from here the body still overlaps cells it must
-            // fill, or the cell is in reach only from the middle.
-            double span = (int) (mob.getBbWidth() + 1);
-            var left = new Vec3(approachCell.getX() + span / 2 - mob.getX(), 0, approachCell.getZ() + span / 2 - mob.getZ());
-            if (left.length() < 0.01 || works.test(mob.position())) return true;
+        if (approachCell == null) approachCell = standingSpot(cell, feet -> buildSpot(feet, cell, range) != null, "with " + at(cell) + " in reach and in view");
+        double span = (int) (mob.getBbWidth() + 1);
+        var middle = new Vec3(approachCell.getX() + span / 2, mob.getY(), approachCell.getZ() + span / 2);
+        // Out at the spot's edge, the body still rests on it.
+        boolean onSpot = standsAt(approachCell) || Math.abs(mob.getY() - approachCell.getY()) < 1
+            && middle.subtract(mob.position()).horizontalDistance() < 0.5 + mob.getBbWidth() / 2;
+        if (onSpot && mob.onGround()) {
+            // Paths end short of the spot's middle; step the rest, or out to its edge, until from here the body is clear
+            // of cells it must fill and has the cell in reach and in view.
+            var spot = buildSpot(middle, cell, range);
+            if (spot == null || buildsFrom(mob.position(), cell, range)) return true;
+            var left = spot.subtract(mob.position()).multiply(1, 0, 1);
+            if (left.length() < 0.01) return true;
             mob.getNavigation().stop();
             var before = mob.position();
             mob.move(net.minecraft.world.entity.MoverType.SELF, left.length() > 0.1 ? left.normalize().scale(0.1) : left);
@@ -1798,6 +1803,27 @@ final class AgentActions {
         }
         navigate(Vec3.atBottomCenterOf(approachCell));
         return false;
+    }
+
+    // Whether eyes over these feet have the cell in reach and in view, with the body clear of cells still to fill.
+    private boolean buildsFrom(Vec3 feet, BlockPos cell, double range) {
+        var eye = feet.add(0, mob.getEyeHeight(), 0);
+        return new AABB(cell).distanceToSqr(eye) < range * range && !buildJob.inTheWay(mob.getDimensions(mob.getPose()).makeBoundingBox(feet))
+            && buildJob.inView(eye, cell, range);
+    }
+
+    // Where on a spot a walker builds the cell from: the middle, or else the edge toward the cell, as a player steps to
+    // the edge of the block underfoot to place against its side; null if neither.
+    private Vec3 buildSpot(Vec3 middle, BlockPos cell, double range) {
+        if (buildsFrom(middle, cell, range)) return middle;
+        if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.FlyingPathNavigation) return null;
+        double dx = cell.getX() + 0.5 - middle.x, dz = cell.getZ() + 0.5 - middle.z;
+        if (Math.abs(dx) < 0.5 && Math.abs(dz) < 0.5) return null;
+        var toward = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? Direction.EAST : Direction.WEST) : (dz > 0 ? Direction.SOUTH : Direction.NORTH);
+        // As far out as the body can go while its box still rests on the block, as edgeSpot steps.
+        double out = 0.5 + mob.getBbWidth() / 2 - 0.05;
+        var edge = middle.add(toward.getStepX() * out, 0, toward.getStepZ() * out);
+        return mob.level().noCollision(mob, mob.getDimensions(mob.getPose()).makeBoundingBox(edge)) && buildsFrom(edge, cell, range) ? edge : null;
     }
 
     // Whether the body stands in the cell as its pathfinder counts it: a body wider than a block

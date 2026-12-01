@@ -104,6 +104,7 @@ final class Flight {
             plan.end().x, plan.end().y, plan.end().z, plan.end().distanceTo(to));
         return switch (plan.failure()) {
             case NO_ROOM -> "unreachable: there is no room for you at " + where + ". Pick a point in open air";
+            case NO_SPOT -> "unreachable: nowhere near " + where + " with room for you has it in reach and in view. Clear a way to it, or dig away what covers it";
             case NO_WAY -> "unreachable: there is no way through with room for you to " + where + ". " + closest + ". Clear a way";
             case GAVE_UP -> "unreachable: the way to " + where + " is too roundabout to find in one go. " + closest
                 + ". Fly part of the way first, out through the nearest opening";
