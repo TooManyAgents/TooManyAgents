@@ -12,8 +12,13 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import toomanyagents.AgentPresence;
 
-/** As AgentTemptsMixin, for the animals that think with a brain: goats, axolotls, camels, frogs, sniffers and armadillos. */
-@Mixin(TemptingSensor.class)
+/**
+ * As AgentTemptsMixin, for the animals that think with a brain: goats, axolotls, camels, frogs, sniffers and armadillos.
+ *
+ * Lithium rewrites doTick on 26.3, still reading the level's players. Mixin only lets a later mixin into a method another
+ * mod rewrote, so this one goes after the default priority of 1000.
+ */
+@Mixin(value = TemptingSensor.class, priority = 1100)
 abstract class AgentTemptsBrainMixin {
     @WrapOperation(method = "doTick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/PathfinderMob;)V",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;players()Ljava/util/List;"))

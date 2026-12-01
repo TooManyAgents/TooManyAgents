@@ -432,6 +432,22 @@ test('a lamb eats grass', ['bot.event:entityEatingGrass'],
     return { eater: lamb.name, baby: meta(lamb, 'baby') };
   });
 
+// A cow follows held food by a goal and a goat by a sensor in its brain, which Lithium rewrites on 26.3.
+// A summoned goat starts without the waits a spawned one has before it rams or leaps, and would do those first.
+const GOAT = 'summon minecraft:goat ~-5 ~ ~ {Tags:["conf"],Brain:{memories:{"minecraft:ram_cooldown_ticks":{value:6000},"minecraft:long_jump_cooling_down":{value:6000}}}}';
+test('held food tempts a cow and a goat to the agent', [],
+  { setup: [...clear, 'fill ~-7 ~ ~-7 ~7 ~1 ~7 minecraft:glass', 'fill ~-6 ~ ~-6 ~6 ~1 ~6 minecraft:air',
+    'summon minecraft:cow ~5 ~ ~ {Tags:["conf"]}', GOAT] },
+  async t => {
+    await hold('wheat');
+    // Each walks up to within three blocks; how soon depends on when it next looks for food.
+    const beside = name => bot.nearestEntity(e => e.name === name)?.position.distanceTo(bot.entity.position) < 3.2;
+    for (let tick = 0; tick < 400 && !(beside('cow') && beside('goat')); tick++) await bot.waitForTicks(1);
+    t.oracle('execute at {agent} if entity @e[type=minecraft:cow,tag=conf,distance=..3.5]');
+    t.oracle('execute at {agent} if entity @e[type=minecraft:goat,tag=conf,distance=..3.5]');
+    return {};
+  });
+
 test('a wet wolf shakes itself dry', ['bot.event:entityShakingOffWater'],
   { setup: [...clear, 'fill ~-4 ~-1 ~-1 ~-2 ~2 ~1 minecraft:glass', 'setblock ~-3 ~ ~ minecraft:water', 'setblock ~-3 ~1 ~ minecraft:air',
     'summon minecraft:wolf ~-3 ~ ~ {Tags:["conf"]}'] },
