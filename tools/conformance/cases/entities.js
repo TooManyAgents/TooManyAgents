@@ -283,21 +283,25 @@ if (!old) test('fight draws the best sword carried, copper between iron and ston
 test('activateEntity shears, feeds and leashes', ['bot.activateEntity'],
   { setup: [...clear, ...summon('sheep', 2, 0), ...summon('cow', -2, 0), ...summon('cow', 0, 2)] }, async t => {
     const sheep = near('sheep', 2, 0), fed = near('cow', -2, 0), leashed = near('cow', 0, 2);
+    // The shorn wool, lying or picked up: not a lead a cow leashed by an earlier run dropped when it was cleared.
+    const wool = () => [...Object.values(bot.entities).filter(e => e.name === 'item').map(e => e.getDroppedItem().name), ...bot.inventory.items().map(item => item.name)]
+      .filter(name => name.endsWith('_wool'));
+    let shorn = [];
     for (const [item, entity] of [['shears', sheep], ['wheat', fed], ['lead', leashed]]) {
       await hold(item);
       await bot.lookAt(entity.position.offset(0, 0.5, 0));
       await bot.activateEntity(entity);
+      if (item !== 'shears') continue;
+      // Read as it falls: by the end it may be picked up and gone with the next thing held.
+      for (let tick = 0; tick < 20 && !wool().length; tick++) await bot.waitForTicks(1);
+      shorn = [...new Set(wool())];
     }
     await bot.waitForTicks(2);
     t.oracle(`data get entity ${sheep.uuid} Sheared`, meta(sheep, 'wool') & 16 ? 1 : 0);
     t.oracle(`execute unless data entity ${fed.uuid} {InLove:0}`);
     // The body holds the lead, not the player that stands in for its hands.
     t.oracle(`execute as ${leashed.uuid} on leasher if entity @s[name=${bot.username},type=!minecraft:player]`);
-    // The shorn wool, once it has appeared, lying or picked up: not a lead a cow leashed by an earlier run dropped when it was cleared.
-    const wool = () => [...Object.values(bot.entities).filter(e => e.name === 'item').map(e => e.getDroppedItem().name), ...bot.inventory.items().map(item => item.name)]
-      .filter(name => name.endsWith('_wool'));
-    for (let tick = 0; tick < 20 && !wool().length; tick++) await bot.waitForTicks(1);
-    return { sheared: !!(meta(sheep, 'wool') & 16), wool: [...new Set(wool())] };
+    return { sheared: !!(meta(sheep, 'wool') & 16), wool: shorn };
   });
 
 test('a name tag names a sheep', ['bot.activateEntity', 'Entity.getCustomName', 'ChatMessage.toString'],

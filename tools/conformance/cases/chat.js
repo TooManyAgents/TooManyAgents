@@ -1,10 +1,11 @@
 // Chat, messages and what the game displays: scoreboards, teams, boss bars, books. The agent stands at the origin,
 // in Gamemaster, so it can run commands; the game's own answers to them are the oracles.
-const resetDisplays = ['scoreboard objectives remove confc', 'team remove confred', 'kill @e[tag=conf]'];
+// Peaceful again after the wither's case: the wither stays until its oracle has run.
+const resetDisplays = ['difficulty peaceful', 'scoreboard objectives remove confc', 'team remove confred', 'kill @e[tag=conf]'];
 area({
   origin: [600, -60, 2000],
   mode: 'gamemaster',
-  setup: ['difficulty peaceful', 'fill ~-6 ~ ~-6 ~6 ~4 ~6 minecraft:air', ...resetDisplays],
+  setup: ['fill ~-6 ~ ~-6 ~6 ~4 ~6 minecraft:air', ...resetDisplays],
 });
 
 test('chat says lines that come back as chat', ['bot.chat(text)', 'bot.event:chat', 'bot.event:message', 'bot.event:messagestr',
@@ -91,17 +92,15 @@ test('a team reads back', ['bot.teams', 'Team.team', 'Team.name', 'Team.members'
 test('a wither in view shows its boss bar', ['bot.bossBars', 'BossBar.entityUUID', 'BossBar.title', 'BossBar.health', 'BossBar.color',
   'BossBar.dividers', 'BossBar.shouldDarkenSky', 'BossBar.isDragonBar', 'BossBar.createFog'],
   { setup: [...resetDisplays, 'difficulty easy', 'summon minecraft:wither ~ ~ ~5 {Tags:["conf"],NoAI:1b}'] }, async t => {
-    try {
-      await bot.waitForTicks(2);
-      const [bar] = bot.bossBars;
-      const wither = bot.nearestEntity(e => e.name === 'wither');
-      t.oracle(`data get entity ${wither.uuid} Health`, Math.round(bar.health * 300));
-      return { bars: bot.bossBars.length, uuid: typeof bar.entityUUID, titled: String(bar.title).length > 0, health: bar.health,
-        color: bar.color, dividers: bar.dividers, darkens: bar.shouldDarkenSky, dragon: bar.isDragonBar, fog: bar.createFog };
-    } finally { await bot.command('difficulty peaceful'); }
+    await bot.waitForTicks(2);
+    const [bar] = bot.bossBars;
+    const wither = bot.nearestEntity(e => e.name === 'wither');
+    t.oracle(`data get entity ${wither.uuid} Health`, Math.round(bar.health * 300));
+    return { bars: bot.bossBars.length, uuid: typeof bar.entityUUID, titled: String(bar.title).length > 0, health: bar.health,
+      color: bar.color, dividers: bar.dividers, darkens: bar.shouldDarkenSky, dragon: bar.isDragonBar, fog: bar.createFog };
   });
 
-test('tabComplete completes a command', ['bot.tabComplete'], async t => {
+test('tabComplete completes a command', ['bot.tabComplete'], { setup: resetDisplays }, async t => {
   const modes = (await bot.tabComplete('/gamemode ')).map(m => m.match);
   const objectives = (await bot.tabComplete('/scoreboard objectives a')).map(m => m.match);
   return { modes: ['creative', 'survival'].map(mode => modes.includes(mode)), objectives: objectives.includes('add') };
