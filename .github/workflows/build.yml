@@ -123,6 +123,8 @@ jobs:
           sudo apt-get install -y -qq xvfb > /dev/null
           Xvfb :99 -screen 0 1708x960x24 &
           echo DISPLAY=:99 >> "$GITHUB_ENV"
+          # 26.3 asks for an sRGB window, which Xvfb's GLX has no visual for. Through EGL it gets one.
+          echo SDL_VIDEO_FORCE_EGL=1 >> "$GITHUB_ENV"
 
       - name: Start a test client
         run: |
