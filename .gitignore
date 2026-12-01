@@ -3,6 +3,7 @@ run/
 build/
 .gradle/
 .gradle-user/
+.kotlin/
 scratch/
 *.log
 __pycache__/

@@ -9,7 +9,7 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
@@ -47,7 +47,7 @@ public final class StationItemMenu extends AbstractContainerMenu {
         int inX = 62 + across, outX = 114 + across, slotY = 68 + below, invX = 8 + across, invY = 100 + below;
         this.valid = valid;
         this.convert = convert;
-        server = !inventory.player.level().isClientSide;
+        server = !inventory.player.level().isClientSide();
         addSlot(new Slot(input, 0, inX, slotY) {
             @Override public boolean mayPlace(ItemStack stack) { return stack.is(Stations.STATION_ITEM.get()); }
         });
@@ -76,7 +76,7 @@ public final class StationItemMenu extends AbstractContainerMenu {
     @Override public void slotsChanged(Container container) { refreshResult(); }
     @Override public void broadcastChanges() { refreshResult(); super.broadcastChanges(); }
     @Override public boolean stillValid(Player player) { return valid.getAsBoolean(); }
-    @Override public void clicked(int slot, int button, ClickType type, Player player) {
+    @Override public void clicked(int slot, int button, ContainerInput type, Player player) {
         if (!stillValid(player)) return;
         refreshResult();
         super.clicked(slot, button, type, player);

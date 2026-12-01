@@ -44,7 +44,6 @@ import org.cef.handler.CefResourceRequestHandler;
 import org.cef.handler.CefResourceRequestHandlerAdapter;
 import org.cef.misc.BoolRef;
 import org.cef.network.CefRequest;
-import org.lwjgl.glfw.GLFW;
 import org.lwjgl.system.JNI;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -618,7 +617,7 @@ final class Chromium {
         shared.remove(browser);
         if (views.remove(browser) == null && !hearing.remove(browser)) return;
         closing.add(browser);
-        Minecraft.getInstance().tell(() -> { if (closing.remove(browser)) browser.close(true); });
+        Minecraft.getInstance().schedule(() -> { if (closing.remove(browser)) browser.close(true); });
     }
 
     /** Called on the render thread as the game closes, after the world has saved. */
@@ -645,7 +644,10 @@ final class Chromium {
     }
 
     private static void pump() {
-        GLFW.glfwPollEvents();
+        //? if >=26.3 {
+        org.lwjgl.sdl.SDLEvents.SDL_PumpEvents();
+        //?} else
+        //org.lwjgl.glfw.GLFW.glfwPollEvents();
         try { Thread.sleep(5); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
     }
 }

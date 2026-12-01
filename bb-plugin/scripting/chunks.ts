@@ -33,7 +33,7 @@ function fromBase64 (value: string, maxBytes: number) {
 }
 
 // Same registry tables as Block, plus actual native-ID ordered biomesArray.
-// No all-version minecraft-data import and no native operations in this class.
+// No native operations in this class.
 export function createChunkClass<B> (registry: ChunkRegistry, Block: { fromStateId(state: number, biome: number): B }) {
   requireValue(Array.isArray(registry.blocksArray) && Array.isArray(registry.biomesArray), 'blocksArray and biomesArray are required')
   requireValue(typeof Block?.fromStateId === 'function', 'shared Block constructor is required')

@@ -48,7 +48,7 @@ final class AgentReplies {
     /** A grey line in this player's chat about their agents. Any thread. */
     static void line(String text) {
         var client = Minecraft.getInstance();
-        client.execute(() -> { if (client.player != null) client.gui.getChat().addMessage(Component.literal(text).withStyle(ChatFormatting.GRAY)); });
+        client.execute(() -> { if (client.player != null) client.gui.hud.getChat().addClientSystemMessage(Component.literal(text).withStyle(ChatFormatting.GRAY)); });
     }
 
     /** The agent's next reply answers a mention in chat, so it is said in chat, for everyone. Any thread. */
@@ -131,7 +131,10 @@ final class AgentReplies {
         if (narrator == null) narrator = Narrator.getNarrator();
         if (!narrator.active()) return;
         narrator.clear();
-        narrator.say(text, true);
+        //? if >=26.3 {
+        narrator.say(text, true, 1);
+        //?} else
+        //narrator.say(text, true);
         AgentNameTags.speaking(body, System.currentTimeMillis() + 1000L * text.length() / CHARS_PER_SECOND + 500);
     }
 }

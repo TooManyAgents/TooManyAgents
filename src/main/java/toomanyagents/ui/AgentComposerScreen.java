@@ -1,6 +1,6 @@
 package toomanyagents.ui;
 
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -31,6 +31,6 @@ final class AgentComposerScreen extends Screen {
     /** A message went, so the composer gets out of the way. */
     void sent() { onClose(); }
 
-    @Override public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {}
+    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {}
     @Override public boolean isPauseScreen() { return false; }
 }

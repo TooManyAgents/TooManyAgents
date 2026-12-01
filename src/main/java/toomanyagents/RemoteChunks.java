@@ -2,7 +2,8 @@ package toomanyagents;
 
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
-import java.util.Comparator;
+//? if <1.21.5
+//import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -20,18 +21,30 @@ import net.minecraft.world.level.ChunkPos;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.neoforged.bus.api.IEventBus;
+//? if >=1.21.5 {
+import net.minecraft.core.registries.Registries;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredRegister;
+//?}
 
 /**
  * Temporary, shared simulation tickets. All access is on the owning server thread. Each need belongs to a player (blank: the
  * host); when the limit is reached, a player within their fair share takes room from players over theirs.
  */
 public final class RemoteChunks {
-    private static final TicketType<ChunkPos> TICKET = TicketType.create("too_many_agents_remote", Comparator.comparingLong(ChunkPos::toLong));
+    //? if >=1.21.5 {
+    private static final DeferredRegister<TicketType> TICKETS = DeferredRegister.create(Registries.TICKET_TYPE, "too_many_agents");
+    // Loads and ticks its chunks, and their natural spawning, as a player nearby would; it never expires and isn't saved.
+    private static final DeferredHolder<TicketType, TicketType> TICKET = TICKETS.register("remote",
+        () -> new TicketType(TicketType.NO_TIMEOUT, TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION, true));
+    //?} else
+    //private static final TicketType<ChunkPos> TICKET = TicketType.create("too_many_agents_remote", Comparator.comparingLong(ChunkPos::toLong));
     private static final Map<MinecraftServer, RemoteChunks> instances = new HashMap<>();
     private static final int MAX_CHUNKS = 1024, STARTS_PER_TICK = 2, MAX_LOADING = 8;
     private static final long GRACE_NANOS = 10_000_000_000L, PREPARE_NANOS = 20_000_000_000L, IDLE_RETRY_NANOS = 1_000_000_000L;
     private record Chunk(ServerLevel level, ChunkPos pos) {
-        boolean ready() { return level.areEntitiesLoaded(pos.toLong()) && level.isPositionEntityTicking(pos.getWorldPosition()); }
+        boolean ready() { return level.areEntitiesLoaded(Compat.key(pos)) && level.isPositionEntityTicking(pos.getWorldPosition()); }
     }
     /** Which chunks an area covers, and the chunk it loads outward from. */
     private record Bounds(ServerLevel level, int x0, int z0, int x1, int z1, ChunkPos middle) {}
@@ -50,7 +63,9 @@ public final class RemoteChunks {
 
     private RemoteChunks() {}
 
-    static void register() {
+    static void register(IEventBus modBus) {
+        //? if >=1.21.5
+        TICKETS.register(modBus);
         Contained.listen(ServerTickEvent.Pre.class, event -> get(event.getServer()).tick());
         Contained.listen(ServerStoppingEvent.class, event -> {
             var chunks = instances.remove(event.getServer());
@@ -154,17 +169,17 @@ public final class RemoteChunks {
         if (level == null || radius < 0 || radius > 128 || !level.getWorldBorder().isWithinBounds(center))
             throw new IllegalArgumentException("invalid_remote_area");
         return new Bounds(level, Math.floorDiv(center.getX() - radius, 16), Math.floorDiv(center.getZ() - radius, 16),
-            Math.floorDiv(center.getX() + radius, 16), Math.floorDiv(center.getZ() + radius, 16), new ChunkPos(center));
+            Math.floorDiv(center.getX() + radius, 16), Math.floorDiv(center.getZ() + radius, 16), Compat.chunk(center));
     }
 
     private static Set<Chunk> area(Bounds bounds) {
         var result = new LinkedHashSet<Chunk>();
         var middle = bounds.middle;
         // Load the center first, then work outward to the farthest corner.
-        int rings = Math.max(Math.max(middle.x - bounds.x0, bounds.x1 - middle.x), Math.max(middle.z - bounds.z0, bounds.z1 - middle.z));
+        int rings = Math.max(middle.getChessboardDistance(bounds.x0, bounds.z0), middle.getChessboardDistance(bounds.x1, bounds.z1));
         for (int ring = 0; ring <= rings; ring++)
             for (int x = bounds.x0; x <= bounds.x1; x++) for (int z = bounds.z0; z <= bounds.z1; z++)
-                if (Math.max(Math.abs(x - middle.x), Math.abs(z - middle.z)) == ring)
+                if (middle.getChessboardDistance(x, z) == ring)
                     result.add(new Chunk(bounds.level, new ChunkPos(x, z)));
         return result;
     }
@@ -193,14 +208,17 @@ public final class RemoteChunks {
         needs.values().forEach(need -> wanted.addAll(need.chunks));
         tickets.removeIf(chunk -> {
             if (wanted.contains(chunk)) return false;
-            chunk.level.getChunkSource().removeRegionTicket(TICKET, chunk.pos, 2, chunk.pos, true);
+            removeTicket(chunk);
             return true;
         });
         int loading = (int) tickets.stream().filter(chunk -> !chunk.ready()).count(), started = 0;
         for (var chunk : wanted) {
             if (tickets.contains(chunk)) continue;
             if (!chunk.ready() && (loading >= MAX_LOADING || started >= STARTS_PER_TICK)) continue;
-            chunk.level.getChunkSource().addRegionTicket(TICKET, chunk.pos, 2, chunk.pos, true);
+            //? if >=1.21.5 {
+            chunk.level.getChunkSource().addTicketWithRadius(TICKET.get(), chunk.pos, 2);
+            //?} else
+            //chunk.level.getChunkSource().addRegionTicket(TICKET, chunk.pos, 2, chunk.pos, true);
             tickets.add(chunk);
             if (!chunk.ready()) { loading++; started++; }
         }
@@ -219,8 +237,15 @@ public final class RemoteChunks {
         return result;
     }
 
+    private static void removeTicket(Chunk chunk) {
+        //? if >=1.21.5 {
+        chunk.level.getChunkSource().removeTicketWithRadius(TICKET.get(), chunk.pos, 2);
+        //?} else
+        //chunk.level.getChunkSource().removeRegionTicket(TICKET, chunk.pos, 2, chunk.pos, true);
+    }
+
     private void close() {
-        tickets.forEach(chunk -> chunk.level.getChunkSource().removeRegionTicket(TICKET, chunk.pos, 2, chunk.pos, true));
+        tickets.forEach(RemoteChunks::removeTicket);
         tickets.clear();
         needs.clear();
         idleRefused.clear();

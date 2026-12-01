@@ -60,7 +60,7 @@ public final class TrustWarning extends WarningScreen {
             var connection = client.getConnection();
             if (connection == null) return;
             if (pending == null || pending.connection != connection) pending = new TrustWarning(world, secret, proceed, connection);
-            if (client.screen != pending) client.setScreen(pending);
+            if (client.gui.screen() != pending) client.gui.setScreen(pending);
         });
     }
 
@@ -72,7 +72,7 @@ public final class TrustWarning extends WarningScreen {
         if (pending == null) return;
         var client = Minecraft.getInstance();
         if (pending.connection != client.getConnection()) pending = null;
-        else if (client.screen == null) client.setScreen(pending);
+        else if (client.gui.screen() == null) client.gui.setScreen(pending);
     }
 
     /** A warning that failed and was closed is not shown again, and the host stays unaccepted. */
@@ -106,14 +106,19 @@ public final class TrustWarning extends WarningScreen {
         buttons.addChild(Button.builder(CommonComponents.GUI_PROCEED, button -> {
             pending = null;
             accept(world, secret);
-            minecraft.setScreen(null);
+            minecraft.gui.setScreen(null);
             proceed.run();
         }).build());
         buttons.addChild(Button.builder(CommonComponents.GUI_DISCONNECT, button -> {
             pending = null;
-            if (minecraft.level != null) minecraft.level.disconnect();
+            //? if >=26.3 {
+            if (minecraft.level != null) minecraft.level.disconnect(net.minecraft.client.multiplayer.ClientLevel.DEFAULT_QUIT_MESSAGE);
+            minecraft.disconnectWithProgressScreen();
+            //?} else {
+            /*if (minecraft.level != null) minecraft.level.disconnect();
             minecraft.disconnect();
-            minecraft.setScreen(new JoinMultiplayerScreen(new TitleScreen()));
+            *///?}
+            minecraft.gui.setScreen(new JoinMultiplayerScreen(new TitleScreen()));
         }).build());
         return buttons;
     }

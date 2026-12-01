@@ -1,7 +1,7 @@
 package toomanyagents;
 
 import java.util.List;
-import net.minecraft.util.FastColor;
+import net.minecraft.util.Mth;
 import net.minecraft.world.item.DyeColor;
 
 /** Project colors are Minecraft dye names. The world's own project is white and "No project" is light gray, as is an unknown color; BB picks the rest. */
@@ -16,16 +16,22 @@ public final class ProjectColor {
     public static boolean valid(String name) { return dye(name) != null; }
     /** Dye colors lightened a little so they read on the game's dark UI. */
     public static int rgb(String name) {
-        return FastColor.ARGB32.lerp(0.3F, 0xFF000000 | worldRgb(name), 0xFFFFFFFF) & 0xFFFFFF;
+        return lerp(0.3F, 0xFF000000 | worldRgb(name), 0xFFFFFFFF) & 0xFFFFFF;
     }
     /** A project's color for an agent's name over its head: lightened further while it is too dark to read on the tag. */
     public static int nameRgb(String name) {
         int color = 0xFF000000 | rgb(name);
-        for (int i = 0; i < 4 && luminance(color) < 0.6F; i++) color = FastColor.ARGB32.lerp(0.2F, color, 0xFFFFFFFF);
+        for (int i = 0; i < 4 && luminance(color) < 0.6F; i++) color = lerp(0.2F, color, 0xFFFFFFFF);
         return color & 0xFFFFFF;
     }
     private static float luminance(int color) {
-        return (0.2126F * FastColor.ARGB32.red(color) + 0.7152F * FastColor.ARGB32.green(color) + 0.0722F * FastColor.ARGB32.blue(color)) / 255F;
+        return (0.2126F * (color >> 16 & 0xFF) + 0.7152F * (color >> 8 & 0xFF) + 0.0722F * (color & 0xFF)) / 255F;
+    }
+    /** A colour delta of the way from one ARGB colour to another, each channel on its own. */
+    public static int lerp(float delta, int from, int to) {
+        int color = 0;
+        for (int shift = 0; shift < 32; shift += 8) color |= Mth.lerpInt(delta, from >>> shift & 0xFF, to >>> shift & 0xFF) << shift;
+        return color;
     }
     /** Text in a project's color, as agent names show in chat. */
     public static net.minecraft.network.chat.MutableComponent tint(String text, String name) {

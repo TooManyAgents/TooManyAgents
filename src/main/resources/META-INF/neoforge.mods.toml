@@ -10,7 +10,9 @@ displayName="Too Many Agents"
 description="A local, observable Minecraft companion for coding agents."
 displayURL="https://toomanyagents.net"
 authors="else.am"
+# 1.21.1 reads logoFile; 26.3 reads iconFile, and warns about a logoFile without it.
 logoFile="logo.png"
+iconFile="logo.png"
 # Each GitHub release carries this, which NeoForge reads to show when a newer version is out.
 updateJSONURL="https://github.com/${repository}/releases/latest/download/update.json"
 
@@ -23,13 +25,13 @@ config="too_many_agents.mixins.json"
 [[dependencies.too_many_agents]]
 modId="neoforge"
 type="required"
-versionRange="[${neoforge},21.2)"
+versionRange="${neoforge_range}"
 ordering="NONE"
 side="BOTH"
 
 [[dependencies.too_many_agents]]
 modId="minecraft"
 type="required"
-versionRange="[1.21.1]"
+versionRange="${minecraft_range}"
 ordering="NONE"
 side="BOTH"

@@ -1,6 +1,7 @@
 package toomanyagents.stations;
 
-import com.mojang.serialization.MapCodec;
+//? if <26.3
+//import com.mojang.serialization.MapCodec;
 import java.util.List;
 import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
@@ -12,9 +13,13 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
-import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.LevelAccessor;
+//? if >=1.21.2 {
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.ScheduledTickAccess;
+//?} else
+//import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.BaseEntityBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Mirror;
@@ -27,7 +32,8 @@ import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.BooleanProperty;
-import net.minecraft.world.level.block.state.properties.DirectionProperty;
+//? if <1.21.2
+//import net.minecraft.world.level.block.state.properties.DirectionProperty;
 import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
@@ -41,11 +47,12 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * occupant without a station and drops an item carrying its settings, in creative too.
  */
 public final class StationBlock extends BaseEntityBlock implements SimpleWaterloggedBlock {
-    private static final MapCodec<StationBlock> CODEC = simpleCodec(StationBlock::new);
+    //? if <26.3
+    //private static final MapCodec<StationBlock> CODEC = simpleCodec(StationBlock::new);
 
     public static final EnumProperty<AttachFace> FACE =
         BlockStateProperties.ATTACH_FACE;
-    public static final DirectionProperty FACING =
+    public static final /*? if >=1.21.2 {*/ EnumProperty<Direction> /*?} else {*/ /*DirectionProperty*//*?}*/ FACING =
         BlockStateProperties.HORIZONTAL_FACING;
     public static final EnumProperty<Status> STATUS =
         EnumProperty.create("status", Status.class);
@@ -77,11 +84,19 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
         return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource(false) : super.getFluidState(state);
     }
 
-    @Override protected BlockState updateShape(BlockState state, Direction direction, BlockState neighbor,
+    //? if >=1.21.2 {
+    @Override protected BlockState updateShape(BlockState state, LevelReader level, ScheduledTickAccess ticks, BlockPos pos,
+            Direction direction, BlockPos neighborPos, BlockState neighbor, RandomSource random) {
+        if (state.getValue(WATERLOGGED)) ticks.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
+        return super.updateShape(state, level, ticks, pos, direction, neighborPos, neighbor, random);
+    }
+    //?} else {
+    /*@Override protected BlockState updateShape(BlockState state, Direction direction, BlockState neighbor,
             LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
         if (state.getValue(WATERLOGGED)) level.scheduleTick(pos, Fluids.WATER, Fluids.WATER.getTickDelay(level));
         return super.updateShape(state, direction, neighbor, level, pos, neighborPos);
     }
+    *///?}
 
     @Override protected BlockState rotate(BlockState state, Rotation rotation) {
         return state.setValue(FACING, rotation.rotate(state.getValue(FACING)));
@@ -112,14 +127,15 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
             .setValue(FACING, Direction.NORTH).setValue(STATUS, Status.UNLINKED).setValue(WATERLOGGED, false));
     }
 
-    @Override protected MapCodec<StationBlock> codec() { return CODEC; }
+    //? if <26.3
+    //@Override protected MapCodec<StationBlock> codec() { return CODEC; }
     @Override protected RenderShape getRenderShape(BlockState state) { return RenderShape.MODEL; }
     @Override public BlockEntity newBlockEntity(BlockPos pos, BlockState state) { return new StationBlockEntity(pos, state); }
 
     /** The block takes its id and name now, rather than when it first ticks. */
     @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
         super.setPlacedBy(level, pos, state, placer, stack);
-        if (!level.isClientSide && level.getBlockEntity(pos) instanceof StationBlockEntity block) {
+        if (!level.isClientSide() && level.getBlockEntity(pos) instanceof StationBlockEntity block) {
             var server = level.getServer();
             // An agent places a station for its owner; a machine for whoever's settings the item carries.
             var owner = Stations.actor(placer);
@@ -141,7 +157,7 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
 
     // Like a shulker box: creative breaking would otherwise drop nothing and lose the settings.
     @Override public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
-        if (!level.isClientSide && player.isCreative() && level.getGameRules().getBoolean(GameRules.RULE_DOBLOCKDROPS)
+        if (!level.isClientSide() && player.isCreative() && toomanyagents.AgentRules.BLOCK_DROPS.on(level.getServer())
             && level.getBlockEntity(pos) instanceof StationBlockEntity block) {
             var stack = new ItemStack(this);
             block.drop(stack, player);
@@ -152,10 +168,12 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
         return super.playerWillDestroy(level, pos, state, player);
     }
 
-    /** However the block goes, including commands, the index forgets it. Unloading isn't removal. */
+    //? if <1.21.5 {
+    /*/^* However the block goes, including commands, the index forgets it. Unloading isn't removal. ^/
     @Override protected void onRemove(BlockState state, Level level, BlockPos pos, BlockState replacement, boolean moved) {
-        if (!level.isClientSide && !state.is(replacement.getBlock()) && level.getBlockEntity(pos) instanceof StationBlockEntity block)
+        if (!level.isClientSide() && !state.is(replacement.getBlock()) && level.getBlockEntity(pos) instanceof StationBlockEntity block)
             block.removed();
         super.onRemove(state, level, pos, replacement, moved);
     }
+    *///?}
 }

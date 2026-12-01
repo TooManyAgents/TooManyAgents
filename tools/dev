@@ -3,8 +3,9 @@
 
 tools/dev            build and start your personal client (worlds in run/play)
 tools/dev --test     the guarded test client (run/)
-tools/dev start|list|status|reload|stop|dispose [ID] [--json]
-tools/dev server start|stop|reload|status|command   the development dedicated server (tools/dev_server.py)
+tools/dev start|list|status|reload|stop|dispose [ID] [--target 26.3] [--json]
+tools/dev targets    the Minecraft versions this checkout builds; a client's first game fixes its own
+tools/dev server start|stop|reload|status|command [--target ...]   the development dedicated server (tools/dev_server.py)
 """
 from pathlib import Path
 import sys

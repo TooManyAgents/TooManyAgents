@@ -14,9 +14,9 @@ import javax.sound.sampled.AudioFormat;
 import javax.sound.sampled.AudioSystem;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvents;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
@@ -25,7 +25,6 @@ import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.common.NeoForge;
-import org.lwjgl.glfw.GLFW;
 import toomanyagents.ui.AgentNameTags;
 import toomanyagents.ui.SpawnGhost;
 
@@ -52,7 +51,7 @@ final class Voice {
     private enum Key { UP, HELD, LATCHED, RELEASING }
 
     private final KeyMapping key = new KeyMapping("Talk to agent", KeyConflictContext.IN_GAME,
-        InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_Z, "Too Many Agents");
+        InputConstants.Type.KEYBOARD, InputConstants.KEY_Z, toomanyagents.ui.Keys.CATEGORY);
     private final Supplier<AgentService> service;
     private final AgentMentions mentions;
     private final AgentReplies replies;
@@ -75,7 +74,7 @@ final class Voice {
         this.replies = replies;
         modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(key));
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(VanillaGuiLayers.CROSSHAIR,
-            ResourceLocation.fromNamespaceAndPath("too_many_agents", "voice"), (graphics, tick) -> toomanyagents.ui.ContainedDraw.run(graphics.pose(), "drawing the voice mark", () -> render(graphics))));
+            Identifier.fromNamespaceAndPath("too_many_agents", "voice"), (graphics, tick) -> toomanyagents.ui.ContainedDraw.run(graphics, "drawing the voice mark", () -> render(graphics))));
         Contained.listen(ClientTickEvent.Post.class, this::tick);
     }
 
@@ -86,7 +85,7 @@ final class Voice {
         // A press let go between two ticks still counts, as a tap.
         boolean pressed = down;
         while (key.consumeClick()) pressed = true;
-        boolean playing = client.level != null && client.player != null && client.screen == null && client.isWindowActive() && agents != null;
+        boolean playing = client.level != null && client.player != null && client.gui.screen() == null && client.isWindowActive() && agents != null;
         long now = System.currentTimeMillis();
         if (!playing) {
             if (recording != null) { recording.stop(); recording = null; }
@@ -133,12 +132,12 @@ final class Voice {
         Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), pitch, 0.25F));
     }
 
-    private void render(GuiGraphics graphics) {
+    private void render(GuiGraphicsExtractor graphics) {
         var client = Minecraft.getInstance();
         long now = System.currentTimeMillis();
         boolean blocked = state == Key.HELD && recording == null || now < blockedUntil;
         boolean waiting = recording == null && transcribing != null;
-        if (client.options.hideGui || client.screen != null || recording == null && !blocked && !waiting) return;
+        if (client.gui.hud.isHidden() || client.gui.screen() != null || recording == null && !blocked && !waiting) return;
         int x = (graphics.guiWidth() - BARS * 2 + 1) / 2, middle = graphics.guiHeight() / 2 + 13;
         // Transcribing: a light running along the flat line, like a working agent's border.
         int running = (int) (now / 80 % BARS);

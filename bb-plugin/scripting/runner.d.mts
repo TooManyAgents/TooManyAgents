@@ -22,6 +22,8 @@ export type ScriptContext = {
 export function openContext(options: {
   /** Trusted code every context loads first, ahead of its script when a spare worker has it ready. */
   library?: string;
+  /** The game's tables as JSON, loaded with the library; a spare worker is kept per game. */
+  data?: string;
   /** Sets the context up from initial, once the library has loaded. */
   bootstrap?: string;
   initial?: unknown;

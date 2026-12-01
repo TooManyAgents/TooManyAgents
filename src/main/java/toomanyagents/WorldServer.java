@@ -8,7 +8,7 @@ import com.mojang.logging.LogUtils;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -164,7 +164,7 @@ final class WorldServer {
     private void loggedIn(PlayerEvent.PlayerLoggedInEvent event) {
         var current = server.get();
         if (!(event.getEntity() instanceof ServerPlayer player) || current == null || session.get() == null
-            || player.getServer() != current || isHost(player)) return;
+            || player.level().getServer() != current || isHost(player)) return;
         var uuid = player.getUUID();
         var guest = new Guest(game.as(uuid));
         guest.owner = new GameAccess.Owner(() -> guest.records, () -> guest.states,
@@ -203,7 +203,7 @@ final class WorldServer {
         if (end != null) end.run();
     }
 
-    private static boolean isHost(ServerPlayer player) { return Stations.isHost(player.server, player.getUUID()); }
+    private static boolean isHost(ServerPlayer player) { return Stations.isHost(player.level().getServer(), player.getUUID()); }
 
     /** What a guest's world message is made of, besides who they are. The world info is replaced whenever it changes. */
     private record Hello(Object world, boolean paused, String session, int unowned, MinecraftServer keyServer) {}
@@ -390,7 +390,7 @@ final class WorldServer {
                 }
                 case "screen.place" -> {
                     var dimension = ResourceKey.create(Registries.DIMENSION,
-                        ResourceLocation.parse(JsonState.text(data, "dimension")));
+                        Identifier.parse(JsonState.text(data, "dimension")));
                     var pos = Link.blockPos(data.get("pos"));
                     var facing = Direction.byName(JsonState.text(data, "facing"));
                     var up = Direction.byName(JsonState.text(data, "up"));
@@ -507,7 +507,7 @@ final class WorldServer {
             }
             case "screen.begin" -> screenBegin(from, guest, a, expiresAt);
             case "screen.rename" -> {
-                var current = from.server;
+                var current = from.level().getServer();
                 var player = from.getUUID();
                 String screen = JsonState.string(a, "screen"), name = JsonState.string(a, "name");
                 if (screen == null || name == null) yield failed("Name the screen and its new name.");
@@ -545,7 +545,7 @@ final class WorldServer {
             case "discardSpawn" -> {
                 String agentId = JsonState.string(a, "agentId");
                 var player = from.getUUID();
-                yield from.server.submit(() -> { game.discardSpawn(from.server, player, agentId); return (JsonElement) JsonNull.INSTANCE; });
+                yield from.level().getServer().submit(() -> { game.discardSpawn(from.level().getServer(), player, agentId); return (JsonElement) JsonNull.INSTANCE; });
             }
             case "tell" -> world.tell(JsonState.string(a, "body"), JsonState.string(a, "text"), session).thenApply(JsonPrimitive::new);
             case "say" -> done(world.say(JsonState.string(a, "body"), JsonState.string(a, "text"), a.get("askedAgo").getAsLong(), session));
@@ -558,7 +558,7 @@ final class WorldServer {
      * The agent was checked as the guest's own already; its thread must be that agent's, as the guest published it.
      */
     private CompletableFuture<JsonElement> screenBegin(ServerPlayer from, Guest guest, JsonObject a, long expiresAt) {
-        var current = from.server;
+        var current = from.level().getServer();
         var uuid = from.getUUID();
         String agentId = JsonState.string(a, "agentId"), threadId = JsonState.string(a, "threadId"), tool = JsonState.string(a, "tool"), session = JsonState.string(a, "session");
         var state = agentId == null ? null : guest.states.get(agentId);
@@ -699,7 +699,7 @@ final class WorldServer {
         if (host != null && hosted != null) addTags(current, tags, host, Stations.hostName(current), hosted.get());
         guests.forEach((uuid, guest) -> {
             var player = current.getPlayerList().getPlayer(uuid);
-            if (player != null) addTags(current, tags, uuid, player.getGameProfile().getName(), guest.tags);
+            if (player != null) addTags(current, tags, uuid, player.getScoreboardName(), guest.tags);
         });
         return tags;
     }

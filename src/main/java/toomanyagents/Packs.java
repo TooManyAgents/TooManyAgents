@@ -48,11 +48,22 @@ import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
-import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.WorldGenSettings;
 import net.minecraft.world.level.storage.LevelResource;
+//? if >=26.3 {
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.stream.Stream;
+import net.minecraft.ReportedException;
+import net.minecraft.server.packs.metadata.pack.PackFormat;
+import net.minecraft.tags.TagLoader;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.levelgen.NoiseRouterData;
+//?} else {
+/*import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.neoforged.neoforge.registries.DataPackRegistriesHooks;
+*///?}
 import toomanyagents.PackChecks.Effect;
 import toomanyagents.PackChecks.Findings;
 import toomanyagents.PackChecks.PackFile;
@@ -423,7 +434,7 @@ final class Packs {
                 String name = file.substring(0, dot);
                 switch (file.substring(dot + 1)) {
                     case "old" -> {
-                        if (putBack(world.resolve(LevelResource.DATAPACK_DIR.getId()).resolve(name), entry, staging.resolve(name + ".new"), true) == null)
+                        if (putBack(world.resolve(LevelResource.DATAPACK_DIR.id()).resolve(name), entry, staging.resolve(name + ".new"), true) == null)
                             LOG.warn("Put pack {} back as it was before a change that didn't finish", name);
                     }
                     case "new", "done" -> { if (!uploading.contains(entry)) discard(entry); }
@@ -567,11 +578,28 @@ final class Packs {
         }
         var opened = new ArrayList<PackResources>();
         try {
-            for (var pack : packs) opened.add(pack.open());
+            for (var pack : packs) /*? if >=26.3 {*/ pack.open().forEach(opened::add) /*?} else {*/ /*opened.add(pack.open())*//*?}*/;
             try (var manager = new MultiPackResourceManager(PackType.SERVER_DATA, opened)) {
                 opened.clear();
                 var layers = RegistryLayer.createRegistryAccess();
-                var worldgen = RegistryDataLoader.load(manager, layers.getAccessForLoading(RegistryLayer.WORLDGEN), DataPackRegistriesHooks.getDataPackRegistries());
+                //? if >=26.3 {
+                // As the world loader does, on this thread: static tags first, then the world's registries, then its dimensions.
+                var tags = TagLoader.loadTagsForExistingRegistries(manager, layers.getLayer(RegistryLayer.STATIC));
+                var context = TagLoader.buildUpdatedLookups(layers.getAccessForLoading(RegistryLayer.WORLD), tags);
+                var world = loaded(RegistryDataLoader.load(manager, context, RegistryDataLoader.WORLD_REGISTRIES, Runnable::run, tags));
+                var dimensions = loaded(RegistryDataLoader.load(manager, Stream.concat(context.stream(), world.listRegistries()).toList(),
+                    RegistryDataLoader.DIMENSION_REGISTRIES, Runnable::run, tags));
+                var layered = layers.replaceFrom(RegistryLayer.WORLD, world, dimensions);
+                // Advancements, recipes and loot, which load as registries too: an error in one also stops the world opening.
+                loaded(RegistryDataLoader.load(manager, TagLoader.buildUpdatedLookups(layered.getAccessForLoading(RegistryLayer.RELOADABLE), tags),
+                    RegistryDataLoader.RELOADABLE_REGISTRIES, Runnable::run, tags));
+                var registries = layered.compositeAccess();
+                // The world's dimensions as its saved settings keep them, read back against these registries as opening reads them.
+                var settings = server.getWorldGenSettings();
+                var options = settings.options();
+                var encoded = WorldGenSettings.CODEC.encodeStart(RegistryOps.create(NbtOps.INSTANCE, server.registryAccess()), settings);
+                //?} else {
+                /*var worldgen = RegistryDataLoader.load(manager, layers.getAccessForLoading(RegistryLayer.WORLDGEN), DataPackRegistriesHooks.getDataPackRegistries());
                 layers = layers.replaceFrom(RegistryLayer.WORLDGEN, worldgen);
                 var dimensions = RegistryDataLoader.load(manager, layers.getAccessForLoading(RegistryLayer.DIMENSIONS), RegistryDataLoader.DIMENSION_REGISTRIES);
                 var registries = layers.replaceFrom(RegistryLayer.DIMENSIONS, dimensions).compositeAccess();
@@ -579,9 +607,10 @@ final class Packs {
                 // Saving keeps what encodes, leaving out a dimension that doesn't.
                 var options = server.getWorldData().worldGenOptions();
                 var encoded = WorldGenSettings.encode(RegistryOps.create(NbtOps.INSTANCE, server.registryAccess()), options, server.registryAccess());
+                *///?}
                 var saved = encoded.resultOrPartial().orElseThrow(() -> new IllegalStateException("the world's dimensions couldn't be saved: " + encoded.error().get().message()));
                 var stems = WorldGenSettings.CODEC.parse(RegistryOps.create(NbtOps.INSTANCE, registries), saved).getOrThrow()
-                    .dimensions().bake(registries.registryOrThrow(Registries.LEVEL_STEM)).dimensions();
+                    .dimensions().bake(registries./*? if >=1.21.2 {*/lookupOrThrow/*?} else {*//*registryOrThrow*//*?}*/(Registries.LEVEL_STEM)).dimensions();
                 return build(registries, stems.entrySet(), options.seed());
             }
         } catch (Exception | StackOverflowError failure) {
@@ -590,6 +619,16 @@ final class Packs {
             for (var resources : opened) resources.close();
         }
     }
+
+    //? if >=26.3 {
+    /** What a registry load made; one that failed throws its reason. */
+    private static RegistryAccess.Frozen loaded(CompletableFuture<RegistryAccess.Frozen> load) {
+        try { return load.join(); }
+        catch (CompletionException failure) {
+            throw failure.getCause() instanceof ReportedException reported && reported.getCause() instanceof RuntimeException cause ? cause : failure;
+        }
+    }
+    //?}
 
     /**
      * Null when each dimension's generator builds as opening the world builds it: checked, then each level's chunk map
@@ -600,15 +639,22 @@ final class Packs {
             try {
                 var generator = stem.getValue().generator();
                 generator.validate();
-                var settings = generator instanceof NoiseBasedChunkGenerator noise ? noise.generatorSettings().value() : NoiseGeneratorSettings.dummy();
+                //? if >=26.3 {
+                var noises = registries.lookupOrThrow(Registries.NOISE);
+                var random = generator instanceof NoiseBasedChunkGenerator noise ? RandomState.create(noises, seed, noise.generatorSettings().value())
+                    : RandomState.create(noises, seed, false, Blocks.STONE.defaultBlockState(), 63, NoiseRouterData.none());
+                generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, seed);
+                //?} else {
+                /*var settings = generator instanceof NoiseBasedChunkGenerator noise ? noise.generatorSettings().value() : NoiseGeneratorSettings.dummy();
                 generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), RandomState.create(settings, registries.lookupOrThrow(Registries.NOISE), seed), seed);
+                *///?}
             } catch (Exception | StackOverflowError failure) {
                 // A density function that refers to itself overflows the stack.
                 String why = failure instanceof StackOverflowError ? "its noise refers to itself in a loop." : PackChecks.message(failure)
                     .replaceAll("=net\\.minecraft\\S*\\}", "}");
                 if (why.startsWith("Feature order cycle"))
                     why += " Every biome in a dimension must list the features it shares with the others in the same order, step by step.";
-                return "the dimension " + stem.getKey().location() + " could not be built: " + why;
+                return "the dimension " + stem.getKey().identifier() + " could not be built: " + why;
             }
         }
         return null;
@@ -619,7 +665,7 @@ final class Packs {
      * new one. Problems go in findings.
      */
     private static byte[] meta(String name, String agent, PackFile sent, Findings findings) {
-        int format = SharedConstants.getCurrentVersion().getPackVersion(PackType.SERVER_DATA);
+        var format = SharedConstants.getCurrentVersion()./*? if >=26.3 {*/packVersion/*?} else {*//*getPackVersion*//*?}*/(PackType.SERVER_DATA);
         var meta = new JsonObject();
         if (sent != null) {
             try {
@@ -633,15 +679,27 @@ final class Packs {
         JsonElement description = pack.has("description") ? pack.get("description") : new com.google.gson.JsonPrimitive(name);
         var parsed = ComponentSerialization.CODEC.parse(JsonOps.INSTANCE, description);
         if (parsed.error().isPresent()) findings.error("pack.mcmeta", "\"description\" is not text the game can show: " + parsed.error().get().message());
-        if (pack.has("pack_format") && !pack.get("pack_format").toString().equals(Integer.toString(format)))
+        //? if >=26.3 {
+        if (pack.has("pack_format") || pack.has("min_format") || pack.has("max_format") || pack.has("supported_formats")) {
+            var declared = PackFormat.packCodec(PackType.SERVER_DATA).codec().parse(JsonOps.INSTANCE, pack).result();
+            if (declared.isEmpty() || !declared.get().isValueInRange(format))
+                findings.warn("pack.mcmeta", "Its formats were for another Minecraft version; it is now " + format + ", the format of this one. Files written for older versions may not load.");
+        }
+        //?} else {
+        /*if (pack.has("pack_format") && !pack.get("pack_format").toString().equals(Integer.toString(format)))
             findings.warn("pack.mcmeta", "pack_format was " + pack.get("pack_format") + "; it is now " + format + ", the format of this Minecraft version. Files written for older versions may not load.");
+        *///?}
         if (meta.has("filter"))
             findings.error("pack.mcmeta", "A pack here can't have \"filter\": it hides other packs' files, even the game's own the world needs to open. Remove it.");
         if (meta.has("features")) findings.error("pack.mcmeta", "A pack can't turn on feature flags in a world that is already made: remove \"features\".");
         if (meta.has("overlays") || meta.has("neoforge:overlays")) findings.error("pack.mcmeta", "Overlays aren't supported here: put the files in data/ directly.");
         var written = new JsonObject();
         written.add("description", description);
-        written.addProperty("pack_format", format);
+        //? if >=26.3 {
+        written.add("min_format", PackFormat.BOTTOM_CODEC.encodeStart(JsonOps.INSTANCE, format).getOrThrow());
+        written.add("max_format", PackFormat.TOP_CODEC.encodeStart(JsonOps.INSTANCE, format).getOrThrow());
+        //?} else
+        //written.addProperty("pack_format", format);
         meta.add("pack", written);
         meta.add(MARK, JsonState.object("note", "Installed by a Gamemaster agent in Too Many Agents.", "agent", agent));
         return meta.toString().getBytes(StandardCharsets.UTF_8);

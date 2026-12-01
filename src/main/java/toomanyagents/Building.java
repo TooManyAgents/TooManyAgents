@@ -101,9 +101,9 @@ final class Building {
         var size = placement.size(plan);
         int bottom = placement.origin().getY();
         long top = (long) bottom + size.getY() - 1;
-        if (bottom < level.getMinBuildHeight() || top >= level.getMaxBuildHeight())
+        if (bottom < level.getMinY() || top >= level.getMinY() + level.getHeight())
             throw new IllegalStateException("build_outside_world: it spans y " + bottom + " to " + top
-                + ", but blocks go from " + level.getMinBuildHeight() + " to " + (level.getMaxBuildHeight() - 1));
+                + ", but blocks go from " + level.getMinY() + " to " + (level.getMinY() + level.getHeight() - 1));
         var far = placement.origin().offset(size.getX() - 1, size.getY() - 1, size.getZ() - 1);
         if (!level.isInWorldBounds(placement.origin()) || !level.isInWorldBounds(far))
             throw new IllegalStateException("build_outside_world: it reaches past the world's edge, " + net.minecraft.world.level.Level.MAX_LEVEL_SIZE + " blocks out; build it nearer the middle");
@@ -237,7 +237,7 @@ final class Building {
                 var state = level.getBlockState(pos);
                 var shaped = Block.updateFromNeighbourShapes(state, level, pos);
                 if (shaped != state && !shaped.isAir()) level.setBlock(pos, shaped, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-                level.blockUpdated(pos, shaped.getBlock());
+                level./*? if >=1.21.5 {*/ updateNeighborsAt /*?} else {*/ /*blockUpdated*//*?}*/(pos, shaped.getBlock());
                 // Before the plan's own data for the block, which a hand-placed command block's defaults would replace.
                 // A plan's wither skulls stay a statue, as /place leaves them.
                 if (!(shaped.getBlock() instanceof net.minecraft.world.level.block.WitherSkullBlock)) placedByHand(pos);
@@ -382,10 +382,13 @@ final class Building {
         private void loadData(BlockPos pos) {
             var tag = data.remove(pos);
             var entity = tag == null ? null : level.getBlockEntity(pos);
-            if (entity == null || entity.onlyOpCanSetNbt() && !gameMaster) return;
+            if (entity == null || entity./*? if >=1.21.4 {*/ getType(). /*?}*/onlyOpCanSetNbt() && !gameMaster) return;
             var copy = tag.copy();
             copy.putInt("x", pos.getX()); copy.putInt("y", pos.getY()); copy.putInt("z", pos.getZ());
-            entity.loadWithComponents(copy, level.registryAccess());
+            //? if >=1.21.6 {
+            entity.loadWithComponents(net.minecraft.world.level.storage.TagValueInput.create(net.minecraft.util.ProblemReporter.DISCARDING, level.registryAccess(), copy));
+            //?} else
+            //entity.loadWithComponents(copy, level.registryAccess());
             entity.setChanged();
         }
 
@@ -494,7 +497,7 @@ final class Building {
     /** Puts a block in as a player's click would: uses the item in survival, shows it in hand, and sounds. */
     static void set(ServerLevel level, AgentHands hands, BlockPos pos, BlockState state, boolean creative) {
         var item = item(state);
-        if (!creative && item != null) hands.getInventory().clearOrCountMatchingItems(stack -> stack.is(item), count(state), hands.inventoryMenu.getCraftSlots());
+        if (!creative && item != null) hands.getInventory().clearOrCountMatchingItems(stack -> stack.is(item), /*? if >=26.3 {*/ false, /*?}*/ count(state), hands.inventoryMenu.getCraftSlots());
         if (item != null) hands.show(new ItemStack(item));
         level.setBlock(pos, state, Block.UPDATE_ALL);
         var sound = state.getSoundType(level, pos, hands);
@@ -515,7 +518,7 @@ final class Building {
         if (DERIVED.contains(name)) return true;
         // Connections to neighbours, and which half of a double chest.
         if (SIDES.contains(name)) return block instanceof CrossCollisionBlock || block instanceof WallBlock
-            || block instanceof RedStoneWireBlock || block instanceof TripWireBlock || block instanceof FireBlock;
+            || block instanceof RedstoneWireBlock || block instanceof TripWireBlock || block instanceof FireBlock;
         return name.equals("type") && block instanceof ChestBlock;
     }
 

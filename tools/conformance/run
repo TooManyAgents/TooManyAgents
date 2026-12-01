@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Run scripting API conformance cases on a test client, or report coverage, or compare two targets' results.
+
+  run --client conf1 [AREA | AREA/CASE ...]   run cases (default all) and save results in run/conformance/<target>/
+  run --coverage TARGET                        coverage from saved results
+  run --compare TARGET TARGET                  the same cases' facts on two targets
+  run --client conf1 --save-structure NAME X1 Y1 Z1 X2 Y2 Z2   save a fixture as structures/NAME.nbt (on 1.21.1)
+"""
+import argparse
+from conformance import Game, api, compare, print_coverage, run
+
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+parser.add_argument('cases', nargs='*', help='areas or AREA/CASE names; default all')
+parser.add_argument('--client', help='test client to run on, e.g. conf1')
+parser.add_argument('--coverage', metavar='TARGET', help='print coverage from saved results')
+parser.add_argument('--compare', nargs=2, metavar='TARGET', help='compare two targets\' saved results')
+parser.add_argument('--save-structure', nargs=7, metavar=('NAME', 'X1', 'Y1', 'Z1', 'X2', 'Y2', 'Z2'),
+                    help='capture a box of the client\'s world as a fixture')
+parser.add_argument('-v', '--verbose', action='store_true', help='print each case\'s facts and every uncovered id')
+args = parser.parse_args()
+if args.compare:
+    ok = compare(*args.compare)
+elif args.coverage:
+    ok = print_coverage(api(), args.coverage, True)
+elif args.client and args.save_structure:
+    Game(args.client).save_structure(args.save_structure[0], [int(n) for n in args.save_structure[1:]])
+    ok = True
+elif args.client:
+    ok = run(args.client, args.cases, args.verbose)
+else:
+    parser.error('pass --client, --coverage or --compare')
+raise SystemExit(0 if ok else 1)

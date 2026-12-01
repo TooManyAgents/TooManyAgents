@@ -1,9 +1,9 @@
 package toomanyagents.mixin;
 
-import net.minecraft.Util;
+import net.minecraft.util.Util;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.animal.Bee;
+import net.minecraft.world.entity.animal.bee.Bee;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BeehiveBlock;
@@ -28,6 +28,6 @@ abstract class AgentAngersBeesMixin {
         int all = agents.size() + level.getEntitiesOfClass(Player.class, box).size();
         // The bees this leaves without a target are the players': vanilla gives them theirs next.
         for (var bee : level.getEntitiesOfClass(Bee.class, box))
-            if (bee.getTarget() == null && level.random.nextInt(all) < agents.size()) bee.setTarget(Util.getRandom(agents, level.random));
+            if (bee.getTarget() == null && level.getRandom().nextInt(all) < agents.size()) bee.setTarget(Util.getRandom(agents, level.getRandom()));
     }
 }

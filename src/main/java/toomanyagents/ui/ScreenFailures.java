@@ -1,6 +1,7 @@
 package toomanyagents.ui;
 
-import com.mojang.blaze3d.systems.RenderSystem;
+//? if <26.3
+//import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -26,20 +27,22 @@ public final class ScreenFailures {
     public static boolean closed(String doing, Throwable failure) {
         if (!ours(failure)) return false;
         var client = Minecraft.getInstance();
-        LOGGER.error("{} failed and was closed ({})", client.screen == null ? "A screen" : client.screen.getClass().getName(), doing, failure);
-        TrustWarning.failed(client.screen);
-        // A draw that stopped halfway may have left these set, and they would clip or tint everything drawn after.
+        LOGGER.error("{} failed and was closed ({})", client.gui.screen() == null ? "A screen" : client.gui.screen().getClass().getName(), doing, failure);
+        TrustWarning.failed(client.gui.screen());
+        //? if <26.3 {
+        /*// A draw that stopped halfway may have left these set, and they would clip or tint everything drawn after.
         RenderSystem.disableScissor();
         RenderSystem.setShaderColor(1, 1, 1, 1);
+        *///?}
         try {
             // The server has a container open for a container screen and must hear that it closed.
-            if (client.screen instanceof AbstractContainerScreen<?> && client.player != null) client.player.closeContainer();
-            else if (client.screen != null) client.setScreen(null);
+            if (client.gui.screen() instanceof AbstractContainerScreen<?> && client.player != null) client.player.closeContainer();
+            else if (client.gui.screen() != null) client.gui.setScreen(null);
         } catch (RuntimeException stuck) {
             // The game refuses to return to the world while leaving it. Whatever it shows next replaces the screen.
             LOGGER.error("Could not close the failed screen", stuck);
         }
-        if (client.player != null) client.player.displayClientMessage(Component.literal("That screen hit an error and was closed. The error is in the game log."), false);
+        if (client.player != null) toomanyagents.Compat.tell(client.player, Component.literal("That screen hit an error and was closed. The error is in the game log."), false);
         return true;
     }
 

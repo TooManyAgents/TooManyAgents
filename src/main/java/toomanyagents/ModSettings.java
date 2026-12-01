@@ -14,8 +14,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.IntFunction;
 import net.minecraft.client.Minecraft;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.resources.Identifier;
 import toomanyagents.ui.AgentUiAccess;
 import toomanyagents.ui.Players;
 
@@ -56,8 +55,6 @@ public final class ModSettings {
     private static final List<Option> PROJECT_BEHAVIORS = List.of(new Option("stand", "Stand"), new Option("wander", "Wander"),
         new Option("follow", "Follow me"), new Option("jump", "Jump"), new Option("spin", "Spin"), new Option("look", "Look at me"));
     private static final String[][] STATES = {{"idle", "Default behavior when idle"}, {"working", "When working"}, {"wants_you", "When they want you"}};
-    // Every gamerule as a new world has it.
-    private static GameRules defaultRules;
 
     private ModSettings() {}
 
@@ -309,7 +306,7 @@ public final class ModSettings {
                 var chosen = list(label, value);
                 if (chosen.isEmpty()) throw new IllegalArgumentException(label + " needs at least one mob.");
                 for (var mob : chosen) {
-                    var type = ResourceLocation.tryParse(mob);
+                    var type = Identifier.tryParse(mob);
                     if (type == null || !mobs.contains(type.toString()))
                         throw new IllegalArgumentException("Unknown mob type: " + mob + ". Use one such as minecraft:fox.");
                 }
@@ -367,30 +364,25 @@ public final class ModSettings {
     }
 
     /** A boolean gamerule: the hosting player's own, or as the world reports it to a guest. */
-    private static Setting rule(Section section, GameRules.Key<GameRules.BooleanValue> key, String label, String description,
+    private static Setting rule(Section section, AgentRules.Flag rule, String label, String description,
                                 net.minecraft.server.MinecraftServer server, JsonObject rules, String locked) {
-        String id = key.getId();
-        boolean fallback = defaultRules().getBoolean(key);
-        boolean value = server != null ? server.getGameRules().getBoolean(key) : rules.has(id) ? JsonState.flag(rules, id) : fallback;
+        String id = rule.name();
+        boolean fallback = rule.fallback();
+        boolean value = server != null ? rule.on(server) : rules.has(id) ? JsonState.flag(rules, id) : fallback;
         return new Setting(id, section, label, description, new Toggle(), new JsonPrimitive(value),
             new JsonPrimitive(fallback), locked, false, true,
-            v -> server.submit(() -> server.getGameRules().getRule(key).set(v.getAsBoolean(), server)));
+            v -> server.submit(() -> rule.set(server, v.getAsBoolean())));
     }
 
     /** A whole-number gamerule, as rule() above. */
-    private static Setting rule(Section section, GameRules.Key<GameRules.IntegerValue> key, String label, String description, Range kind,
+    private static Setting rule(Section section, AgentRules.Number rule, String label, String description, Range kind,
                                 net.minecraft.server.MinecraftServer server, JsonObject rules, String locked) {
-        String id = key.getId();
-        int fallback = defaultRules().getInt(key);
-        int value = server != null ? AgentRules.limit(server, key) : rules.has(id) ? rules.get(id).getAsInt() : fallback;
+        String id = rule.name();
+        int fallback = rule.fallback();
+        int value = server != null ? AgentRules.limit(server, rule) : rules.has(id) ? rules.get(id).getAsInt() : fallback;
         return new Setting(id, section, label, description, kind, new JsonPrimitive(value),
             new JsonPrimitive(fallback), locked, false, true,
-            v -> server.submit(() -> server.getGameRules().getRule(key).set(v.getAsInt(), server)));
-    }
-
-    private static GameRules defaultRules() {
-        if (defaultRules == null) defaultRules = new GameRules();
-        return defaultRules;
+            v -> server.submit(() -> rule.set(server, v.getAsInt())));
     }
 
     private static String behavior(JsonObject behaviors, String state) {

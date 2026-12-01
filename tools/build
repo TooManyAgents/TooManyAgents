@@ -1,28 +1,29 @@
 #!/bin/sh
+# Runs this checkout's Gradle: tools/build builds every target, tools/build :26.3:build one.
+# This launcher needs Java 21 or newer; Gradle itself runs on the Java 25 that
+# gradle/gradle-daemon-jvm.properties names, and each target builds on its own toolchain
+# (21 for 1.21.1, 25 for 26.x). Gradle downloads both when missing.
 set -eu
 cd "$(dirname "$0")/.."
-# Ignore an inherited Java 17 when this project needs 21.
-is_java21() {
-    case "$("$1/bin/javac" -version 2>/dev/null || true)" in
-        'javac 21.'*) return 0 ;;
-        *) return 1 ;;
-    esac
+is_java21_or_newer() {
+    major=$("$1/bin/javac" -version 2>/dev/null | sed -n 's/^javac \([0-9]*\).*/\1/p')
+    [ -n "$major" ] && [ "$major" -ge 21 ]
 }
-if ! is_java21 "${JAVA_HOME:-/nonexistent}"; then
-    # Fall back to a system JDK 21, then Prism Launcher's downloaded runtime.
+if ! is_java21_or_newer "${JAVA_HOME:-/nonexistent}"; then
+    # Fall back to a system JDK, then Prism Launcher's downloaded runtime.
     for candidate in \
-        "$( [ "$(uname)" = Darwin ] && /usr/libexec/java_home -v 21 2>/dev/null || true)" \
-        /usr/lib/jvm/*21* \
+        "$( [ "$(uname)" = Darwin ] && /usr/libexec/java_home -v 21+ 2>/dev/null || true)" \
+        /usr/lib/jvm/*2[1-9]* \
         "$HOME/Library/Application Support/PrismLauncher/java/java-runtime-delta" \
         "$HOME/.local/share/PrismLauncher/java/java-runtime-delta"; do
-        if [ -n "$candidate" ] && is_java21 "$candidate"; then
+        if [ -n "$candidate" ] && is_java21_or_newer "$candidate"; then
             JAVA_HOME=$candidate
             break
         fi
     done
 fi
-if ! is_java21 "${JAVA_HOME:-/nonexistent}"; then
-    echo 'Set JAVA_HOME to a JDK 21 installation.' >&2
+if ! is_java21_or_newer "${JAVA_HOME:-/nonexistent}"; then
+    echo 'Set JAVA_HOME to a JDK 21 or newer.' >&2
     exit 1
 fi
 export JAVA_HOME

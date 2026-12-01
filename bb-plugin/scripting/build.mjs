@@ -1,18 +1,14 @@
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-import minecraftData from 'minecraft-data';
 import { fileURLToPath } from 'node:url';
 import { readFile, writeFile } from 'node:fs/promises';
-import { decodeItemTransport, encodeItemTransport } from './item-wire.mjs';
-import { selectRegistryData } from './registry-data.mjs';
+import { decodeItemTransport, encodeItemTransport } from './item-transport.mjs';
 import { writeSkillDocs } from './skill-docs.mjs';
 
-// Only this game's data belongs in the guest. Do not ship every historical
-// Minecraft protocol or give the guest a Node module loader.
+// The guest gets the game's own tables when its worker starts, not from the build. Give it no Node module loader.
 // The skill documents api/; keep it in step with every build.
 writeSkillDocs();
-const data = JSON.stringify(selectRegistryData(minecraftData));
 const licenses = [];
 for (const name of ['minecraft-data', 'vec3', 'events', 'prismarine-chunk', 'smart-buffer', 'buffer', 'base64-js', 'ieee754']) {
   const root = new URL(`../node_modules/${name}/`, import.meta.url);
@@ -35,13 +31,11 @@ await build({
   legalComments: 'eof', keepNames: true,
   alias: { buffer: require.resolve('buffer/') },
   inject: [fileURLToPath(new URL('./buffer-inject.ts', import.meta.url))],
-  plugins: [{ name: 'minecraft-version-data', setup(build) {
+  plugins: [{ name: 'minecraft-host-modules', setup(build) {
     build.onResolve({ filter: /^minecraft-item-transport$/ }, () => ({ path: 'revive', namespace: 'minecraft-item-transport' }));
     build.onLoad({ filter: /.*/, namespace: 'minecraft-item-transport' }, () => ({ contents: `export const decodeItemTransport = ${decodeItemTransport.toString()}; export const encodeItemTransport = ${encodeItemTransport.toString()};`, loader: 'js' }));
     build.onResolve({ filter: /^(node:)?perf_hooks$/ }, () => ({ path: 'clock', namespace: 'minecraft-clock' }));
     build.onLoad({ filter: /.*/, namespace: 'minecraft-clock' }, () => ({ contents: 'const now = __mcNow; export const performance = { now };', loader: 'js' }));
-    build.onResolve({ filter: /^minecraft-version-data$/ }, () => ({ path: '1.21.1', namespace: 'minecraft-version-data' }));
-    build.onLoad({ filter: /.*/, namespace: 'minecraft-version-data' }, () => ({ contents: `export default ${data};`, loader: 'js' }));
   } }],
 });
 await writeFile(new URL('../dist/scripting/licenses.txt', import.meta.url), licenses.join('\n\n-----\n\n'));

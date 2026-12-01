@@ -1,11 +1,14 @@
-"""The development dedicated server: a packaged build of this checkout in run/server.
+"""The development dedicated server: a packaged build of this checkout in run/servers/<target>.
 
-tools/dev server start|stop|reload|status [--json]
+tools/dev server start|stop|reload|status [--target 26.3] [--json]
 tools/dev server command "MINECRAFT COMMAND"
+
+Each Minecraft version has its own game directory, so its world is only ever opened by that version. One server runs
+at a time, the last started one's target being the default.
 
 It listens on 127.0.0.1:25598 only, in offline mode, so test clients join with
 `tools/game --client ID ui dev_join --json '{"port":25598}'`. Commands go over RCON on
-127.0.0.1:25597 with a password kept in run/server/server.properties; it is never printed.
+127.0.0.1:25597 with a password kept in the game directory's server.properties; it is never printed.
 """
 import argparse
 import json
@@ -24,7 +27,7 @@ import time
 import artifacts
 from launcher import ROOT, CHECKOUT, process_info, same_process, take_lock, write_json
 
-GAME_DIR = ROOT / 'run/server'
+SERVERS = ROOT / 'run/servers'
 STATE_DIR = ROOT / 'run/dev/server'
 STATE = STATE_DIR / 'server.json'
 LOG = STATE_DIR / 'server.log'
@@ -37,6 +40,7 @@ READY = re.compile(r'\]: Done \([0-9.]+s\)!')
 
 PROPERTIES = {
     'online-mode': 'false',  # test clients are offline --username accounts
+    'white-list': 'false',  # 26.3 turns the whitelist on by default; any test client may join
     'enforce-secure-profile': 'false',
     'server-ip': '127.0.0.1',
     'server-port': str(PORT),
@@ -68,6 +72,15 @@ def read_state():
         return {}
 
 
+def game_dir(target):
+    return SERVERS / target
+
+
+def current_target():
+    """The target of the server running or last started, else the primary target."""
+    return artifacts.target(read_state().get('target'))
+
+
 def running():
     """The server's recorded identity while that exact process lives, else None."""
     state = read_state()
@@ -75,10 +88,10 @@ def running():
     return state if game and same_process(game, MARKER) else None
 
 
-def properties():
+def properties(directory):
     values = {}
     try:
-        lines = (GAME_DIR / 'server.properties').read_text().splitlines()
+        lines = (directory / 'server.properties').read_text().splitlines()
     except OSError:
         return values
     for line in lines:
@@ -88,21 +101,22 @@ def properties():
     return values
 
 
-def prepare():
+def prepare(directory):
     """First start writes the test settings and RCON password; later starts keep any edits."""
-    GAME_DIR.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(parents=True, exist_ok=True)
     # Accepted by the product owner for this local test server only.
-    (GAME_DIR / 'eula.txt').write_text('# Local development server of Too Many Agents\neula=true\n')
-    target = GAME_DIR / 'server.properties'
+    (directory / 'eula.txt').write_text('# Local development server of Too Many Agents\neula=true\n')
+    target = directory / 'server.properties'
     if not target.exists():
         values = {**PROPERTIES, 'rcon.password': secrets.token_urlsafe(24)}
         target.write_text(''.join(f'{key}={value}\n' for key, value in values.items()))
         target.chmod(0o600)
-    # NeoForge otherwise announces the server to the local network.
-    neoforge = GAME_DIR / 'config/neoforge-server.toml'
-    if not neoforge.exists():
-        neoforge.parent.mkdir(exist_ok=True)
-        neoforge.write_text('advertiseDedicatedServerToLan = false\n')
+    # NeoForge otherwise announces the server to the local network. 26.3 reads this from its synced config.
+    for name in ('neoforge-server.toml', 'neoforge-synced.toml'):
+        neoforge = directory / 'config' / name
+        if not neoforge.exists():
+            neoforge.parent.mkdir(exist_ok=True)
+            neoforge.write_text('advertiseDedicatedServerToLan = false\n')
 
 
 def listening(port):
@@ -118,10 +132,11 @@ class Closed(OSError):
 # RCON (https://minecraft.wiki/w/RCON): little-endian length, id, type, then a NUL-terminated body.
 
 def rcon(command, timeout=30):
-    values = properties()
+    directory = game_dir(current_target())
+    values = properties(directory)
     password = values.get('rcon.password')
     if values.get('enable-rcon') != 'true' or not password:
-        raise RuntimeError(f'RCON is not enabled in {GAME_DIR / "server.properties"}.')
+        raise RuntimeError(f'RCON is not enabled in {directory / "server.properties"}.')
     with socket.create_connection(('127.0.0.1', int(values.get('rcon.port', RCON_PORT))), timeout=timeout) as connection:
         def send(request_id, kind, body):
             payload = struct.pack('<ii', request_id, kind) + body.encode() + b'\0\0'
@@ -163,12 +178,12 @@ def log_tail(lines=5):
         return ''
 
 
-def build():
+def build(target):
     builds = STATE_DIR / 'builds'
     builds.mkdir(parents=True, exist_ok=True)
     log = builds / f'{time.strftime("%Y%m%d-%H%M%S")}.log'
-    say('Building this checkout...')
-    artifact = artifacts.build(log, on_wait=lambda: say('Waiting for another build in this checkout...'))
+    say(f'Building this checkout for Minecraft {target}...')
+    artifact = artifacts.build(target, log, on_wait=lambda: say('Waiting for another build in this checkout...'))
     for old in sorted(builds.glob('*.log'))[:-10]:
         old.unlink(missing_ok=True)
     return artifact
@@ -178,8 +193,10 @@ def launch(artifact):
     for port in (PORT, RCON_PORT):
         if listening(port):
             raise RuntimeError(f'Something already listens on 127.0.0.1:{port}; another checkout\'s server?')
-    prepare()
-    mods = GAME_DIR / 'mods'
+    target = artifact.get('target', artifacts.LEGACY_TARGET)
+    directory = game_dir(target)
+    prepare(directory)
+    mods = directory / 'mods'
     mods.mkdir(exist_ok=True)
     # Only ever replace our own JAR; other mods in the folder stay.
     for old in mods.glob('too-many-agents*.jar'):
@@ -194,22 +211,25 @@ def launch(artifact):
         LOG.replace(STATE_DIR / 'server.previous.log')
     started = time.time()
     with LOG.open('w') as output:
-        child = subprocess.Popen(command, cwd=GAME_DIR, env=env, stdin=subprocess.DEVNULL,
+        child = subprocess.Popen(command, cwd=directory, env=env, stdin=subprocess.DEVNULL,
                                  stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
     info = process_info(child.pid)
     game = {'pid': child.pid, 'startedAt': info[0] if info else started, 'artifact': artifact['id']}
-    write_json(STATE, {'game': game, 'artifact': artifact['id'], 'phase': 'starting', 'port': PORT})
+    write_json(STATE, {'game': game, 'artifact': artifact['id'], 'target': target, 'phase': 'starting', 'port': PORT})
     say(f'Started the server (pid {child.pid}) from artifact {artifact["id"]}; waiting for it to be ready...')
     deadline = time.monotonic() + READY_TIMEOUT
     while time.monotonic() < deadline:
         code = child.poll()
         if code is not None:
             write_json(STATE, {**read_state(), 'phase': 'crashed', 'exitCode': code})
-            reports = [path for path in (GAME_DIR / 'crash-reports').glob('*.txt') if path.stat().st_mtime >= started]
+            reports = [path for path in (directory / 'crash-reports').glob('*.txt') if path.stat().st_mtime >= started]
             detail = f' Crash report: {max(reports, key=lambda path: path.stat().st_mtime)}.' if reports else ''
             raise RuntimeError(f'The server exited while starting (code {code}).{detail} Log: {LOG}\n{log_tail()}')
         # RCON opens just after "Done"; commands need it.
         if READY.search(LOG.read_text(errors='replace')) and listening(RCON_PORT):
+            # Since 26.3 monsters follow the game rule, which spawn-monsters no longer sets.
+            if target != artifacts.LEGACY_TARGET:
+                rcon('gamerule spawn_monsters false')
             write_json(STATE, {**read_state(), 'phase': 'running'})
             say(f'The server is ready on 127.0.0.1:{PORT}.')
             return
@@ -251,8 +271,10 @@ def status():
     phase = state.get('phase', 'never started')
     if not alive and phase in ('starting', 'running'):
         phase = 'exited'
-    return {'phase': phase, 'pid': state['game']['pid'] if alive else None, 'artifact': state.get('artifact'),
-            'address': f'127.0.0.1:{PORT}', 'gameDirectory': str(GAME_DIR), 'log': str(LOG)}
+    target = state.get('target')
+    return {'phase': phase, 'target': target, 'pid': state['game']['pid'] if alive else None,
+            'artifact': state.get('artifact'), 'address': f'127.0.0.1:{PORT}',
+            'gameDirectory': str(game_dir(target)) if target else None, 'log': str(LOG)}
 
 
 def main(argv):
@@ -261,12 +283,18 @@ def main(argv):
     for name, about in [('start', 'build and start the server'), ('stop', 'save and stop the server'),
                         ('reload', 'build, then restart the server if the build changed'),
                         ('status', 'show the server')]:
-        commands.add_parser(name, help=about).add_argument('--json', action='store_true')
+        sub = commands.add_parser(name, help=about)
+        sub.add_argument('--json', action='store_true')
+        if name in ('start', 'reload'):
+            sub.add_argument('--target', help="Minecraft version, such as 26.3 (default: the last started server's, "
+                                              "else the primary target)")
     commands.add_parser('command', help='run a Minecraft command over RCON and print the reply').add_argument('text')
     args = parser.parse_args(argv)
     if args.command == 'command':
         print(rcon(args.text))
         return 0
+    if args.command in ('start', 'reload'):
+        target = artifacts.target(args.target) if args.target else current_target()
     if args.command != 'status':
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         lock = take_lock(STATE_DIR / 'server.lock', 'Another tools/dev server command is running.')
@@ -275,11 +303,11 @@ def main(argv):
             if args.command == 'start':
                 if current:
                     raise RuntimeError(f'The server is already running (pid {current["game"]["pid"]}). Use tools/dev server reload.')
-                launch(build())
+                launch(build(target))
             elif args.command == 'stop':
                 stop()
             else:
-                artifact = build()
+                artifact = build(target)
                 if current and current.get('artifact') == artifact['id']:
                     say(f'Already running artifact {artifact["id"]}; nothing to reload.')
                 else:
@@ -291,6 +319,6 @@ def main(argv):
     if args.json:
         print(json.dumps(row, indent=2))
     else:
-        print(f'server           {row["phase"]:<20} {"pid " + str(row["pid"]) if row["pid"] else "-":<12} '
+        print(f'server           {row["target"] or "-":<8} {row["phase"]:<20} {"pid " + str(row["pid"]) if row["pid"] else "-":<12} '
               f'{row["artifact"] or "-":<12} {row["address"]}')
     return 0 if args.command in ('status', 'stop') or row['phase'] == 'running' else 1

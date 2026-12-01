@@ -87,8 +87,9 @@ final class LocalBridge implements AutoCloseable {
                     }
                     var request = new JsonObject();
                     if (method.equals("POST")) {
-                        // BB callbacks carry script files such as schematics, up to 2 MB before base64.
-                        int limit = path.equals("/v1/bb") ? 4 * 1024 * 1024 : 65536;
+                        // BB callbacks carry script files such as schematics, up to 2 MB before base64, and a tool call the
+                        // run tool's own 256 KiB of code, escaped as JSON.
+                        int limit = path.equals("/v1/bb") ? 4 * 1024 * 1024 : path.startsWith("/v1/agents/") ? 1024 * 1024 : 65536;
                         byte[] body = exchange.getRequestBody().readNBytes(limit + 1);
                         if (body.length > limit) {
                             send(exchange, error(413, "request_too_large"));

@@ -1,6 +1,7 @@
 package toomanyagents.ui;
 
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import java.util.HashMap;
 import java.util.List;
@@ -9,11 +10,23 @@ import java.util.UUID;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
+//? if >=26.3 {
+import java.util.WeakHashMap;
+import net.minecraft.client.renderer.OrderedSubmitNodeCollector;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.feature.TextFeatureRenderer;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+//?} else {
+/*import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.neoforged.neoforge.client.ClientHooks;
+*///?}
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityAttachment;
 import net.minecraft.world.level.ClipContext;
@@ -21,12 +34,11 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
-import net.neoforged.neoforge.client.ClientHooks;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderNameTagEvent;
-import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.common.util.TriState;
+import net.minecraft.util.TriState;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 import toomanyagents.ProjectColor;
 
 /**
@@ -137,7 +149,11 @@ public final class AgentNameTags {
         this.nameTags = nameTags;
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
         // Others observe the original event first; suppress vanilla only after they have.
-        toomanyagents.Contained.listen(EventPriority.LOWEST, false, RenderNameTagEvent.class, this::render);
+        //? if >=26.3 {
+        toomanyagents.Contained.listen(EventPriority.LOWEST, false, RenderNameTagEvent.CanRender.class, this::extract);
+        toomanyagents.Contained.listen(EventPriority.LOWEST, false, RenderNameTagEvent.DoRender.class, this::render);
+        //?} else
+        //toomanyagents.Contained.listen(EventPriority.LOWEST, false, RenderNameTagEvent.class, this::render);
     }
 
     /** How high above this body's feet its tag reaches, in blocks: the name and any line above it. */
@@ -200,28 +216,21 @@ public final class AgentNameTags {
         layouts = nextLayouts;
     }
 
-    private void render(RenderNameTagEvent event) {
+    /**
+     * What a body's tag shows this frame and where it hangs from: all but the drawing. anchor is where the vanilla badge
+     * would hang. seeThrough: the tag shows dimly through walls, as a nametag does unless its body sneaks.
+     */
+    private record Shown(Vec3 anchor, Layout layout, boolean line, boolean archive, boolean sounding, float[] levels, boolean seeThrough) {}
+
+    /** The tag an agent's body shows this frame, or null when it shows none: hidden by someone else, out of range or out of view. */
+    private Shown shown(Entity entity, NameTag agent, float partialTick, boolean hidden) {
         var client = Minecraft.getInstance();
-        var entity = event.getEntity();
-        var agent = agents.get(entity.getUUID());
-        if (agent == null) return;
-        boolean hidden = event.canRender().isFalse();
-        event.setCanRender(TriState.FALSE);
-        if (hidden || !Minecraft.renderNames() || entity == client.getCameraEntity()
-                || entity.isVehicle() || entity.isInvisibleTo(client.player)) return;
+        if (hidden || client.gui.hud.isHidden() || entity == client.getCameraEntity()
+                || entity.isVehicle() || entity.isInvisibleTo(client.player)) return null;
         var dispatcher = client.getEntityRenderDispatcher();
-        if (!ClientHooks.isNameplateInRenderDistance(entity, dispatcher.distanceToSqr(entity))) return;
-        var anchor = entity.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, entity.getViewYRot(event.getPartialTick()));
-        if (anchor == null) return;
-        var pose = event.getPoseStack();
-        pose.pushPose();
-        // The same frame as the vanilla name badge.
-        pose.translate(anchor.x, anchor.y + 0.5, anchor.z);
-        pose.mulPose(dispatcher.cameraOrientation());
-        pose.scale(UNIT, -UNIT, UNIT);
-        var matrix = new Matrix4f(pose.last().pose());
-        pose.popPose();
-        int light = event.getPackedLight();
+        if (!inRange(entity, dispatcher.distanceToSqr(entity))) return null;
+        var anchor = entity.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, entity.getViewYRot(partialTick));
+        if (anchor == null) return null;
         boolean seeThrough = !entity.isDiscrete();
         boolean hearing = entity.getUUID().equals(listening);
         boolean talking = !hearing && entity.getUUID().equals(speaking) && System.currentTimeMillis() < speakingUntil;
@@ -235,8 +244,67 @@ public final class AgentNameTags {
             && (talking || last != null && System.currentTimeMillis() - last.since() < AgentChatLines.SHOWN_MS);
         boolean line = !layout.lines().isEmpty() && (fresh || entity.getUUID().equals(aimed));
         lifts.put(entity.getUUID(), line ? (layout.lineHeight() + 1) * UNIT : 0F);
-        LateOverlays.draw(event.getMultiBufferSource(), buffers -> draw(layout, line, archive, hearing || talking, levels, matrix, buffers, light, seeThrough));
+        return new Shown(anchor, layout, line, archive, hearing || talking, levels, seeThrough);
     }
+
+    /** Whether the body is near enough for its nametag to show, by its own nametag distance. */
+    private static boolean inRange(Entity entity, double distanceSq) {
+        //? if >=26.3 {
+        double range = entity instanceof LivingEntity living ? living.getAttributeValue(Attributes.NAME_TAG_DISTANCE) : 64;
+        return distanceSq <= range * range;
+        //?} else
+        //return ClientHooks.isNameplateInRenderDistance(entity, distanceSq);
+    }
+
+    /** The tag's frame: the same as the vanilla name badge's, facing the camera. */
+    private static Matrix4f frame(PoseStack pose, Vec3 anchor, Quaternionf camera) {
+        pose.pushPose();
+        pose.translate(anchor.x, anchor.y + 0.5, anchor.z);
+        Draw.turn(pose.last(), camera);
+        pose.scale(UNIT, -UNIT, UNIT);
+        var matrix = new Matrix4f(pose.last().pose());
+        pose.popPose();
+        return matrix;
+    }
+
+    //? if >=26.3 {
+    // Each body's tag from when its render state was extracted, until it is submitted.
+    private final Map<EntityRenderState, Shown> pending = new WeakHashMap<>();
+
+    /** Takes the vanilla badge off every agent's body, and keeps the tag to draw in its place for render. */
+    private void extract(RenderNameTagEvent.CanRender event) {
+        var entity = event.getEntity();
+        var agent = agents.get(entity.getUUID());
+        if (agent == null) return;
+        var shown = shown(entity, agent, event.getPartialTick(), event.canRender().isFalse());
+        // Ours draws in the badge's place, so the badge is kept only to be replaced.
+        event.setCanRender(shown == null ? TriState.FALSE : TriState.TRUE);
+        if (shown == null) pending.remove(event.getEntityRenderState());
+        else pending.put(event.getEntityRenderState(), shown);
+    }
+
+    private void render(RenderNameTagEvent.DoRender event) {
+        var shown = pending.remove(event.getEntityRenderState());
+        if (shown == null) return;
+        event.setCanceled(true);
+        var matrix = frame(event.getPoseStack(), shown.anchor(), event.getCameraRenderState().orientation);
+        // After everything else in the level, so the tag's backdrop never hides what is drawn after it.
+        draw(shown, matrix, new Out(event.getSubmitNodeCollector().order(1), event.getEntityRenderState().lightCoords, shown.seeThrough()));
+    }
+    //?} else {
+    /*private void render(RenderNameTagEvent event) {
+        var entity = event.getEntity();
+        var agent = agents.get(entity.getUUID());
+        if (agent == null) return;
+        boolean hidden = event.canRender().isFalse();
+        event.setCanRender(TriState.FALSE);
+        var shown = shown(entity, agent, event.getPartialTick(), hidden);
+        if (shown == null) return;
+        var matrix = frame(event.getPoseStack(), shown.anchor(), Minecraft.getInstance().getEntityRenderDispatcher().cameraOrientation());
+        int light = event.getPackedLight();
+        LateOverlays.draw(event.getMultiBufferSource(), buffers -> draw(shown, matrix, new Out(buffers, light, shown.seeThrough())));
+    }
+    *///?}
 
     /** The nearest agent with the crosshair on its body or its tag within AIM blocks, and no block in the way. */
     private UUID aimed() {
@@ -269,54 +337,49 @@ public final class AgentNameTags {
         return levels;
     }
 
-    private static void draw(Layout layout, boolean line, boolean archive, boolean sounding, float[] levels, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {
-        // Asked for at each use, since text drawn straight to the game's buffers, as in a GUI, ends the plate's batch.
-        Supplier<VertexConsumer> plate = () -> background(buffers, seeThrough);
+    private static void draw(Shown shown, Matrix4f matrix, Out out) {
+        var layout = shown.layout();
         float top = BOTTOM - NAME_HEIGHT, x = -layout.width() / 2F;
-        if (line) {
+        if (shown.line()) {
             float lineTop = top - 1 - layout.lineHeight(), left = -layout.lineWidth() / 2;
-            quad(matrix, plate.get(), left - PAD, lineTop, -left + PAD, top - 1, -0.01F, Draw.background(), light);
+            out.quad(matrix, left - PAD, lineTop, -left + PAD, top - 1, -0.01F, Draw.background());
             float y = lineTop + 1;
             for (var each : layout.lines()) {
-                String shown = layout.lines() == WORKING ? "Working" + ".".repeat(1 + (int) (System.currentTimeMillis() / 400 % 3)) : each;
-                text(shown, left, y, WHITE, LINE_SCALE, matrix, buffers, light, seeThrough);
+                String said = layout.lines() == WORKING ? "Working" + ".".repeat(1 + (int) (System.currentTimeMillis() / 400 % 3)) : each;
+                out.text(said, left, y, WHITE, LINE_SCALE, matrix);
                 y += LINE * LINE_SCALE;
             }
         }
-        quad(matrix, plate.get(), x - PAD, top, -x + PAD, BOTTOM, -0.01F, Draw.background(), light);
-        text(layout.name(), x, top + 1, 0xFF000000 | layout.color(), 1, matrix, buffers, light, seeThrough);
+        out.quad(matrix, x - PAD, top, -x + PAD, BOTTOM, -0.01F, Draw.background());
+        out.text(layout.name(), x, top + 1, 0xFF000000 | layout.color(), 1, matrix);
         x += layout.nameWidth() + GAP;
         // The slot, level with the name's letters: that a hit would archive it, else a voice, else the mark, else the provider's icon.
         var small = new Matrix4f(matrix).translate(x, top + 1.5F, 0).scale(SMALL, SMALL, 1);
-        if (archive) {
+        if (shown.archive()) {
             // The sidebar's archive box, seven rows of its nine, in its red.
             var icon = new Matrix4f(small).translate(0, 1, 0);
             var rows = InventoryAgentSidebar.ARCHIVE;
             for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++)
-                if (rows[row].charAt(col) == '#') quad(icon, plate.get(), col, row, col + 1, row + 1, 0, ARCHIVE_RED, light);
-        } else if (sounding) waveform(levels, small, plate.get(), 1, 4, light);
-        else if (layout.mark() == Mark.ASKS) text("?", x, top + 1, WHITE, 1, matrix, buffers, light, seeThrough);
-        else if (layout.mark() == Mark.NONE) { if (layout.provider() != null) icon(small, buffers, layout.provider(), 0, 0, light); }
+                if (rows[row].charAt(col) == '#') out.quad(icon, col, row, col + 1, row + 1, 0, ARCHIVE_RED);
+        } else if (shown.sounding()) waveform(shown.levels(), small, out, 1, 4);
+        else if (layout.mark() == Mark.ASKS) out.text("?", x, top + 1, WHITE, 1, matrix);
+        else if (layout.mark() == Mark.NONE) { if (layout.provider() != null) out.icon(small, layout.provider()); }
         else {
             // Seven pixels square, as beside a face in the strip.
             var mark = new Matrix4f(matrix).translate(x, top + 1 + (7 - 7 * MARK_SCALE) / 2, 0).scale(MARK_SCALE, MARK_SCALE, 1);
             int rgb = layout.color();
             long now = System.currentTimeMillis();
             switch (layout.mark()) {
-                case WORKING -> AgentAvatars.workingMark(now, (px, py, alpha) -> quad(mark, plate.get(), px, py, px + 1, py + 1, 0, alpha << 24 | rgb, light));
+                case WORKING -> AgentAvatars.workingMark(now, (px, py, alpha) -> out.quad(mark, px, py, px + 1, py + 1, 0, alpha << 24 | rgb));
                 case UNREAD -> {
                     // The strip's dot, four pixels square with its corners cut, in the middle of the square.
-                    quad(mark, plate.get(), 2.5F, 1.5F, 4.5F, 5.5F, 0, WHITE, light);
-                    quad(mark, plate.get(), 1.5F, 2.5F, 5.5F, 4.5F, 0, WHITE, light);
+                    out.quad(mark, 2.5F, 1.5F, 4.5F, 5.5F, 0, WHITE);
+                    out.quad(mark, 1.5F, 2.5F, 5.5F, 4.5F, 0, WHITE);
                 }
-                case SCRIPTED -> AgentAvatars.scriptMark(now, (px, py, alpha) -> quad(mark, plate.get(), px, py, px + 1, py + 1, 0, alpha << 24 | rgb, light));
+                case SCRIPTED -> AgentAvatars.scriptMark(now, (px, py, alpha) -> out.quad(mark, px, py, px + 1, py + 1, 0, alpha << 24 | rgb));
                 default -> {}
             }
         }
-    }
-
-    private static VertexConsumer background(MultiBufferSource buffers, boolean seeThrough) {
-        return buffers.getBuffer(seeThrough ? RenderType.textBackgroundSeeThrough() : RenderType.textBackground());
     }
 
     /**
@@ -324,7 +387,7 @@ public final class AgentNameTags {
      * is something for it, the slot. lines: what the plate above the name says: its speech, or that it works, or else
      * its task. Widths and lineHeight are in nametag pixels.
      */
-    record Layout(String name, int nameWidth, ResourceLocation provider, Mark mark, int color, int width,
+    record Layout(String name, int nameWidth, Identifier provider, Mark mark, int color, int width,
                   List<String> lines, float lineWidth, float lineHeight) {
         static Layout of(NameTag agent, boolean reserveSlot) {
             var font = Minecraft.getInstance().font;
@@ -366,34 +429,77 @@ public final class AgentNameTags {
     }
 
     /** The crosshair's waveform in miniature; while transcribing, a light running along the flat line. */
-    private static void waveform(float[] voice, Matrix4f matrix, VertexConsumer out, int x, int middle, int light) {
+    private static void waveform(float[] voice, Matrix4f matrix, Out out, int x, int middle) {
         int running = (int)(System.currentTimeMillis() / 80 % BARS);
         for (int i = 0; i < BARS; i++) {
             int height = voice == null ? 1 : 1 + Math.round(voice[voice.length - BARS + i] * 6);
             int color = voice != null || i == running ? 0xFFFFFFFF : 0x66FFFFFF;
-            quad(matrix, out, x + i * 2, middle - height / 2F, x + i * 2 + 1, middle - height / 2F + height, 0, color, light);
+            out.quad(matrix, x + i * 2, middle - height / 2F, x + i * 2 + 1, middle - height / 2F + height, 0, color);
         }
     }
 
-    private static void text(String text, float x, float y, int color, float scale, Matrix4f matrix, MultiBufferSource buffers, int light, boolean seeThrough) {
-        var font = Minecraft.getInstance().font;
-        var textMatrix = new Matrix4f(matrix).translate(x, y, 0).scale(scale, scale, 1);
-        if (seeThrough) font.drawInBatch(text, 0, 0, (color & 0xFFFFFF) | 0x20000000, false, textMatrix, buffers, Font.DisplayMode.SEE_THROUGH, 0, light);
-        font.drawInBatch(text, 0, 0, color, false, textMatrix, buffers, Font.DisplayMode.NORMAL, 0, light);
-    }
+    /** Where a tag's plates, text and icon go, lit by light, and showing dimly through walls when seeThrough. */
+    //? if >=26.3 {
+    private record Out(OrderedSubmitNodeCollector collector, int light, boolean seeThrough) {
+        private static final PoseStack AT = new PoseStack();
 
-    private static void icon(Matrix4f matrix, MultiBufferSource buffers, ResourceLocation texture, int x, int y, int light) {
-        var out = buffers.getBuffer(RenderType.text(texture));
-        out.addVertex(matrix, x, y + 9, 0).setColor(-1).setUv(0, 1).setLight(light);
-        out.addVertex(matrix, x + 9, y + 9, 0).setColor(-1).setUv(1, 1).setLight(light);
-        out.addVertex(matrix, x + 9, y, 0).setColor(-1).setUv(1, 0).setLight(light);
-        out.addVertex(matrix, x, y, 0).setColor(-1).setUv(0, 0).setLight(light);
-    }
+        /** A plate or pixel z units in front of the tag, its frame's corners x0, y0 to x1, y1. */
+        void quad(Matrix4f matrix, float x0, float y0, float x1, float y1, float z, int color) {
+            var pose = at(matrix);
+            // A text background sits a hundredth of a unit behind where it is placed.
+            pose.translate(0, 0, z + 0.01F);
+            SurveyMode.Overlay.layered(collector, pose, seeThrough ? Font.DisplayMode.SEE_THROUGH : Font.DisplayMode.NORMAL, light,
+                new TextFeatureRenderer.Content.StandaloneBackground(x0, y0, x1, y1, color));
+        }
 
-    private static void quad(Matrix4f matrix, VertexConsumer out, float x0, float y0, float x1, float y1, float z, int color, int light) {
-        out.addVertex(matrix, x0, y1, z).setColor(color).setLight(light);
-        out.addVertex(matrix, x1, y1, z).setColor(color).setLight(light);
-        out.addVertex(matrix, x1, y0, z).setColor(color).setLight(light);
-        out.addVertex(matrix, x0, y0, z).setColor(color).setLight(light);
+        void text(String text, float x, float y, int color, float scale, Matrix4f matrix) {
+            var pose = at(new Matrix4f(matrix).translate(x, y, 0).scale(scale, scale, 1));
+            var line = FormattedCharSequence.forward(text, Style.EMPTY);
+            if (seeThrough) SurveyMode.Overlay.layered(collector, pose, Font.DisplayMode.SEE_THROUGH, light,
+                new TextFeatureRenderer.Content.Text(0, 0, line, false, (color & 0xFFFFFF) | 0x20000000, 0, 0));
+            SurveyMode.Overlay.layered(collector, pose, Font.DisplayMode.NORMAL, light, new TextFeatureRenderer.Content.Text(0, 0, line, false, color, 0, 0));
+        }
+
+        /** A provider's 9px icon with its top left at the frame's origin. */
+        void icon(Matrix4f matrix, Identifier texture) {
+            collector.submitCustomGeometry(at(matrix), RenderTypes.text(texture), (pose, buffer) -> iconQuad(pose.pose(), buffer, light));
+        }
+
+        // Submitting copies the pose, so one stack serves every submission.
+        private static PoseStack at(Matrix4f matrix) {
+            AT.last().pose().set(matrix);
+            return AT;
+        }
+    }
+    //?} else {
+    /*private record Out(MultiBufferSource buffers, int light, boolean seeThrough) {
+        // A plate or pixel at depth z in the tag, its frame's corners x0, y0 to x1, y1.
+        void quad(Matrix4f matrix, float x0, float y0, float x1, float y1, float z, int color) {
+            // Asked for at each use, since text drawn straight to the game's buffers, as in a GUI, ends the plate's batch.
+            var out = buffers.getBuffer(seeThrough ? RenderType.textBackgroundSeeThrough() : RenderType.textBackground());
+            out.addVertex(matrix, x0, y1, z).setColor(color).setLight(light);
+            out.addVertex(matrix, x1, y1, z).setColor(color).setLight(light);
+            out.addVertex(matrix, x1, y0, z).setColor(color).setLight(light);
+            out.addVertex(matrix, x0, y0, z).setColor(color).setLight(light);
+        }
+
+        void text(String text, float x, float y, int color, float scale, Matrix4f matrix) {
+            var font = Minecraft.getInstance().font;
+            var textMatrix = new Matrix4f(matrix).translate(x, y, 0).scale(scale, scale, 1);
+            if (seeThrough) font.drawInBatch(text, 0, 0, (color & 0xFFFFFF) | 0x20000000, false, textMatrix, buffers, Font.DisplayMode.SEE_THROUGH, 0, light);
+            font.drawInBatch(text, 0, 0, color, false, textMatrix, buffers, Font.DisplayMode.NORMAL, 0, light);
+        }
+
+        void icon(Matrix4f matrix, Identifier texture) {
+            iconQuad(matrix, buffers.getBuffer(RenderType.text(texture)), light);
+        }
+    }
+    *///?}
+
+    private static void iconQuad(Matrix4f matrix, VertexConsumer out, int light) {
+        out.addVertex(matrix, 0, 9, 0).setColor(-1).setUv(0, 1).setLight(light);
+        out.addVertex(matrix, 9, 9, 0).setColor(-1).setUv(1, 1).setLight(light);
+        out.addVertex(matrix, 9, 0, 0).setColor(-1).setUv(1, 0).setLight(light);
+        out.addVertex(matrix, 0, 0, 0).setColor(-1).setUv(0, 0).setLight(light);
     }
 }

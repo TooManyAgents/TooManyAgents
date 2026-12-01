@@ -1,4 +1,4 @@
-import type { Agent, ObjectValue } from "./protocol.js";
+import type { Agent, Minecraft, ObjectValue } from "./protocol.js";
 
 const modes: Record<string, string> = {
   adventure: "Adventure - you can be hurt and get hungry; you use what's there but can't build or break",
@@ -38,10 +38,17 @@ function playing(settings: ObjectValue, spawner = "the player who spawned you", 
   ].join("\n\n");
 }
 
+/** The game the world runs in: its version, and what packs written for it say. */
+function game(minecraft: Minecraft, settings: ObjectValue) {
+  const meta = JSON.stringify({ pack: { ...minecraft.resourcePack, description: "..." } });
+  const kubejs = minecraft.kubejs && settings.mode === "gamemaster" ? ` KubeJS ${minecraft.kubejs} is installed.` : "";
+  return `This world runs Minecraft ${minecraft.version}: a resource pack's pack.mcmeta is ${meta}.${kubejs}`;
+}
+
 /** Who a world agent is, at the top of its instructions. player is who spawned it. */
-export function intro(agent: Agent, player: string, rules?: Record<string, unknown>) {
+export function intro(agent: Agent, player: string, rules?: Record<string, unknown>, minecraft?: Minecraft) {
   const spawner = player || "the player who spawned you";
-  return `You are playing Minecraft by controlling a character (${mob(agent.settings)} mob) in the world. ${player ? `${player} spawned you in and your name is ${agent.name}.` : `Your name is ${agent.name}.`} Your game mode is ${mode(agent.settings)}. The mob is only your body: it says nothing about who you are or how you talk.\n\n${playing(agent.settings, spawner, rules)}`;
+  return `You are playing Minecraft by controlling a character (${mob(agent.settings)} mob) in the world. ${player ? `${player} spawned you in and your name is ${agent.name}.` : `Your name is ${agent.name}.`} Your game mode is ${mode(agent.settings)}. The mob is only your body: it says nothing about who you are or how you talk.${minecraft ? ` ${game(minecraft, agent.settings)}` : ""}\n\n${playing(agent.settings, spawner, rules)}`;
 }
 
 /** What someone else changed about a world agent: its name, mob or game mode, or that they turned its idle script off. */

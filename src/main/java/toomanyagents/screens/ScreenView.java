@@ -5,12 +5,10 @@ import static toomanyagents.screens.ScreenEntity.chinPixels;
 import static toomanyagents.screens.ScreenEntity.pageHeight;
 import static toomanyagents.screens.ScreenEntity.viewport;
 
-import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import java.awt.Rectangle;
 import java.nio.ByteBuffer;
-import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.List;
@@ -21,15 +19,31 @@ import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.core.Direction;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.cef.browser.ScreenBrowser;
+import org.lwjgl.system.MemoryUtil;
+import toomanyagents.ui.Errors;
+//? if >=26.3 {
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import java.util.Optional;
+import net.minecraft.client.renderer.BindGroupLayouts;
+import net.minecraft.client.renderer.RenderPipelines;
+//?} else {
+/*import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import java.nio.IntBuffer;
+import net.minecraft.server.packs.resources.ResourceManager;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL30;
-import org.lwjgl.system.MemoryUtil;
-import toomanyagents.ui.Errors;
+*///?}
 
 /** One screen on the client: its browser and the textures its frames land in. Render thread only. */
 final class ScreenView implements ScreenBrowser.View {
@@ -170,7 +184,7 @@ final class ScreenView implements ScreenBrowser.View {
         facing = Direction.byName(entry.facing());
         up = Direction.byName(entry.up());
         right = ScreenEntity.right(facing, up);
-        upVector = Vec3.atLowerCornerOf(up.getNormal());
+        upVector = Vec3.atLowerCornerOf(up.getUnitVec3i());
         blocksWide = entry.width();
         blocksHigh = entry.height();
         chinPixels = chinPixels(blocksWide, blocksHigh);
@@ -183,8 +197,8 @@ final class ScreenView implements ScreenBrowser.View {
         var pixels = viewport(blocksWide, blocksHigh);
         pixelWidth = pixels[0];
         pixelHeight = pixels[1];
-        normal = Vec3.atLowerCornerOf(facing.getNormal());
-        rightVector = Vec3.atLowerCornerOf(right.getNormal());
+        normal = Vec3.atLowerCornerOf(facing.getUnitVec3i());
+        rightVector = Vec3.atLowerCornerOf(right.getUnitVec3i());
         layout();
         topLeft = Vec3.atCenterOf(entry.pos()).add(normal.scale(-0.5 + ScreenEntity.DEPTH - PX))
             .add(rightVector.scale(-0.5 + PX)).add(upVector.scale(blocksHigh - 0.5 - PX));
@@ -954,16 +968,18 @@ final class ScreenView implements ScreenBrowser.View {
     }
 
     /** The page as painted, at its layout's size whatever the detail, so it matches agents' coordinates. Owned by the caller. */
-    NativeImage frame() {
+    CompletableFuture<NativeImage> frame() {
         requirePage();
         if (picker != null) return picker.read();
-        var painted = page.read();
-        if (painted.getWidth() == pixelWidth && painted.getHeight() == pixelHeight) return painted;
-        try (painted) {
-            var image = new NativeImage(pixelWidth, pixelHeight, false);
-            painted.resizeSubRectTo(0, 0, painted.getWidth(), painted.getHeight(), image);
-            return image;
-        }
+        int width = pixelWidth, height = pixelHeight;
+        return page.read().thenApply(painted -> {
+            if (painted.getWidth() == width && painted.getHeight() == height) return painted;
+            try (painted) {
+                var image = new NativeImage(width, height, false);
+                painted.resizeSubRectTo(0, 0, painted.getWidth(), painted.getHeight(), image);
+                return image;
+            }
+        });
     }
 
     CompletableFuture<Void> readyPage() {
@@ -1018,8 +1034,8 @@ final class ScreenView implements ScreenBrowser.View {
     int frameWidth() { return picker == null && page.width > 0 ? page.width : pixelWidth; }
     int frameHeight() { return picker == null && page.height > 0 ? page.height : pixelHeight; }
     boolean popupVisible() { return popupShown && popupBounds != null && popup.width > 0; }
-    ResourceLocation pageTexture() { return page.location; }
-    ResourceLocation popupTexture() { return popup.location; }
+    Identifier pageTexture() { return page.location; }
+    Identifier popupTexture() { return popup.location; }
 
     void close() {
         ScreenShare.closed(this);
@@ -1256,23 +1272,69 @@ final class ScreenView implements ScreenBrowser.View {
      * on macOS, and closing or replacing a browser inside one of them aborts the whole game.
      */
     private static void onRender(Runnable task) {
-        Minecraft.getInstance().tell(task);
+        Minecraft.getInstance().schedule(task);
     }
 
     /** A texture filled straight from Chromium's BGRA frames, a dirty rectangle at a time. */
-    private static final class Texture extends AbstractTexture {
-        final ResourceLocation location;
+    static final class Texture extends AbstractTexture {
+        final Identifier location;
         int width, height;
         private boolean registered, mipmapsStale;
+        //? if >=26.3 {
+        /** Draws Chromium's BGRA bytes, held in an RGBA texture, with red and blue back in place. */
+        static final RenderPipeline SWAP_RED_BLUE = RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
+            .withLocation(Identifier.fromNamespaceAndPath("too_many_agents", "pipeline/swap_red_blue"))
+            .withVertexShader("core/screenquad")
+            .withFragmentShader(Identifier.fromNamespaceAndPath("too_many_agents", "core/swap_red_blue"))
+            .withBindGroupLayout(BindGroupLayouts.IN_SAMPLER)
+            .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+            .withColorTargetState(ColorTargetState.DEFAULT)
+            .build();
+        /** Each mip level on its own, to draw one from the level above. */
+        private GpuTextureView[] levels = new GpuTextureView[0];
+        /** Chromium's frames as they come, as 26.3 has no BGRA format: the GPU swaps them into the top level. */
+        private GpuTexture bgra;
+        private GpuTextureView bgraView;
+        //?}
 
         Texture(String kind) {
-            location = ResourceLocation.fromNamespaceAndPath("too_many_agents", "screen/" + kind + "/" + nextId++);
+            location = Identifier.fromNamespaceAndPath("too_many_agents", "screen/" + kind + "/" + nextId++);
         }
 
-        @Override public void load(ResourceManager manager) {}
+        //? if <26.3
+        //@Override public void load(ResourceManager manager) {}
 
         void upload(Rectangle[] dirty, ByteBuffer frame, int frameWidth, int frameHeight) {
-            if (!registered) {
+            //? if >=26.3 {
+            var device = RenderSystem.getDevice();
+            fit(frameWidth, frameHeight);
+            if (bgra == null) {
+                bgra = device.createTexture(() -> location + " bgra", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                    GpuFormat.RGBA8_UNORM, frameWidth, frameHeight, 1, 1);
+                bgraView = device.createTextureView(bgra);
+                dirty = new Rectangle[] {new Rectangle(0, 0, frameWidth, frameHeight)};
+            }
+            var frameBounds = new Rectangle(0, 0, frameWidth, frameHeight);
+            var encoder = device.createCommandEncoder();
+            // Each changed rectangle's whole rows, as they lie in the frame.
+            for (var rect : dirty) {
+                var r = rect.intersection(frameBounds);
+                if (!r.isEmpty()) encoder.writeToTexture(bgra, frame.slice(r.y * frameWidth * 4, r.height * frameWidth * 4), 0, 0, 0, r.y, frameWidth, r.height);
+            }
+            // Then into the top level with red and blue swapped, inside the changed rectangles only.
+            try (var pass = encoder.createRenderPass(() -> location + " bgra", levels[0], Optional.empty())) {
+                RenderSystem.bindDefaultUniforms(pass);
+                pass.setPipeline(RenderSystem.getCompiledPipeline(SWAP_RED_BLUE));
+                pass.setUniform("InSampler", bgraView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+                for (var rect : dirty) {
+                    var r = rect.intersection(frameBounds);
+                    if (r.isEmpty()) continue;
+                    pass.enableScissor(r.x, r.y, r.width, r.height);
+                    pass.draw(3, 1, 0, 0);
+                }
+            }
+            //?} else {
+            /*if (!registered) {
                 Minecraft.getInstance().getTextureManager().register(location, this);
                 registered = true;
             }
@@ -1295,12 +1357,17 @@ final class ScreenView implements ScreenBrowser.View {
             GlStateManager._pixelStore(GL11.GL_UNPACK_ROW_LENGTH, 0);
             GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
             GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
+            *///?}
             mipmapsStale = true;
         }
 
         /** A tile of a page this size, in RGBA. */
         void tile(int frameWidth, int frameHeight, int x, int y, int tileWidth, int tileHeight, ByteBuffer rgba) {
-            if (!registered) {
+            //? if >=26.3 {
+            fit(frameWidth, frameHeight);
+            RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, rgba, 0, 0, x, y, tileWidth, tileHeight);
+            //?} else {
+            /*if (!registered) {
                 Minecraft.getInstance().getTextureManager().register(location, this);
                 registered = true;
             }
@@ -1315,21 +1382,94 @@ final class ScreenView implements ScreenBrowser.View {
             GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_PIXELS, 0);
             GlStateManager._pixelStore(GL11.GL_UNPACK_SKIP_ROWS, 0);
             GlStateManager._texSubImage2D(GL11.GL_TEXTURE_2D, 0, x, y, tileWidth, tileHeight, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, MemoryUtil.memAddress(rgba));
+            *///?}
             mipmapsStale = true;
         }
 
-        /** Reads the frame back from the GPU. Render thread only. */
-        NativeImage read() {
-            var image = new NativeImage(width, height, false);
+        //? if >=26.3 {
+        /** Registers the texture, and makes it this size with a full chain of mip levels. True when it was remade. */
+        boolean fit(int frameWidth, int frameHeight) {
+            if (!registered) {
+                Minecraft.getInstance().getTextureManager().register(location, this);
+                registered = true;
+            }
+            if (frameWidth == width && frameHeight == height) return false;
+            releaseTextures();
+            var device = RenderSystem.getDevice();
+            // Down to where the shorter side is one texel: the backend halves each side without stopping at one.
+            int mips = 32 - Integer.numberOfLeadingZeros(Math.min(frameWidth, frameHeight));
+            texture = device.createTexture(location::toString,
+                GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_COPY_SRC | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT,
+                GpuFormat.RGBA8_UNORM, frameWidth, frameHeight, 1, mips);
+            textureView = device.createTextureView(texture);
+            levels = new GpuTextureView[mips];
+            for (int level = 0; level < mips; level++) levels[level] = device.createTextureView(texture, level, 1);
+            width = frameWidth;
+            height = frameHeight;
+            return true;
+        }
+
+        /** The full-size level, for drawing into. */
+        GpuTextureView top() { return levels[0]; }
+
+        /** After drawing into the full-size level. */
+        void drawn() { mipmapsStale = true; }
+
+        @Override protected void releaseTextures() {
+            for (var level : levels) level.close();
+            levels = new GpuTextureView[0];
+            if (bgra != null) {
+                bgraView.close();
+                bgra.close();
+            }
+            bgra = null;
+            bgraView = null;
+            super.releaseTextures();
+        }
+        //?}
+
+        /** Reads the frame back from the GPU, top row first as uploaded; on 26.3 it completes on the render thread a frame or so later. Render thread only. */
+        CompletableFuture<NativeImage> read() {
+            //? if >=26.3 {
+            var result = new CompletableFuture<NativeImage>();
+            int w = width, h = height;
+            var device = RenderSystem.getDevice();
+            var buffer = device.createBuffer(() -> location + " read", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, (long) w * h * 4);
+            device.createCommandEncoder().copyTextureToBuffer(texture, buffer, 0, () -> {
+                try (buffer; var read = buffer.map(true, false)) {
+                    var image = new NativeImage(w, h, false);
+                    MemoryUtil.memCopy(MemoryUtil.memAddress(read.data()), image.getPointer(), (long) w * h * 4);
+                    result.complete(image);
+                } catch (RuntimeException e) {
+                    result.completeExceptionally(e);
+                }
+            }, 0);
+            return result;
+            //?} else {
+            /*var image = new NativeImage(width, height, false);
             GlStateManager._bindTexture(getId());
             image.downloadTexture(0, false);
-            return image;
+            return CompletableFuture.completedFuture(image);
+            *///?}
         }
 
         void updateMipmaps() {
             if (!mipmapsStale) return;
-            GlStateManager._bindTexture(getId());
+            //? if >=26.3 {
+            // Each level is drawn from the one above, filtered linearly: the average of four texels, as OpenGL generates them.
+            var device = RenderSystem.getDevice();
+            var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+            for (int level = 1; level < levels.length; level++)
+                try (var pass = device.createCommandEncoder().createRenderPass(() -> location + " mipmap", levels[level], Optional.empty())) {
+                    RenderSystem.bindDefaultUniforms(pass);
+                    pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.TRACY_BLIT));
+                    pass.setUniform("InSampler", levels[level - 1], sampler);
+                    pass.draw(3, 1, 0, 0);
+                }
+            //?} else {
+            /*GlStateManager._bindTexture(getId());
             GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+            *///?}
             mipmapsStale = false;
         }
 

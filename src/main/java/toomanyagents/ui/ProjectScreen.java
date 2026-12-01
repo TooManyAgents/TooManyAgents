@@ -2,7 +2,7 @@ package toomanyagents.ui;
 
 import com.google.gson.*;
 import toomanyagents.ProjectColor;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
@@ -12,9 +12,15 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.DyeColor;
-import net.minecraft.world.item.DyeItem;
+//? if <26.3
+//import net.minecraft.world.item.DyeItem;
 import net.minecraft.world.item.ItemStack;
-import org.lwjgl.util.tinyfd.TinyFileDialogs;
+//? if >=26.3 {
+import org.lwjgl.sdl.SDLDialog;
+import org.lwjgl.sdl.SDL_DialogFileCallback;
+import org.lwjgl.system.MemoryUtil;
+//?} else
+//import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
 /** One project's name, color and folders; with no project id it creates one. */
 public final class ProjectScreen extends SettingsFormScreen {
@@ -85,7 +91,16 @@ public final class ProjectScreen extends SettingsFormScreen {
         });
         row("Color","",new Swatches(!busy));
         String url=text(project(),"url");
-        if(!creating&&!url.isBlank())row("BB project","",button("Show in BB…",()->net.minecraft.Util.getPlatform().openUri(url),true));
+        if(!creating&&!url.isBlank())row("BB project","",button("Show in BB…",()->open(url),true));
+    }
+
+    /** Opens a web address in the browser; one that isn't valid is logged. */
+    static void open(String url){
+        //? if >=26.3 {
+        try{com.mojang.blaze3d.Blaze3D.openUri(new java.net.URI(url));}
+        catch(java.net.URISyntaxException failure){com.mojang.logging.LogUtils.getLogger().error("Couldn't open uri '{}'",url,failure);}
+        //?} else
+        //net.minecraft.util.Util.getPlatform().openUri(url);
     }
 
     /** The dyes as inventory slots, wrapping in the control column; the chosen one sits in a slot. */
@@ -99,13 +114,19 @@ public final class ProjectScreen extends SettingsFormScreen {
             var dyes=ProjectColor.CHOICES;int perRow=perRow(width);
             for(int i=0;i<dyes.size();i++){
                 var dye=dyes.get(i);String name=dye.getSerializedName();
-                var icon=new ItemStack(DyeItem.byColor(dye));
+                //? if >=26.3 {
+                var icon=new ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.withDefaultNamespace(name+"_dye")));
+                //?} else
+                //var icon=new ItemStack(DyeItem.byColor(dye));
                 var swatch=new Button(x+i%perRow*STEP,0,STEP,20,Component.translatable("color.minecraft."+name),b->{color=name;rebuildForm();},n->n.get()){
-                    @Override protected void renderWidget(GuiGraphics g,int mx,int my,float delta){
+                    @Override protected void /*? if >=26.1 {*/extractContents/*?} else {*//*renderWidget*//*?}*/(GuiGraphicsExtractor g,int mx,int my,float delta){
                         int x0=getX()+(getWidth()-16)/2,y0=getY()+2;
                         if(color.equals(name))Panel.slot(g,x0,y0);
-                        g.renderItem(icon,x0,y0);
-                        if(isHoveredOrFocused())g.fillGradient(net.minecraft.client.renderer.RenderType.guiOverlay(),x0,y0,x0+16,y0+16,0x80FFFFFF,0x80FFFFFF,0);
+                        g.item(icon,x0,y0);
+                        //? if >=1.21.6 {
+                        if(isHoveredOrFocused())g.fill(x0,y0,x0+16,y0+16,0x80FFFFFF);
+                        //?} else
+                        //if(isHoveredOrFocused())g.fillGradient(net.minecraft.client.renderer.rendertype.RenderType.guiOverlay(),x0,y0,x0+16,y0+16,0x80FFFFFF,0x80FFFFFF,0);
                     }
                 };
                 swatch.setTooltip(Tooltip.create(swatch.getMessage()));
@@ -127,15 +148,28 @@ public final class ProjectScreen extends SettingsFormScreen {
     }
     // Home folders read as ~ on any machine; the tooltip keeps the full path.
     static String home(String path){return path.replaceFirst("^(/Users/[^/]+|/home/[^/]+|[A-Za-z]:\\\\Users\\\\[^\\\\]+)(?=$|[/\\\\])","~");}
-    // The native dialog blocks until closed, so it runs off the render thread.
     private void chooseFolder(Folder row){
         choosing=true;rebuildForm();
         // The dialog won't open on a missing folder, so start from the nearest one that still exists.
         var existing=Path.of(row.path.isBlank()?System.getProperty("user.home"):row.path);
         while(existing!=null&&!java.nio.file.Files.isDirectory(existing))existing=existing.getParent();
         String start=existing==null?System.getProperty("user.home"):existing.toString().replaceAll("/+$","");
+        //? if >=26.3 {
+        // The system's dialog answers later, with no folder when it is cancelled or fails.
+        var picked=new CompletableFuture<String>();
+        var answer=SDL_DialogFileCallback.create((userdata,files,filter)->{
+            long first=files==0?0:MemoryUtil.memGetAddress(files);
+            picked.complete(first==0?null:MemoryUtil.memUTF8(first));
+        });
+        SDLDialog.SDL_ShowOpenFolderDialog(answer,0,0,start+"/",false);
+        // Queued, so the dialog has returned from its callback before the callback is freed.
+        picked.whenComplete((path,error)->net.minecraft.client.Minecraft.getInstance().schedule(()->{
+                answer.free();
+        //?} else {
+        /*// The native dialog blocks until closed, so it runs off the render thread.
         CompletableFuture.supplyAsync(()->TinyFileDialogs.tinyfd_selectFolderDialog("Project folder",start+"/"))
             .whenComplete((path,error)->net.minecraft.client.Minecraft.getInstance().execute(()->{
+        *///?}
                 choosing=false;
                 String folder=path==null?"":path.replaceAll("/+$","");
                 if(!folder.isBlank())row.path=folder;
@@ -168,7 +202,7 @@ public final class ProjectScreen extends SettingsFormScreen {
             // Creation is complete even if the caller's follow-up (such as binding a block) fails.
             projectId=id;saved=fields();
             if(created!=null){var callback=created;created=null;callback.accept(id);return;}
-            minecraft.setScreen(edit(access,id,back()));
+            minecraft.gui.setScreen(edit(access,id,back()));
         });
     }
     private void resolve(String choice){var req=request("world-resolve");req.addProperty("choice",choice);run(req,r->{});}
@@ -178,7 +212,7 @@ public final class ProjectScreen extends SettingsFormScreen {
             busy=false;data=access.projects();feedback=error==null?"":Errors.sentence(error);
             if(error!=null)cancelClose();
             if(error==null)done.accept(result);
-            if(minecraft.screen==this)rebuildForm();
+            if(minecraft.gui.screen()==this)rebuildForm();
         }));
     }
     // Edits save on the way out; leaving a new project unsubmitted discards it.
@@ -194,10 +228,17 @@ public final class ProjectScreen extends SettingsFormScreen {
         if(closing&&!feedback.isBlank()){discardOnEscape=true;feedback+=" Esc again to discard.";}
         closing=false;
     }
-    @Override public boolean keyPressed(int key,int scan,int modifiers){
-        if(key==org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE&&discardOnEscape&&!busy){leave();return true;}
+    //? if >=1.21.9 {
+    @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event){
+        int key=event.key();
+    //?} else
+    //@Override public boolean keyPressed(int key,int scan,int modifiers){
+        if(key==com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE&&discardOnEscape&&!busy){leave();return true;}
         discardOnEscape=false;
-        return super.keyPressed(key,scan,modifiers);
+        return super.keyPressed(/*? if >=1.21.9 {*/event/*?} else {*//*key,scan,modifiers*//*?}*/);
     }
-    @Override public boolean mouseClicked(double x,double y,int button){discardOnEscape=false;return super.mouseClicked(x,y,button);}
+    //? if >=1.21.9 {
+    @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event,boolean doubleClick){discardOnEscape=false;return super.mouseClicked(event,doubleClick);}
+    //?} else
+    //@Override public boolean mouseClicked(double x,double y,int button){discardOnEscape=false;return super.mouseClicked(x,y,button);}
 }

@@ -10,24 +10,22 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
-import net.minecraft.nbt.NbtUtils;
-import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.world.level.saveddata.SavedData;
 import toomanyagents.LocalState;
+import toomanyagents.Nbt;
+import toomanyagents.SavedTag;
 
 /**
  * Every placed screen, including unloaded chunks. Entity UUIDs identify screens; names are unique across the world.
  * Server thread only; readers on other threads use the published snapshot.
  */
-final class ScreenIndex extends SavedData {
+final class ScreenIndex extends SavedTag {
     private static final String FILE = "too_many_agents_screens";
     static final int MAX_NAME = 32;
 
@@ -131,7 +129,7 @@ final class ScreenIndex extends SavedData {
     }
 
     private static ScreenIndex saved(MinecraftServer server) {
-        return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(ScreenIndex::new, (tag, registries) -> load(tag)), FILE);
+        return SavedTag.get(server, FILE, ScreenIndex::new, ScreenIndex::load);
     }
 
     /** The latest snapshot for this server, safe to read from any thread. */
@@ -182,7 +180,7 @@ final class ScreenIndex extends SavedData {
         if (!hosts(server, entry)) record = new Screen(id, record.name(), "", "", entry.screen.revision(), entry.screen.editor());
         requireName(record.name(), id);
         entries.put(id, entry.with(record));
-        var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(entry.dimension)));
+        var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(entry.dimension)));
         if (level != null && level.getEntity(entry.entity) instanceof ScreenEntity screen) screen.setRecord(record);
         // Closing the page, by a player or an agent, ends its lease.
         if (!entry.screen.url().isEmpty() && record.url().isEmpty()) release(server, id);
@@ -256,9 +254,9 @@ final class ScreenIndex extends SavedData {
         // The entity carries only identity and name; the index keeps the page.
         var page = existing == null ? Screen.BLANK : existing.screen;
         entries.put(record.id(), new Entry(screen.getUUID(), new Screen(record.id(), record.name(), page.url(), page.openedBy(), page.revision(), page.editor()),
-            screen.level().dimension().location().toString(), screen.getPos(), screen.facing().getName(), screen.up().getName(),
+            screen.level().dimension().identifier().toString(), screen.getPos(), screen.facing().getName(), screen.up().getName(),
             screen.width(), screen.height(), screen.owner()));
-        changed(screen.getServer());
+        changed(screen.level().getServer());
     }
 
     void removed(ScreenEntity screen) {
@@ -267,7 +265,7 @@ final class ScreenIndex extends SavedData {
         entries.remove(screen.record().id());
         leases.remove(screen.record().id());
         uses.remove(screen.record().id());
-        changed(screen.getServer());
+        changed(screen.level().getServer());
     }
 
     /** The screen's current lease, or null once it has ended. */
@@ -340,7 +338,7 @@ final class ScreenIndex extends SavedData {
     private void showHolder(MinecraftServer server, String id, String holder) {
         var entry = entries.get(id);
         if (entry == null) return;
-        var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(entry.dimension)));
+        var level = server.getLevel(ResourceKey.create(Registries.DIMENSION, Identifier.parse(entry.dimension)));
         if (level != null && level.getEntity(entry.entity) instanceof ScreenEntity screen) screen.setHolder(holder);
     }
 
@@ -432,20 +430,20 @@ final class ScreenIndex extends SavedData {
         published = new Published(server, result, Map.copyOf(records), Set.copyOf(awake));
     }
 
-    @Override public CompoundTag save(CompoundTag tag, HolderLookup.Provider registries) {
+    @Override public CompoundTag write(CompoundTag tag) {
         if (newer != null) return newer.copy();
         var list = new ListTag();
         for (var entry : entries.values()) {
             var row = new CompoundTag();
-            row.putUUID("entity", entry.entity);
+            Nbt.putUuid(row, "entity", entry.entity);
             Screen.CODEC.encodeStart(NbtOps.INSTANCE, entry.screen).ifSuccess(value -> row.put("screen", value));
             row.putString("dimension", entry.dimension);
-            row.put("pos", NbtUtils.writeBlockPos(entry.pos));
+            row.put("pos", Nbt.pos(entry.pos));
             row.putString("facing", entry.facing);
             row.putString("up", entry.up);
             row.putInt("width", entry.width);
             row.putInt("height", entry.height);
-            if (entry.owner != null) row.putUUID("owner", entry.owner);
+            if (entry.owner != null) Nbt.putUuid(row, "owner", entry.owner);
             list.add(row);
         }
         tag.put("screens", list);
@@ -456,17 +454,16 @@ final class ScreenIndex extends SavedData {
     private static ScreenIndex load(CompoundTag tag) {
         var index = new ScreenIndex();
         if (toomanyagents.TooManyAgents.newer(tag)) index.newer = tag.copy();
-        for (var item : tag.getList("screens", Tag.TAG_COMPOUND)) {
-            var row = (CompoundTag) item;
+        for (var row : Nbt.compounds(tag, "screens").toList()) {
             var screen = Screen.CODEC.parse(NbtOps.INSTANCE, row.get("screen")).result().orElse(null);
-            var pos = NbtUtils.readBlockPos(row, "pos").orElse(null);
-            if (screen == null || pos == null || !row.hasUUID("entity")) continue;
-            UUID entity = row.getUUID("entity");
+            var pos = Nbt.pos(row, "pos").orElse(null);
+            UUID entity = Nbt.uuid(row, "entity");
+            if (screen == null || pos == null || entity == null) continue;
             var normalized = new Screen(entity.toString(), index.availableName(screen.name(), entity), "", "");
             if (!normalized.equals(screen)) index.setDirty();
-            index.entries.put(normalized.id(), new Entry(entity, normalized, row.getString("dimension"), pos,
-                row.getString("facing"), row.getString("up"), row.getInt("width"), row.getInt("height"),
-                row.hasUUID("owner") ? row.getUUID("owner") : null));
+            index.entries.put(normalized.id(), new Entry(entity, normalized, Nbt.string(row, "dimension"), pos,
+                Nbt.string(row, "facing"), Nbt.string(row, "up"), Nbt.integer(row, "width", 0), Nbt.integer(row, "height", 0),
+                Nbt.uuid(row, "owner")));
         }
         return index;
     }

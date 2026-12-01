@@ -8,12 +8,12 @@ Start from what the game has now, edit, and install your own folder:
 await bot.assets.list('minecraft:textures/block/*_ore.png');            // ['minecraft:textures/block/coal_ore.png', ...]
 await bot.assets.save('minecraft:textures/block/*_ore.png', 'work/ores'); // work/ores/minecraft/textures/block/coal_ore.png ...
 // edit the images with your own tools, then lay out the pack:
-//   packs/ore_borders/pack.mcmeta                                  {"pack": {"pack_format": 34, "description": "Ore borders"}}
+//   packs/ore_borders/pack.mcmeta                                  the one your instructions give, with "description": "Ore borders"
 //   packs/ore_borders/assets/minecraft/textures/block/coal_ore.png
 await bot.resourcePack.apply('packs/ore_borders');                     // the game reloads with it on
 ```
 
-- **Layout**: `pack.mcmeta` (resource `pack_format` 34 for 1.21.1; the datapack number doesn't work) and `assets/<namespace>/...`: `textures/block/`, `textures/item/`, `models/`, `blockstates/`, `lang/en_us.json`, `sounds/<name>.ogg`, `sounds.json`. A file with the game's id replaces it: `assets/minecraft/textures/block/stone.png` is `minecraft:textures/block/stone.png`. Block and item textures are 16x16; an animated one has a `.png.mcmeta` beside it.
+- **Layout**: `pack.mcmeta` (with the resource pack format your instructions give for this game; a datapack's doesn't work) and `assets/<namespace>/...`: `textures/block/`, `textures/item/`, `models/`, `blockstates/`, `lang/en_us.json`, `sounds/<name>.ogg`, `sounds.json`. A file with the game's id replaces it: `assets/minecraft/textures/block/stone.png` is `minecraft:textures/block/stone.png`. Block and item textures are 16x16; an animated one has a `.png.mcmeta` beside it.
 - **Sounds** are remapped by sound event in `assets/minecraft/sounds.json`: `{"entity.pig.ambient": {"replace": true, "sounds": ["mob/cat/meow1", "mob/cat/meow2"]}}`. A sound is its path under `sounds/` without `.ogg`, and may be the game's own; without `"replace": true` yours are added to the game's. Events are named like `entity.pig.ambient`, `.hurt`, `.death`, `.step`. `sounds.json` and `lang/` files are layered, each pack adding to those below, so `assets.save` gives only the top layer (with NeoForge, a few entries); find sound files with `assets.list('minecraft:sounds/mob/pig/*')`.
 - **Patterns** name the first folder (`minecraft:textures/...`, `*:sounds/**`); a file at a namespace's top, like `minecraft:sounds.json`, goes by its exact id. `assets.save` has no size or count limit, and `minecraft:sounds/**` is about 700 MB: narrow it.
 - **Checking**: your camera draws the world from the game's built-in assets, so it never shows resource packs. `assets.save` returns what the game has now, your files included once your pack is on: compare. A texture or model the game can't read shows as missing (purple and black) without an error, so ask the player who spawned you to look.

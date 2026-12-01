@@ -1,5 +1,6 @@
 package toomanyagents.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -8,12 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import org.lwjgl.glfw.GLFW;
 import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
 
@@ -24,7 +24,7 @@ import toomanyagents.TooManyAgentsClientSettings;
  * its text, task titles included, matches the chat's size. Collapsed, the face under the pointer slides its own row
  * out over whatever is beside it; as the inventory's icons it stays collapsed. The host owns input routing.
  */
-public final class InventoryAgentSidebar extends Screen {
+public final class InventoryAgentSidebar extends PlainInputScreen {
     static final int RAIL = 26;
     private static final int CELL = AgentAvatars.CELL, EDGE = AgentAvatars.EDGE, TOP = AgentAvatars.TOP;
     // Where the list is cut off as it scrolls, just below the header row.
@@ -231,7 +231,7 @@ public final class InventoryAgentSidebar extends Screen {
 
     // --- drawing
 
-    @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    @Override public void /*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         long now = System.currentTimeMillis();
         float dt = frameMs == 0 ? 0 : Math.min(100, now - frameMs);
         frameMs = now;
@@ -249,7 +249,7 @@ public final class InventoryAgentSidebar extends Screen {
         // The corner toggle sits above the strip, like a header row.
         if (!icons) {
             int ink = within(mouseX, mouseY, 2, 6, 20, 21) ? WHITE : MUTED;
-            g.renderOutline(4, 10, 12, 9, ink);
+            g.outline(4, 10, 12, 9, ink);
             g.fill(4, 10, 4 + Math.round(lerp(3, 5, e)), 19, ink);
             hits.add(new Hit(2, 6, 20, 21, this::toggle));
         }
@@ -308,17 +308,17 @@ public final class InventoryAgentSidebar extends Screen {
         else if (hovered != null && within(mouseX, mouseY, EDGE, drawnY.get(hovered.id()), EDGE + CELL, drawnY.get(hovered.id()) + CELL)) tag(g, hovered, drawnY.get(hovered.id()));
         usagePopup.render(g, font, type(), w, height, mouseX, mouseY);
         aboutPopup.render(g, font, type(), w, height, mouseX, mouseY);
-        if (!actionTooltip.isBlank()) g.renderTooltip(font, font.split(Component.literal(actionTooltip), Math.max(120, width / 2)),
+        if (!actionTooltip.isBlank()) g.setTooltipForNextFrame(font, font.split(Component.literal(actionTooltip), Math.max(120, width / 2)),
             (screenWidth, screenHeight, x, y, tooltipWidth, tooltipHeight) -> new org.joml.Vector2i(
                 // A slid-out row's actions lie beyond the rail.
                 Math.max(4, Math.min(x + 10, (popped == null ? width : screenWidth()) - tooltipWidth - 4)),
                 // Near the bottom it goes above the pointer rather than sliding up over what it names.
-                y + 10 + tooltipHeight <= height - 4 ? y + 10 : Math.max(4, y - tooltipHeight - 8)), mouseX, mouseY);
+                y + 10 + tooltipHeight <= height - 4 ? y + 10 : Math.max(4, y - tooltipHeight - 8)), mouseX, mouseY/*? if >=1.21.6 {*/, true/*?}*/);
     }
 
     private int screenWidth() { return (int) (minecraft.getWindow().getGuiScaledWidth() / InventoryAgents.faceScale()); }
 
-    private void quiet(GuiGraphics g, String label, int x, int y, float alpha, int mouseX, int mouseY, Runnable action) {
+    private void quiet(GuiGraphicsExtractor g, String label, int x, int y, float alpha, int mouseX, int mouseY, Runnable action) {
         boolean over = within(mouseX, mouseY, x - 2, y - 2, x + width(label) + 2, y + 10);
         label(g, label, x, middle(y, type()), alpha(over ? WHITE : MUTED, alpha), type(), false);
         hits.add(new Hit(x - 2, y - 2, x + width(label) + 2, y + 10, action));
@@ -329,12 +329,12 @@ public final class InventoryAgentSidebar extends Screen {
     // Text at the panels' size, within a pane at the faces' scale.
     private static float type() { return InventoryAgents.panelScale() / InventoryAgents.faceScale(); }
 
-    private void label(GuiGraphics g, String text, float x, float y, int color, float scale, boolean shadow) {
-        g.pose().pushPose();
-        g.pose().translate(x, y, 0);
-        g.pose().scale(scale, scale, 1);
-        g.drawString(font, text, 0, 0, color, shadow);
-        g.pose().popPose();
+    private void label(GuiGraphicsExtractor g, String text, float x, float y, int color, float scale, boolean shadow) {
+        g.pose().pushMatrix();
+        Draw.translate(g, x, y);
+        Draw.scale(g, scale);
+        g.text(font, text, 0, 0, color, shadow);
+        g.pose().popMatrix();
     }
 
     private int width(String text) { return width(text, type()); }
@@ -343,7 +343,7 @@ public final class InventoryAgentSidebar extends Screen {
     private String fit(String text, int room, float scale) { return Draw.ellipsis(text, (int) (room / scale)); }
 
     /** A label cut to fit. With the pointer on its text, and only there, a tooltip shows whole what it leaves out. */
-    private String fitted(GuiGraphics g, String text, String whole, int room, float x, float y, int color, float scale, boolean shadow, int mouseX, int mouseY) {
+    private String fitted(GuiGraphicsExtractor g, String text, String whole, int room, float x, float y, int color, float scale, boolean shadow, int mouseX, int mouseY) {
         String shown = fit(text, room, scale);
         label(g, shown, x, y, color, scale, shadow);
         if (!shown.equals(whole) && within(mouseX, mouseY, (int) x, (int) y, (int) x + width(shown, scale), (int) Math.ceil(y + 8 * scale)))
@@ -354,7 +354,7 @@ public final class InventoryAgentSidebar extends Screen {
     private static float middle(int y, float scale) { return y + 4 * (1 - scale); }
 
     /** A project's name above its agents, with a key for a new agent in it and, on hover, its settings. */
-    private void headerRow(GuiGraphics g, Header header, int y, int w, float alpha, int mouseX, int mouseY) {
+    private void headerRow(GuiGraphicsExtractor g, Header header, int y, int w, float alpha, int mouseX, int mouseY) {
         int top = y - 12;
         if (y < CLIP || top > listBottom()) return;
         var group = header.group();
@@ -363,11 +363,11 @@ public final class InventoryAgentSidebar extends Screen {
         int x = 6;
         if (world) {
             // The world's own color is never shown; its grass block marks it instead.
-            g.pose().pushPose();
-            g.pose().translate(x - 1, top + 1, 0);
-            g.pose().scale(0.5F, 0.5F, 1);
-            g.renderItem(new ItemStack(Items.GRASS_BLOCK), 0, 0);
-            g.pose().popPose();
+            g.pose().pushMatrix();
+            Draw.translate(g, x - 1, top + 1);
+            Draw.scale(g, 0.5F);
+            g.item(new ItemStack(Items.GRASS_BLOCK), 0, 0);
+            g.pose().popMatrix();
             x += 10;
         } else if (group.project()) {
             g.fill(x, top + 2, x + 6, top + 8, alpha(0xFF000000 | ProjectColor.rgb(project == null ? "" : ProjectColor.of(project)), alpha));
@@ -393,7 +393,7 @@ public final class InventoryAgentSidebar extends Screen {
     }
 
     /** Name and provider above the task title. */
-    private void agentRow(GuiGraphics g, Row row, int y, int w, float e, float alpha, boolean over, boolean keys, int mouseX, int mouseY, long now) {
+    private void agentRow(GuiGraphicsExtractor g, Row row, int y, int w, float e, float alpha, boolean over, boolean keys, int mouseX, int mouseY, long now) {
         if (y + CELL < CLIP || y > listBottom()) return;
         var agent = row.agent();
         boolean chosen = !icons && row.id().equals(selected);
@@ -405,7 +405,7 @@ public final class InventoryAgentSidebar extends Screen {
         int color = 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor"));
         if (row.parent() && AgentOrder.collapsed(row.id())) AgentAvatars.stack(g, color, EDGE, y);
         AgentAvatars.face(g, text(agent, "mob"), activity, color, AgentModels.object(agent, "vitals"), EDGE, y, now);
-        if (chosen && e < 1) g.renderOutline(EDGE - 2, y - 2, CELL + 4, CELL + 4, alpha(WHITE, 1 - e));
+        if (chosen && e < 1) g.outline(EDGE - 2, y - 2, CELL + 4, CELL + 4, alpha(WHITE, 1 - e));
         if (keys && numbersShown.getAsBoolean() && row.number() <= 9) KeyBadge.drawCorner(g, String.valueOf(row.number()), EDGE + CELL - 1, y + CELL - 1);
         if (alpha <= 0) return;
 
@@ -463,11 +463,11 @@ public final class InventoryAgentSidebar extends Screen {
         String name = fitted(g, text(agent, "name"), text(agent, "name"), actionsX - 4 - iconW - x, x, top, alpha(WHITE, alpha), type, true, mouseX, mouseY);
         if (iconW > 0 && alpha > 0.5F) {
             // At the name's scale, as the chat draws it beside its text.
-            g.pose().pushPose();
-            g.pose().translate(x + width(name) + 3 * type, top, 0);
-            g.pose().scale(type, type, 1);
+            g.pose().pushMatrix();
+            Draw.translate(g, x + width(name) + 3 * type, top);
+            Draw.scale(g, type);
             ProviderIcon.render(g, provider, 0, 0);
-            g.pose().popPose();
+            g.pose().popMatrix();
         }
 
         // In the project's color, as the agent's nametag shows it.
@@ -476,24 +476,24 @@ public final class InventoryAgentSidebar extends Screen {
     }
 
     /** Hovering an open sidebar's face says where it works: the color is the project, the tag names it. */
-    private void tag(GuiGraphics g, Row row, int y) {
+    private void tag(GuiGraphicsExtractor g, Row row, int y) {
         var agent = row.agent();
         String project = text(agent, "projectName").isBlank() ? "No project" : text(agent, "projectName");
         int x0 = EDGE + CELL + 4, x1 = x0 + width(project) + 17, y1 = y + Math.round(9 * type()) + 6;
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 400);
+        g.pose().pushMatrix();
+        Draw.lift(g, 400);
         g.fill(x0, y, x1, y1, 0xE0000000);
-        g.renderOutline(x0, y, x1 - x0, y1 - y, 0x30FFFFFF);
+        g.outline(x0, y, x1 - x0, y1 - y, 0x30FFFFFF);
         Draw.project(g, 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor")), x0 + 4, y + 3);
         label(g, project, x0 + 13, y + 3, WHITE, type(), false);
-        g.pose().popPose();
+        g.pose().popMatrix();
     }
 
     /**
      * Collapsed, the face under the pointer slides out the row an open sidebar gives it, framed with its face. Every
      * row slides out as far as the longest name or task among them needs, up to half the screen.
      */
-    private void slideOut(GuiGraphics g, List<Row> rows, Row row, int y, boolean keys, int mouseX, int mouseY, long now) {
+    private void slideOut(GuiGraphicsExtractor g, List<Row> rows, Row row, int y, boolean keys, int mouseX, int mouseY, long now) {
         int need = 0;
         for (var each : rows) {
             var agent = each.agent();
@@ -503,16 +503,16 @@ public final class InventoryAgentSidebar extends Screen {
         popped = row.id();
         poppedY = y;
         poppedRight = Math.min(screenWidth() / 2, need);
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 400);
+        g.pose().pushMatrix();
+        Draw.lift(g, 400);
         g.fill(1, y - 3, poppedRight, y + CELL + 3, 0xE0000000);
-        g.renderOutline(1, y - 3, poppedRight - 1, CELL + 6, 0x30FFFFFF);
+        g.outline(1, y - 3, poppedRight - 1, CELL + 6, 0x30FFFFFF);
         agentRow(g, row, y, poppedRight, 0, 1, true, keys, mouseX, mouseY, now);
-        g.pose().popPose();
+        g.pose().popMatrix();
     }
 
     /** Settings, usage, any updates and sort spread evenly across the footer, and About at its end. */
-    private void footer(GuiGraphics g, int w, float alpha, int mouseX, int mouseY) {
+    private void footer(GuiGraphicsExtractor g, int w, float alpha, int mouseX, int mouseY) {
         int y = height - 12;
         g.fill(0, height - 19, w - 1, height - 18, alpha(0x14FFFFFF, alpha));
         var marks = updates.isEmpty() || updatesUrl.isBlank() ? null
@@ -545,7 +545,7 @@ public final class InventoryAgentSidebar extends Screen {
         footerIcon(g, INFO, w - 13, y, alpha, mouseX, mouseY, aboutPopup.visible() ? "" : "About", aboutPopup::toggle);
     }
 
-    private void footerIcon(GuiGraphics g, String[] icon, int x, int y, float alpha, int mouseX, int mouseY, String tooltip, Runnable action) {
+    private void footerIcon(GuiGraphicsExtractor g, String[] icon, int x, int y, float alpha, int mouseX, int mouseY, String tooltip, Runnable action) {
         boolean over = within(mouseX, mouseY, x - 2, y - 3, x + 9, y + 10);
         Draw.pattern(g, icon, x, y, 7 / 9F, alpha(over ? WHITE : MUTED, alpha));
         if (over && !tooltip.isEmpty()) actionTooltip = tooltip;
@@ -562,25 +562,23 @@ public final class InventoryAgentSidebar extends Screen {
     }
 
     /** Opens BB's provider updates page. */
-    private void updateChip(GuiGraphics g, int x0, int width, List<String> marks, int y, float alpha, int mouseX, int mouseY) {
+    private void updateChip(GuiGraphicsExtractor g, int x0, int width, List<String> marks, int y, float alpha, int mouseX, int mouseY) {
         int x1 = x0 + width;
         boolean over = within(mouseX, mouseY, x0, y - 3, x1, y + 10);
-        g.renderOutline(x0, y - 3, x1 - x0, 13, alpha(over ? 0x60FFFFFF : 0x30FFFFFF, alpha));
+        g.outline(x0, y - 3, x1 - x0, 13, alpha(over ? 0x60FFFFFF : 0x30FFFFFF, alpha));
         Draw.pattern(g, UPDATE, x0 + 3, y, 7 / 9F, alpha(over ? WHITE : MUTED, alpha));
         int markX = x0 + 13;
         for (String mark : marks) {
-            g.pose().pushPose();
-            g.pose().translate(markX, y, 0);
-            g.pose().scale(7 / 9F, 7 / 9F, 1);
-            g.setColor(1, 1, 1, alpha);
-            ProviderIcon.draw(g, ProviderIcon.textureFor(mark), 0, 0);
-            g.setColor(1, 1, 1, 1);
-            g.pose().popPose();
+            g.pose().pushMatrix();
+            Draw.translate(g, markX, y);
+            Draw.scale(g, 7 / 9F);
+            ProviderIcon.render(g, mark, 0, 1, Math.round(alpha * 255) << 24 | 0xFFFFFF);
+            g.pose().popMatrix();
             markX += MARK;
         }
         if (updates.size() > marks.size()) label(g, "+", markX, middle(y, type()), alpha(over ? WHITE : MUTED, alpha), type(), false);
         if (over) actionTooltip = "Open in BB";
-        hits.add(new Hit(x0, y - 3, x1, y + 10, () -> { if (!previewUpdates) net.minecraft.Util.getPlatform().openUri(updatesUrl); }));
+        hits.add(new Hit(x0, y - 3, x1, y + 10, () -> { if (!previewUpdates) ProjectScreen.open(updatesUrl); }));
     }
 
     // --- actions
@@ -602,7 +600,7 @@ public final class InventoryAgentSidebar extends Screen {
         archivePending = "";
         access.archiveConversation(id, true).whenComplete((unused, failure) -> minecraft.execute(() -> {
             // The sidebar has no line of its own and the action bar is behind it.
-            if (failure != null) net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(minecraft.getToasts(),
+            if (failure != null) net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(minecraft./*? if >=26.2 {*/gui.toastManager()/*?} else {*//*getToasts()*//*?}*/,
                 net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
                 Component.literal(Errors.couldNot("archive", failure)), null);
             // The open chat closes with its agent; ClientControls clears the selection.
@@ -612,8 +610,8 @@ public final class InventoryAgentSidebar extends Screen {
 
     /** 1-9 open the faces the strip numbers. Returns whether it acted. */
     boolean shortcut(int key) {
-        if (key < GLFW.GLFW_KEY_1 || key > GLFW.GLFW_KEY_9) return false;
-        int number = key - GLFW.GLFW_KEY_0;
+        if (key < InputConstants.KEY_1 || key > InputConstants.KEY_9) return false;
+        int number = key - InputConstants.KEY_1 + 1;
         for (var row : layout().rows()) if (row.number() == number) { select.accept(row.id()); return true; }
         return false;
     }
@@ -646,8 +644,8 @@ public final class InventoryAgentSidebar extends Screen {
         boolean onUsage = within((int) x, (int) y, usageX0, height - 15, usageX1, height - 2);
         if (!onUsage) usagePopup.close();
         if (!within((int) x, (int) y, visibleWidth() - 15, height - 15, visibleWidth() - 2, height - 2)) aboutPopup.close();
-        if (button == 0 && onEdge((int) x, (int) y)) { resizing = true; return true; }
-        if (button != 0 || !reaches(x, y)) return false;
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && onEdge((int) x, (int) y)) { resizing = true; return true; }
+        if (button != InputConstants.MOUSE_BUTTON_LEFT || !reaches(x, y)) return false;
         for (int i = hits.size() - 1; i >= 0; i--) if (hits.get(i).contains(x, y)) { archivePending = ""; hits.get(i).action().run(); return true; }
         return false;
     }
@@ -674,8 +672,8 @@ public final class InventoryAgentSidebar extends Screen {
     }
 
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
-        if (key == GLFW.GLFW_KEY_ESCAPE && !archivePending.isBlank()) { archivePending = ""; return true; }
-        if (key == GLFW.GLFW_KEY_ESCAPE && (usagePopup.visible() || aboutPopup.visible())) { closeUsage(); return true; }
+        if (key == InputConstants.KEY_ESCAPE && !archivePending.isBlank()) { archivePending = ""; return true; }
+        if (key == InputConstants.KEY_ESCAPE && (usagePopup.visible() || aboutPopup.visible())) { closeUsage(); return true; }
         return shortcut(key);
     }
 
@@ -687,6 +685,6 @@ public final class InventoryAgentSidebar extends Screen {
     private static String text(JsonObject object, String key) { return AgentModels.text(object, key); }
 
     @Override public boolean isPauseScreen() { return false; }
-    @Override public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {}
-    @Override public void onClose() { minecraft.setScreen(parent); }
+    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {}
+    @Override public void onClose() { minecraft.gui.setScreen(parent); }
 }

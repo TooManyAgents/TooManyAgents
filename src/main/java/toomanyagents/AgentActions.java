@@ -12,7 +12,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.inventory.ClickType;
+//? if >=26.3 {
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+//?} else {
+/*import net.minecraft.world.entity.vehicle.boat.Boat;
+*///?}
+import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import java.util.*;
@@ -43,7 +48,7 @@ final class AgentActions {
 
     private boolean ownsElytraFlight;
     private final Set<String> heldControls = new HashSet<>();
-    private net.minecraft.world.entity.vehicle.Boat controlledBoat;
+    private /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/ controlledBoat;
     private float vehicleLeft, vehicleForward;
     private ScriptVehicleControls mountedControls;
     final Mob mob;
@@ -96,6 +101,7 @@ final class AgentActions {
     // Its first action keeps the body where the script leaves it, as a turn's hold does.
     private boolean pinned;
     private long scriptDeadline, scriptHeartbeat, scriptStartedWall, scriptStartedGame;
+    private int accessLostTicks;
     private CompletableFuture<JsonObject> completion;
     private ScriptStream stateStream;
     private java.util.function.Function<Boolean, JsonObject> stateSnapshot;
@@ -122,10 +128,14 @@ final class AgentActions {
         this.tabComplete = tabComplete;
         hands = new AgentHands(mob, mode);
         flight = new Flight(mob);
-        // Paths may go through wooden doors; walking opens them (useDoors). They may cross water, which
-        // costs more than land, so only when there's no way round; steering floats the body up (GameAccess.steer).
+        // Paths may go through wooden doors; walking opens them (useDoors). They may cross water, and steering floats
+        // the body up (GameAccess.steer). A body swims about half as fast as it walks, so a block of water costs as three
+        // of land, and a walk goes a dry way round when that is not much longer. Land beside water costs as other land,
+        // where vanilla's mobs keep off it. A species that keeps out of water or swims cheaper keeps its own cost.
         if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation ground) { ground.setCanOpenDoors(true); ground.setCanFloat(true); }
-        // Search paths as far as the 64-block navigation range, whatever this species' own follow range.
+        if (mob.getPathfindingMalus(net.minecraft.world.level.pathfinder.PathType.WATER) > 2) mob.setPathfindingMalus(net.minecraft.world.level.pathfinder.PathType.WATER, 2);
+        if (mob.getPathfindingMalus(net.minecraft.world.level.pathfinder.PathType.WATER_BORDER) > 0) mob.setPathfindingMalus(net.minecraft.world.level.pathfinder.PathType.WATER_BORDER, 0);
+        // Search as many cells as a 64-block follow range gives, whatever this species' own.
         var follow = mob.getAttribute(Attributes.FOLLOW_RANGE);
         if (follow != null && follow.getValue() > 0) mob.getNavigation().setMaxVisitedNodesMultiplier((float) Math.max(1, 64 / follow.getValue()));
         hands.messageSink = (message, overlay) -> recordMessage(GameAccess.chatRecord((ServerLevel) mob.level(), message,
@@ -154,7 +164,7 @@ final class AgentActions {
     /** Ambient behavior resumes from where the turn left the body. */
     void releaseBehavior() { if (holds.remove(agentId()) != null) ambient.restart(); }
     boolean behaviorHeld() { return holds.containsKey(agentId()); }
-    private String agentId() { return mob.getPersistentData().getString("too_many_agents_agent"); }
+    private String agentId() { return Nbt.string(mob.getPersistentData(), "too_many_agents_agent"); }
 
     boolean busy() { return action != null && "running".equals(action.get("status").getAsString()); }
     boolean scripted() { return scriptId != null; }
@@ -162,6 +172,7 @@ final class AgentActions {
     boolean turnScripted() { return scripted() && !idleScript; }
     String currentScriptId() { return scriptId; }
     boolean controlsScript(String id) { return Objects.equals(scriptId, id); }
+    boolean scriptBeganAfter(long nanos) { return scripted() && scriptStartedWall - nanos > 0; }
     /** Whether that script still has its lease, now. */
     boolean holdsScript(String id) { expireScript(); return controlsScript(id); }
     // In mob ticks: when a script last had an action running, last attacked something itself, and was last stopped for an attack.
@@ -257,7 +268,7 @@ final class AgentActions {
      * a busy place would wake every script in it on every tick. A queue half full brings one too, before it overflows.
      */
     private boolean frameDue() {
-        long now = mob.getServer().getTickCount();
+        long now = mob.level().getServer().getTickCount();
         boolean due = wakeTick == 0 || wakeTick > 0 && now >= wakeTick || now - lastFrameTick >= 100
             || completedActionSequence != lastFrameSequence || !heldControls.isEmpty() || creativeFlying || mountedControls != null || ownsElytraFlight
             || mob.getHealth() != lastFrameHealth || hands.getFoodData().getFoodLevel() != lastFrameFood
@@ -291,7 +302,7 @@ final class AgentActions {
     private long releasedTick = -1;
 
     void releaseScript() {
-        releasedTick = mob.getServer().getTickCount();
+        releasedTick = mob.level().getServer().getTickCount();
         scriptId = null;
         idleScript = pinned = false;
         schematics.clear();
@@ -437,7 +448,7 @@ final class AgentActions {
                                           Vec3 position, float volume, float pitch) {
         if (!Float.isFinite(volume) || !Float.isFinite(pitch) || !Double.isFinite(position.x)
             || !Double.isFinite(position.y) || !Double.isFinite(position.z)) throw error("script_invalid_sound_event");
-        var location = sound.value().getLocation();
+        var location = sound.value()./*? if >=1.21.2 {*/ location() /*?} else {*/ /*getLocation()*//*?}*/;
         String name = sound.unwrapKey().isPresent() && location.getNamespace().equals("minecraft")
             ? location.getPath() : location.toString();
         return JsonState.object("name", name, "position", JsonState.object("x", position.x, "y", position.y, "z", position.z),
@@ -519,7 +530,7 @@ final class AgentActions {
             var pos = BlockPos.containing(position(args));
             if (List.of("mine", "place", "interact", "place_entity", "update_sign", "set_command_block").contains(type)) {
                 var level = (ServerLevel) mob.level();
-                if (pos.getY() < level.getMinBuildHeight() || pos.getY() >= level.getMaxBuildHeight()) throw ScriptRequestRejection.beforeStart("outside_build_height");
+                if (pos.getY() < level.getMinY() || pos.getY() >= level.getMinY() + level.getHeight()) throw ScriptRequestRejection.beforeStart("outside_build_height");
                 if (!level.hasChunkAt(pos) || !level.getWorldBorder().isWithinBounds(pos)) throw ScriptRequestRejection.beforeStart("target_unloaded_or_outside_world");
                 // Ground the body doesn't know is rock to its script, and is still the block it means.
                 var there = level.getBlockState(pos);
@@ -533,7 +544,7 @@ final class AgentActions {
         // is published. Failures must remain uncertain, never before-start.
         // Vehicle eligibility syncs the proxy's item use/equipment first.
         if (type.equals("control") && request.get("state").getAsBoolean() && mob.isPassenger()
-            && !(text(request, "control").equals("sneak") && !(mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.Boat))) {
+            && !(text(request, "control").equals("sneak") && !(mob.getVehicle() instanceof /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/))) {
             requireVehicleController();
         }
         // An idle script acting between turns must not hold the behavior until the next turn ends; speech moves nothing.
@@ -621,7 +632,10 @@ final class AgentActions {
         travelled = false;
         try {
             expireScript();
-            if (!minecraftAccess && scripted()) releaseScript();
+            // A guest's state reaches the host a quarter second at a time, so a script its player started just after
+            // joining can begin before the host hears its agent has access. Only a loss that lasts ends the script.
+            accessLostTicks = minecraftAccess || !scripted() ? 0 : accessLostTicks + 1;
+            if (accessLostTicks > 10) releaseScript();
             hands.tickHands();
             // Starvation can kill the body during its hands' tick; the death is handled as any other.
             if (!mob.isAlive()) return;
@@ -728,7 +742,7 @@ final class AgentActions {
                 }
                 case "set_command_block" -> finish("completed", "command_block_updated", hands.setCommandBlock(
                     checkedBlockTarget(), integer(args, "expectedStateId", -1), text(args, "command"), integer(args, "mode", 2), booleanOption(args, "trackOutput"),
-                    booleanOption(args, "conditional"), booleanOption(args, "alwaysActive"), player.get().hasPermissions(2)));
+                    booleanOption(args, "conditional"), booleanOption(args, "alwaysActive"), Compat.gamemaster(player.get())));
                 case "elytra_fly" -> {
                     if (creativeFlying) throw error("stop_creative_flight_before_gliding");
                     var result = hands.beginElytraFlight();
@@ -736,7 +750,7 @@ final class AgentActions {
                     finish("completed", "elytra_started", result);
                 }
                 case "creative_slot" -> finish("completed", "creative_slot_set", hands.creativeSlot(
-                    integer(args, "menuId", -1), menuGeneration(), integer(args, "slot", -1), text(args, "wire")));
+                    integer(args, "menuId", -1), menuGeneration(), integer(args, "slot", -1), args.get("stack") instanceof JsonObject stack ? stack : null));
                 case "attack" -> {
                     // The detail says how the swing went (hit, no_damage, cooldown, missed_out_of_reach, denied), so recent actions show it.
                     foughtAt = mob.tickCount;
@@ -808,7 +822,7 @@ final class AgentActions {
                 }
                 case "menu_click" -> {
                     int menuId = integer(args, "menuId", -1), slot = integer(args, "slot", -1), button = integer(args, "button", 0);
-                    var click = ClickType.valueOf(text(args, "clickType").toUpperCase(Locale.ROOT));
+                    var click = ContainerInput.valueOf(text(args, "clickType").toUpperCase(Locale.ROOT));
                     finish("completed", "menu_clicked", hands.clickMenu(menuId, menuGeneration(), slot, button, click));
                 }
                 case "menu_close" -> finish("completed", "menu_closed", hands.closeMenu(integer(args, "menuId", -1), menuGeneration()));
@@ -825,7 +839,7 @@ final class AgentActions {
                     requireVehicleController();
                     float left = (float) Math.clamp(number(args, "left"), -1, 1);
                     float forward = (float) Math.clamp(number(args, "forward"), -1, 1);
-                    if (mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.Boat boat) {
+                    if (mob.getVehicle() instanceof /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/ boat) {
                         controlledBoat = boat;
                         vehicleLeft = left;
                         vehicleForward = forward;
@@ -836,7 +850,7 @@ final class AgentActions {
                     String control = text(args, "control");
                     if (args.get("state").getAsBoolean()) heldControls.add(control);
                     else heldControls.remove(control);
-                    if (mob.isPassenger() && !(mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.Boat)) {
+                    if (mob.isPassenger() && !(mob.getVehicle() instanceof /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/)) {
                         if (heldControls.contains("sneak")) {
                             clearControls();
                             hands.dismountBody();
@@ -869,7 +883,7 @@ final class AgentActions {
             // A body that just died ends its action with the death once it is gone (closeAfterDeath), not with what failed.
             if (!mob.isAlive()) return;
             if (busy()) finish("failed", failure.getMessage(), null);
-            else if (releasedTick != mob.getServer().getTickCount()) throw failure;
+            else if (releasedTick != mob.level().getServer().getTickCount()) throw failure;
         } finally {
             if (drivesBody() && !travelled) {
                 if (creativeFlying) {
@@ -998,8 +1012,8 @@ final class AgentActions {
     }
 
     private void requireVehicleController() {
-        if (mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.Boat boat) {
-            if (boat.getControllingPassenger() != mob) throw error("not_vehicle_controller");
+        if (mob.getVehicle() instanceof /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/ boat) {
+            if (boat.getFirstPassenger() != mob) throw error("not_vehicle_controller");
         } else {
             hands.syncBody();
             ScriptVehicleControls.requireEligible(mob, hands, mob.getVehicle());
@@ -1030,7 +1044,7 @@ final class AgentActions {
         if (mountedControls != null) mountedControls.poll();
         var boat = controlledBoat;
         if (boat == null) return;
-        if (boat.isRemoved() || mob.getVehicle() != boat || boat.getControllingPassenger() != mob) {
+        if (boat.isRemoved() || mob.getVehicle() != boat || boat.getFirstPassenger() != mob) {
             clearVehicleControls();
             return;
         }
@@ -1056,7 +1070,7 @@ final class AgentActions {
             mountedControls = null;
             previous.close();
         }
-        if (controlledBoat != null && controlledBoat.getControllingPassenger() == mob) {
+        if (controlledBoat != null && controlledBoat.getFirstPassenger() == mob) {
             controlledBoat.setInput(false, false, false, false);
             controlledBoat.setPaddleState(false, false);
         }
@@ -1065,7 +1079,7 @@ final class AgentActions {
     }
 
     private void applyControls() {
-        if (mob.getVehicle() instanceof net.minecraft.world.entity.vehicle.Boat boat && boat.getControllingPassenger() == mob) {
+        if (mob.getVehicle() instanceof /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/ boat && boat.getFirstPassenger() == mob) {
             controlledBoat = boat;
             vehicleLeft = (heldControls.contains("left") ? 1 : 0) - (heldControls.contains("right") ? 1 : 0);
             vehicleForward = (heldControls.contains("forward") ? 1 : 0) - (heldControls.contains("back") ? 1 : 0);
@@ -1176,7 +1190,7 @@ final class AgentActions {
     // Accuracy 1 is for a chase: a creature can stand where the body can't.
     private void navigate(Vec3 target, int accuracy) {
         var level = (ServerLevel) mob.level();
-        if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk goes at most 64 blocks. Go there in steps");
+        if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk's goal is at most 64 blocks away. Go there in steps");
         var pos = BlockPos.containing(target);
         // A new walk, or one after a pause (a build placing between walks), is judged afresh. A chase's goal moves.
         if (ticks != walkedAt + 1 || accuracy == 0 && !pos.equals(walkingTo)) { windowTicks = 0; windowStart = mob.position(); }
@@ -1187,7 +1201,7 @@ final class AgentActions {
         boolean airborne = mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation
             && !mob.onGround() && !mob.isInWater() && !mob.isInLava();
         if (airborne && mob.getNavigation().isDone()) {
-            mob.stopInPlace();
+            GameAccess.stopInPlace(mob);
             travelled = true;
             GameAccess.travelFollowingBody(mob, null);
             action.addProperty("phase","landing");
@@ -1209,10 +1223,10 @@ final class AgentActions {
             boolean found = reaches && (mob.getNavigation().moveTo(path, 1.0) || mob.getNavigation().isDone());
             if (!found) throw error(unreachable(switch (net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos)) {
                 case OPEN -> "nothing to stand on at " + at(pos);
-                case POWDER_SNOW, DANGER_POWDER_SNOW -> net.minecraft.world.level.block.PowderSnowBlock.canEntityWalkOnPowderSnow(mob)
+                case POWDER_SNOW, ON_TOP_OF_POWDER_SNOW -> net.minecraft.world.level.block.PowderSnowBlock.canEntityWalkOnPowderSnow(mob)
                     ? "no walking path to " + at(pos) : at(pos) + " is powder snow, which holds you up only in leather boots";
                 case BLOCKED -> at(pos) + " is " + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).getPath() + ", which isn't walkable";
-                default -> "no walking path to " + at(pos);
+                default -> "no walking path to " + at(pos) + (planTooLong ? " within the " + WALK_LENGTH + " blocks a walk goes" : "");
             }, pos, path));
         }
         var path = mob.getNavigation().getPath();
@@ -1303,7 +1317,7 @@ final class AgentActions {
             if (state.getCollisionShape(level, cell).move(cell.getX(), cell.getY(), cell.getZ()).toAabbs().stream().anyMatch(box::intersects))
                 return text + ": " + Building.name(state.getBlock()) + " at " + at(cell) + " is in the way";
         }
-        for (var entity : level.getEntities(mob, box, entity -> entity.isAlive() && (entity.canBeCollidedWith() || entity.isPushable())))
+        for (var entity : level.getEntities(mob, box, entity -> entity.isAlive() && (entity.canBeCollidedWith(/*? if >=1.21.6 {*/ mob /*?}*/) || entity.isPushable())))
             return text + ": " + entity.getName().getString() + " is in the way";
         return text;
     }
@@ -1323,7 +1337,7 @@ final class AgentActions {
             if (!(state.getBlock() instanceof net.minecraft.world.level.block.DoorBlock door) || mob.position().distanceToSqr(Vec3.atBottomCenterOf(cell)) > 2.25) continue;
             if (!door.isOpen(state)) {
                 if (!net.minecraft.world.level.block.DoorBlock.isWoodenDoor(state) || !level.mayInteract(hands, cell)) return;
-                mob.swing(InteractionHand.MAIN_HAND);
+                Compat.swing(mob, InteractionHand.MAIN_HAND);
                 door.setOpen(mob, level, state, cell, true);
                 if (openedDoor == null) openedDoor = cell.immutable();
                 state = level.getBlockState(cell);
@@ -1346,8 +1360,8 @@ final class AgentActions {
      * blocks and operator-only block data. In singleplayer that is with cheats on.
      */
     private boolean operator() {
-        var owner = hands.owner() == null ? null : mob.getServer().getPlayerList().getPlayer(hands.owner());
-        return owner != null && owner.hasPermissions(2);
+        var owner = hands.owner() == null ? null : mob.level().getServer().getPlayerList().getPlayer(hands.owner());
+        return owner != null && Compat.gamemaster(owner);
     }
 
     /** A plan from a schematic file's bytes, a capture or a block list. GameAccess reads a queued call's file off the server thread. */
@@ -1583,7 +1597,7 @@ final class AgentActions {
         var ready = towerBase == null && (tower.isEmpty() || ticks <= 1040) && settled() ? buildJob.inReach(mob.getEyePosition(), range, place, !tower.isEmpty()) : null;
         if (ready != null) {
             face(Vec3.atCenterOf(ready));
-            if (place) mob.swing(InteractionHand.MAIN_HAND);
+            if (place) Compat.swing(mob, InteractionHand.MAIN_HAND);
             buildTarget = null;
             resetMovement();
             if (buildJob.finished() && tower.isEmpty()) finish("completed", "built", buildJob.result(null));
@@ -1623,7 +1637,7 @@ final class AgentActions {
         var level = (ServerLevel) mob.level();
         BlockState filler = null;
         float fastest = 0;
-        for (var stack : hands.getInventory().items) {
+        for (var stack : hands.getInventory()./*? if >=1.21.5 {*/ getNonEquipmentItems() /*?} else {*/ /*items*//*?}*/) {
             if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem item)) continue;
             var state = item.getBlock().defaultBlockState();
             // A full, solid block the plan can spare, which the body can dig back up and keep.
@@ -1703,7 +1717,7 @@ final class AgentActions {
                 lift = -1;
                 throw error("game_master_block: only a creative agent whose player is an operator places it");
             }
-            mob.swing(InteractionHand.MAIN_HAND);
+            Compat.swing(mob, InteractionHand.MAIN_HAND);
             Building.set(level, hands, cell, block, hands.mode().creative);
             placed = true;
         }
@@ -1888,7 +1902,7 @@ final class AgentActions {
     // Ground the body can stand on; the pathfinder marks ground beside water, lava, fire or cacti apart from other ground.
     private static boolean standable(net.minecraft.world.level.pathfinder.PathType type) {
         return switch (type) {
-            case WALKABLE, WATER_BORDER, DANGER_FIRE, DANGER_OTHER -> true;
+            case WALKABLE, WATER_BORDER, FIRE_IN_NEIGHBOR, DAMAGING_IN_NEIGHBOR -> true;
             default -> false;
         };
     }
@@ -1915,10 +1929,16 @@ final class AgentActions {
     private long droppedAt = -1;
     private int drop;
 
+    /** How far a walk goes on its way to a goal at most 64 blocks off, so it can wind round walls and water. */
+    static final int WALK_LENGTH = 96;
+    // Whether the last plan left out a way for being longer than a walk goes (AgentWalkLengthMixin).
+    boolean planTooLong;
+
     // The body's own pathfinder, planning a walk.
     private net.minecraft.world.level.pathfinder.Path plan(BlockPos goal, int accuracy) {
         planning = this;
-        try { return mob.getNavigation().createPath(goal, accuracy, 64); } finally { planning = null; }
+        planTooLong = false;
+        try { return mob.getNavigation().createPath(goal, accuracy, WALK_LENGTH); } finally { planning = null; }
     }
 
     /**
@@ -1957,7 +1977,7 @@ final class AgentActions {
     private float fallDamage(float distance, float multiplier) {
         float damage = ((toomanyagents.mixin.FallDamage) mob).tooManyAgents$fallDamage(distance, multiplier);
         if (damage <= 0) return 0;
-        var resistance = mob.getEffect(net.minecraft.world.effect.MobEffects.DAMAGE_RESISTANCE);
+        var resistance = mob.getEffect(net.minecraft.world.effect.MobEffects.RESISTANCE);
         if (resistance != null) damage *= Math.max(0, 25 - (resistance.getAmplifier() + 1) * 5) / 25f;
         return net.minecraft.world.damagesource.CombatRules.getDamageAfterMagicAbsorb(damage,
             net.minecraft.world.item.enchantment.EnchantmentHelper.getDamageProtection((ServerLevel) mob.level(), mob, mob.damageSources().fall()));

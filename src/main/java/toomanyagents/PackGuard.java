@@ -91,11 +91,11 @@ public final class PackGuard {
     private static WorldStem checked(WorldStem stem, Path world, PackRepository repository) throws Exception {
         try {
             var registries = stem.registries().compositeAccess();
-            var stems = registries.registryOrThrow(Registries.LEVEL_STEM);
+            var stems = registries./*? if >=1.21.2 {*/lookupOrThrow/*?} else {*//*registryOrThrow*//*?}*/(Registries.LEVEL_STEM);
             if (changed(world, repository.getSelectedIds()).isEmpty()) {
                 for (var each : stems) each.generator().validate();
             } else {
-                String why = Packs.build(registries, stems.entrySet(), stem.worldData().worldGenOptions().seed());
+                String why = Packs.build(registries, stems.entrySet(), stem./*? if >=26.3 {*/worldDataAndGenSettings().genSettings().options()/*?} else {*//*worldData().worldGenOptions()*//*?}*/.seed());
                 if (why != null) throw new IllegalStateException(why);
             }
             return stem;
@@ -354,12 +354,17 @@ public final class PackGuard {
 
     private static Path world(MinecraftServer server) { return server.getWorldPath(LevelResource.ROOT).normalize(); }
 
-    private static Path datapacks(Path world) { return world.resolve(LevelResource.DATAPACK_DIR.getId()); }
+    private static Path datapacks(Path world) { return world.resolve(LevelResource.DATAPACK_DIR.id()); }
 
     /** This mod's folder in the world, next to datapacks/. */
     private static Path guard(Path world) { return world.resolve(Packs.STAGING); }
 
-    private static Path clean(Path world, String name) { return guard(world).resolve("clean").resolve(name); }
+    //? if >=26.3 {
+    // Each Minecraft version keeps its own: a pack that opened on the version a world was upgraded from may stop it opening on this one.
+    private static Path clean(Path world, String name) { return guard(world).resolve("clean-" + net.minecraft.SharedConstants.getCurrentVersion().name()).resolve(name); }
+    //?} else {
+    /*private static Path clean(Path world, String name) { return guard(world).resolve("clean").resolve(name); }
+    *///?}
 
     private static Path failed(Path world, String name) { return guard(world).resolve("failed").resolve(name); }
 

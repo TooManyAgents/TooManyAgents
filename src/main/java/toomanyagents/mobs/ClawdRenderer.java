@@ -1,6 +1,10 @@
 package toomanyagents.mobs;
 
-import net.minecraft.client.model.HierarchicalModel;
+//? if >=26.3 {
+import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+//?} else
+//import net.minecraft.client.model.HierarchicalModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.PartPose;
@@ -9,7 +13,7 @@ import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.MobRenderer;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 
 /**
@@ -21,21 +25,52 @@ import net.minecraft.util.Mth;
  * </pre>
  * The four legs are staggered front and back so it can walk on them, and a pixel longer so the walk reads.
  */
-final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.Model> {
+//? if >=26.3 {
+final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.State, ClawdRenderer.Model> {
+//?} else
+//final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.Model> {
     static final ModelLayerLocation LAYER = new ModelLayerLocation(
-        ResourceLocation.fromNamespaceAndPath("too_many_agents", "clawd"), "main");
-    private static final ResourceLocation TEXTURE =
-        ResourceLocation.fromNamespaceAndPath("too_many_agents", "textures/entity/clawd.png");
+        Identifier.fromNamespaceAndPath("too_many_agents", "clawd"), "main");
+    private static final Identifier TEXTURE =
+        Identifier.fromNamespaceAndPath("too_many_agents", "textures/entity/clawd.png");
 
     ClawdRenderer(EntityRendererProvider.Context context) {
         super(context, new Model(context.bakeLayer(LAYER)), 0.4F);
-        addLayer(new HeldItemLayer<>(this, context.getItemInHandRenderer(), "right_arm", 0.9F, 3));
+        //? if >=26.3 {
+        addLayer(new HeldItemLayer<>(this, "right_arm", 0.9F, 3));
+        //?} else
+        //addLayer(new HeldItemLayer<>(this, context.getItemInHandRenderer(), "right_arm", 0.9F, 3));
+    }
+
+    //? if >=26.3 {
+    @Override
+    public State createRenderState() {
+        return new State();
     }
 
     @Override
-    public ResourceLocation getTextureLocation(Clawd clawd) {
+    public void extractRenderState(Clawd clawd, State state, float partialTick) {
+        super.extractRenderState(clawd, state, partialTick);
+        state.id = clawd.getId();
+        state.attackTime = clawd.getSwingAnimation(partialTick);
+    }
+
+    @Override
+    public Identifier getTextureLocation(State clawd) {
         return TEXTURE;
     }
+
+    /** A Clawd's id, which sets when it blinks, and how far through a swing it is. */
+    static final class State extends LivingEntityRenderState {
+        int id;
+        float attackTime;
+    }
+    //?} else {
+    /*@Override
+    public Identifier getTextureLocation(Clawd clawd) {
+        return TEXTURE;
+    }
+    *///?}
 
     // Leg x positions under the 12px body, and whether each stands at the front.
     private static final float[] LEG_X = {-6, -3, 1, 4};
@@ -63,12 +98,20 @@ final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.Model> {
         return LayerDefinition.create(mesh, 64, 32);
     }
 
-    static final class Model extends HierarchicalModel<Clawd> {
+    //? if >=26.3 {
+    static final class Model extends EntityModel<State> {
+        private final ModelPart body, rightArm, leftArm, rightEye, leftEye;
+    //?} else {
+    /*static final class Model extends HierarchicalModel<Clawd> {
         private final ModelPart root, body, rightArm, leftArm, rightEye, leftEye;
+    *///?}
         private final ModelPart[] legs = new ModelPart[4];
 
         Model(ModelPart root) {
-            this.root = root;
+            //? if >=26.3 {
+            super(root);
+            //?} else
+            //this.root = root;
             body = root.getChild("body");
             rightArm = body.getChild("right_arm");
             leftArm = body.getChild("left_arm");
@@ -77,7 +120,15 @@ final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.Model> {
             for (int i = 0; i < 4; i++) legs[i] = body.getChild("leg" + i);
         }
 
+        //? if >=26.3 {
         @Override
+        public void setupAnim(State clawd) {
+            super.setupAnim(clawd);
+            float walk = clawd.walkAnimationPos, walkAmount = clawd.walkAnimationSpeed, age = clawd.ageInTicks;
+            float headYaw = clawd.yRot, headPitch = clawd.xRot, attackTime = clawd.attackTime;
+            int id = clawd.id;
+        //?} else {
+        /*@Override
         public ModelPart root() {
             return root;
         }
@@ -85,6 +136,8 @@ final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.Model> {
         @Override
         public void setupAnim(Clawd clawd, float walk, float walkAmount, float age, float headYaw, float headPitch) {
             root.getAllParts().forEach(ModelPart::resetPose);
+            int id = clawd.getId();
+        *///?}
             float step = walk * 0.9F;
             float stride = Math.min(walkAmount, 1);
 
@@ -112,7 +165,7 @@ final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.Model> {
             body.yRot = headYaw * Mth.DEG_TO_RAD * 0.3F;
             body.xRot = headPitch * Mth.DEG_TO_RAD * 0.3F;
 
-            boolean blinking = (age + clawd.getId() * 37) % 90 < 3;
+            boolean blinking = (age + id * 37) % 90 < 3;
             rightEye.yScale = leftEye.yScale = blinking ? 0.15F : 1;
         }
     }

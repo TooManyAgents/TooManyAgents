@@ -1,0 +1,16 @@
+# Each target's Minecraft and NeoForge versions. The release version for every target is bb-plugin/package.json's.
+
+["1.21.1"]
+deps.neoforge = "21.1.251"
+mod.minecraft_range = "[1.21.1]"
+mod.neoforge_range = "[21.1.251,21.2)"
+game.java = 21
+# options.txt's version for a fresh test client.
+game.data_version = 3955
+
+["26.3"]
+deps.neoforge = "26.3.0.118"
+mod.minecraft_range = "[26.3,26.4)"
+mod.neoforge_range = "[26.3.0.118,26.4)"
+game.java = 25
+game.data_version = 5023

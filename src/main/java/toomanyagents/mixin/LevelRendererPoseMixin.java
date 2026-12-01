@@ -20,7 +20,7 @@ abstract class LevelRendererPoseMixin {
     private void dropTransformsLeftByFailedDraw(PoseStack pose, Operation<Void> original) {
         if (tooManyAgents$seen != Contained.failures()) {
             tooManyAgents$seen = Contained.failures();
-            while (!pose.clear()) pose.popPose();
+            while (!pose./*? if >=26.3 {*/isEmpty/*?} else {*//*clear*//*?}*/()) pose.popPose();
         }
         original.call(pose);
     }

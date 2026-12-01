@@ -11,7 +11,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.scores.DisplaySlot;
 import net.minecraft.world.scores.Objective;
 
-/** Public scoreboard state, serialized only when native scoreboard data changes. */
+/** Public scoreboard state, with a new revision whenever native scoreboard data changes. */
 final class ScriptScoreboard {
     final ServerScoreboard source;
     private JsonObject cached;
@@ -19,12 +19,14 @@ final class ScriptScoreboard {
 
     ScriptScoreboard(ServerScoreboard source) {
         this.source = source;
-        source.addDirtyListener(() -> { cached = null; revision++; });
+        //? if <26.3
+        //source.addDirtyListener(() -> { cached = null; revision++; });
     }
 
     JsonObject snapshot(ServerLevel level) {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("scoreboard_requires_server_thread");
-        if (cached != null) return cached;
+        //? if <26.3
+        //if (cached != null) return cached;
         var result = new JsonObject();
         result.addProperty("revision", Long.toString(revision));
         var positions = new JsonObject();
@@ -61,7 +63,10 @@ final class ScriptScoreboard {
             row.addProperty("friendlyFire", team.packOptions());
             row.addProperty("nameTagVisibility", team.getNameTagVisibility().name);
             row.addProperty("collisionRule", team.getCollisionRule().name);
-            row.addProperty("formatting", team.getColor().getId());
+            //? if >=26.3 {
+            row.addProperty("formatting", team.getColor().map(net.minecraft.world.scores.TeamColor::ordinal).orElse(-1));
+            //?} else
+            //row.addProperty("formatting", team.getColor().getId());
             var members = new JsonArray();
             for (var name : team.getPlayers()) {
                 if (++entries > 4096) throw new IllegalStateException("scoreboard_record_limit");
@@ -70,6 +75,11 @@ final class ScriptScoreboard {
             row.add("members", members); teams.add(row);
         }
         result.add("teams", teams);
+        //? if >=26.3 {
+        // The scoreboard tells no one when it changes, so each snapshot is compared with the last.
+        if (cached != null && result.equals(cached)) return cached;
+        if (cached != null) result.addProperty("revision", Long.toString(++revision));
+        //?}
         if (result.toString().length() > 1024 * 1024) throw new IllegalStateException("scoreboard_byte_limit");
         cached = result; // Serialized JSON is never mutated after publication.
         return cached;

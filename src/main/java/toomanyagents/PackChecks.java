@@ -7,7 +7,6 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
-import com.mojang.serialization.Lifecycle;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,7 +24,6 @@ import java.util.function.Predicate;
 import java.util.stream.Stream;
 import net.minecraft.advancements.Advancement;
 import net.minecraft.commands.CommandBuildContext;
-import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.functions.CommandFunction;
@@ -33,17 +31,14 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.HolderSet;
-import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.Registry;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.resources.RegistryDataLoader;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.tags.TagFile;
 import net.minecraft.tags.TagKey;
@@ -51,10 +46,6 @@ import net.minecraft.util.GsonHelper;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.storage.loot.LootDataType;
-import net.minecraft.world.level.storage.loot.ValidationContext;
-import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
-import net.minecraft.world.phys.Vec2;
-import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.conditions.ConditionalOps;
 import net.neoforged.neoforge.common.conditions.ICondition;
 import net.neoforged.neoforge.common.loot.IGlobalLootModifier;
@@ -62,6 +53,24 @@ import net.neoforged.neoforge.registries.DataMapLoader;
 import net.neoforged.neoforge.registries.DataPackRegistriesHooks;
 import net.neoforged.neoforge.registries.RegistryManager;
 import net.neoforged.neoforge.registries.datamaps.DataMapFile;
+//? if >=26.3 {
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.util.StrictJsonParser;
+import net.minecraft.util.datafix.DataFixTypes;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+import net.minecraft.world.level.storage.loot.ValidationContextSource;
+//?}
+//? if <26.3 {
+/*import com.mojang.serialization.Lifecycle;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.core.MappedRegistry;
+import net.minecraft.core.RegistryAccess;
+import net.minecraft.network.chat.CommonComponents;
+import net.minecraft.world.level.storage.loot.ValidationContext;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.phys.Vec2;
+import net.minecraft.world.phys.Vec3;
+*///?}
 
 /**
  * Checks a datapack's files the way the game will load them: each with its own loader's parser or codec, as tolerant
@@ -104,12 +113,13 @@ final class PackChecks {
         Map.entry("tags/entity_types", "tags/entity_type"), Map.entry("tags/fluids", "tags/fluid"),
         Map.entry("tags/game_events", "tags/game_event"), Map.entry("tags/functions", "tags/function"));
     private static final Map<String, LootDataType<?>> LOOT = Map.of(
-        "loot_table", LootDataType.TABLE, "predicate", LootDataType.PREDICATE, "item_modifier", LootDataType.MODIFIER);
+        "loot_table", LootDataType.TABLE, "predicate", LootDataType.PREDICATE, "item_modifier", LootDataType.MODIFIER/*? if >=26.3 {*/,
+        "slot_source", LootDataType.SLOT_SOURCE, "context_float_provider", LootDataType.FLOAT_PROVIDER, "context_int_provider", LootDataType.INT_PROVIDER/*?}*/);
 
     private enum Type { RECIPE, LOOT, ADVANCEMENT, FUNCTION, STRUCTURE, TAG, FUNCTION_TAG, DATA_MAP, LOOT_MODIFIER, LOOT_MODIFIER_LIST, REGISTRY }
 
     /** One file under data/, what the game reads it as and the id it reads it under. */
-    private record Data(PackFile file, Type type, String dir, ResourceKey<? extends Registry<?>> registry, ResourceLocation id) {}
+    private record Data(PackFile file, Type type, String dir, ResourceKey<? extends Registry<?>> registry, Identifier id) {}
 
     /** Every file of a pack; pack.mcmeta and pack.png are Packs' to check. */
     static Findings check(MinecraftServer server, List<PackFile> files) {
@@ -158,11 +168,12 @@ final class PackChecks {
         var parts = dataPath(path);
         if (parts == null) { findings.warn(path, "The game ignores files directly in data/: they go in data/<namespace>/<kind>/."); return null; }
         String namespace = parts[0], rest = parts[1];
-        if (!ResourceLocation.isValidNamespace(namespace) || !ResourceLocation.isValidPath(rest)) {
+        if (!Identifier.isValidNamespace(namespace) || !Identifier.isValidPath(rest)) {
             findings.warn(path, "The game ignores this file: names in data/ may only use a-z 0-9 _ - . and /.");
             return null;
         }
-        if (path.equals(LOOT_MODIFIER_LIST)) return new Data(file, Type.LOOT_MODIFIER_LIST, "loot_modifiers", null, null);
+        //? if <26.3
+        //if (path.equals(LOOT_MODIFIER_LIST)) return new Data(file, Type.LOOT_MODIFIER_LIST, "loot_modifiers", null, null);
         int slash = rest.indexOf('/');
         String first = slash < 0 ? "" : rest.substring(0, slash);
         Type type = null; String dir = first, extension = ".json";
@@ -170,20 +181,22 @@ final class PackChecks {
         switch (first) {
             case "recipe" -> type = Type.RECIPE;
             case "loot_table", "predicate", "item_modifier" -> type = Type.LOOT;
+            //? if >=26.3
+            case "slot_source", "context_float_provider", "context_int_provider" -> type = Type.LOOT;
             case "advancement" -> type = Type.ADVANCEMENT;
             case "function" -> { type = Type.FUNCTION; extension = ".mcfunction"; }
             case "structure" -> { type = Type.STRUCTURE; extension = ".nbt"; }
             case "loot_modifiers" -> type = Type.LOOT_MODIFIER;
             case "tags" -> {
                 if (rest.startsWith("tags/function/")) { type = Type.FUNCTION_TAG; dir = "tags/function"; }
-                else for (var entry : server.reloadableRegistries().get().registries().toList()) {
+                else for (var entry : server.reloadableRegistries()./*? if >=26.3 {*/lookup().listRegistries()/*?} else {*//*get().registries()*//*?}*/.toList()) {
                     String tags = Registries.tagsDirPath(entry.key());
                     if (rest.startsWith(tags + "/") && tags.length() > dir.length()) { type = Type.TAG; dir = tags; registry = entry.key(); }
                 }
             }
             case "data_maps" -> {
-                for (var entry : server.reloadableRegistries().get().registries().toList()) {
-                    String maps = DataMapLoader.PATH + "/" + DataMapLoader.getFolderLocation(entry.key().location());
+                for (var entry : server.reloadableRegistries()./*? if >=26.3 {*/lookup().listRegistries()/*?} else {*//*get().registries()*//*?}*/.toList()) {
+                    String maps = DataMapLoader.PATH + "/" + DataMapLoader.getFolderLocation(entry.key().identifier());
                     if (rest.startsWith(maps + "/") && maps.length() > dir.length()) { type = Type.DATA_MAP; dir = maps; registry = entry.key(); }
                 }
             }
@@ -201,7 +214,7 @@ final class PackChecks {
             findings.warn(path, "The game ignores this file: it reads only " + extension + " files in " + dir + "/.");
             return null;
         }
-        var id = ResourceLocation.fromNamespaceAndPath(namespace, rest.substring(dir.length() + 1, rest.length() - extension.length()));
+        var id = Identifier.fromNamespaceAndPath(namespace, rest.substring(dir.length() + 1, rest.length() - extension.length()));
         return new Data(file, type, dir, registry, id);
     }
 
@@ -224,7 +237,10 @@ final class PackChecks {
     }
 
     private static Stream<RegistryDataLoader.RegistryData<?>> registryData() {
-        return Stream.concat(DataPackRegistriesHooks.getDataPackRegistries().stream(), RegistryDataLoader.DIMENSION_REGISTRIES.stream());
+        //? if >=26.3 {
+        return DataPackRegistriesHooks.getWorldRegistriesWithDimensions();
+        //?} else
+        //return Stream.concat(DataPackRegistriesHooks.getDataPackRegistries().stream(), RegistryDataLoader.DIMENSION_REGISTRIES.stream());
     }
 
     /** The checks themselves, sharing what the pack defines so files can refer to each other. */
@@ -232,19 +248,19 @@ final class PackChecks {
         final MinecraftServer server;
         final List<Data> data;
         final Findings findings;
-        final RegistryAccess registries;
+        final /*? if >=26.3 {*/ HolderLookup.Provider /*?} else {*/ /*RegistryAccess*//*?}*/ registries;
         final ICondition.IContext conditions;
         final RegistryOps<JsonElement> ops;
         // What this pack defines: element ids by registry, function ids, and tag ids by tag directory.
-        final Map<ResourceKey<?>, Set<ResourceLocation>> defined = new HashMap<>();
-        final Set<ResourceLocation> functions = new HashSet<>(), lootIds = new HashSet<>(), advancements = new HashSet<>();
-        final Map<String, Set<ResourceLocation>> tags = new HashMap<>();
-        Set<ResourceLocation> listedModifiers;
+        final Map<ResourceKey<?>, Set<Identifier>> defined = new HashMap<>();
+        final Set<Identifier> functions = new HashSet<>(), lootIds = new HashSet<>(), advancements = new HashSet<>();
+        final Map<String, Set<Identifier>> tags = new HashMap<>();
+        Set<Identifier> listedModifiers;
         com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher;
 
         Checker(MinecraftServer server, List<Data> data, Findings findings) {
             this.server = server; this.data = data; this.findings = findings;
-            registries = server.reloadableRegistries().get();
+            registries = server.reloadableRegistries()./*? if >=26.3 {*/lookup()/*?} else {*//*get()*//*?}*/;
             conditions = server.getServerResources().managers().getConditionContext();
             ops = new ConditionalOps<>(tolerant(registries).createSerializationContext(JsonOps.INSTANCE), conditions);
             for (var file : data) {
@@ -271,15 +287,32 @@ final class PackChecks {
             var id = file.id();
             switch (file.type()) {
                 case RECIPE -> {
-                    if (id.getPath().startsWith("_")) { findings.warn(path, "The game skips recipes whose name starts with _."); return; }
+                    //? if >=26.3 {
+                    var parsed = ConditionalOps.createConditionalCodec(Recipe.DIRECT_CODEC).parse(ops, strict(file));
+                    var key = ResourceKey.create(Registries.RECIPE, id);
+                    if (parsed.error().isPresent()) { findings.error(path, parsed.error().get().message()); return; }
+                    if (parsed.getOrThrow().isPresent()) live(path, server -> server.getRecipeManager().byKey(key).isPresent());
+                    //?} else {
+                    /*if (id.getPath().startsWith("_")) { findings.warn(path, "The game skips recipes whose name starts with _."); return; }
                     var parsed = Recipe.CONDITIONAL_CODEC.parse(ops, strict(file));
                     if (parsed.error().isPresent()) { findings.error(path, parsed.error().get().message()); return; }
                     if (parsed.getOrThrow().isPresent()) live(path, server -> server.getRecipeManager().byKey(id).isPresent());
+                    *///?}
                     else findings.warn(path, SKIPPED);
                 }
                 case LOOT -> loot(file, LOOT.get(file.dir()));
                 case ADVANCEMENT -> {
-                    var parsed = Advancement.CONDITIONAL_CODEC.parse(ops, strict(file));
+                    //? if >=26.3 {
+                    var parsed = ConditionalOps.createConditionalCodec(Advancement.CODEC).parse(ops, strict(file));
+                    if (parsed.error().isPresent()) { findings.error(path, parsed.error().get().message()); return; }
+                    var advancement = parsed.getOrThrow();
+                    if (advancement.isEmpty()) return;
+                    var reporter = new ProblemReporter.Collector();
+                    advancement.get().validate(reporter, server.reloadableRegistries().lookup());
+                    if (!reporter.isEmpty()) findings.warn(path, reporter.getReport());
+                    var parent = advancement.get().parent();
+                    //?} else {
+                    /*var parsed = Advancement.CONDITIONAL_CODEC.parse(ops, strict(file));
                     // The game keeps what it could read of an advancement.
                     if (parsed.error().isPresent()) {
                         if (parsed.resultOrPartial().isEmpty()) { findings.error(path, parsed.error().get().message()); return; }
@@ -291,26 +324,46 @@ final class PackChecks {
                     advancement.get().carrier().validate(reporter, server.reloadableRegistries().lookup());
                     reporter.getReport().ifPresent(report -> findings.warn(path, report));
                     var parent = advancement.get().carrier().parent();
+                    *///?}
                     if (parent.isPresent() && !advancements.contains(parent.get()) && server.getAdvancements().get(parent.get()) == null)
                         findings.warn(path, "Its parent " + parent.get() + " doesn't exist, so the game drops this advancement.");
                     live(path, server -> server.getAdvancements().get(id) != null);
                 }
                 case FUNCTION -> {
-                    var source = new CommandSourceStack(CommandSource.NULL, Vec3.ZERO, Vec2.ZERO, null, server.getFunctionCompilationLevel(), "",
+                    //? if >=26.3 {
+                    var source = Commands.createCompilationContext(server.getFunctionCompilationPermissions());
+                    //?} else {
+                    /*var source = new CommandSourceStack(CommandSource.NULL, Vec3.ZERO, Vec2.ZERO, null, server.getFunctionCompilationLevel(), "",
                         CommonComponents.EMPTY, null, null);
+                    *///?}
                     CommandFunction.fromLines(id, dispatcher(), source, file.file().text().lines().toList());
                     live(path, server -> server.getFunctions().get(id).isPresent());
                 }
                 case STRUCTURE -> {
                     // As the game reads structures, unbounded.
                     var tag = NbtIo.readCompressed(file.file().source(), NbtAccounter.unlimitedHeap());
-                    server.getStructureManager().readStructure(tag);
+                    //? if >=26.3 {
+                    new StructureTemplate().load(server.registryAccess().lookupOrThrow(Registries.BLOCK),
+                        DataFixTypes.STRUCTURE.updateToCurrentVersion(server.getFixerUpper(), tag, NbtUtils.getDataVersion(tag, 500)));
+                    live(path, server -> server.getStructureTemplateManager().get(id).isPresent());
+                    //?} else {
+                    /*server.getStructureManager().readStructure(tag);
                     live(path, server -> server.getStructureManager().get(id).isPresent());
+                    *///?}
                 }
                 case TAG, FUNCTION_TAG -> tag(file);
                 case DATA_MAP -> dataMap(file);
                 case LOOT_MODIFIER -> {
-                    var parsed = IGlobalLootModifier.CONDITIONAL_CODEC.parse(ops, strict(file));
+                    //? if >=26.3 {
+                    // Every file in loot_modifiers/ is a modifier; one that doesn't read is dropped.
+                    var parsed = ConditionalOps.createConditionalCodec(IGlobalLootModifier.DIRECT_CODEC).parse(ops, strict(file));
+                    if (parsed.error().isPresent()) {
+                        findings.error(path, parsed.error().get().message() + (path.equals(LOOT_MODIFIER_LIST)
+                            ? " The game reads every file in loot_modifiers/ as a loot modifier and keeps no list of them." : ""));
+                        return;
+                    }
+                    //?} else {
+                    /*var parsed = IGlobalLootModifier.CONDITIONAL_CODEC.parse(ops, strict(file));
                     // The game keeps what it could read of a modifier.
                     if (parsed.error().isPresent()) {
                         if (parsed.resultOrPartial().isEmpty()) { findings.error(path, parsed.error().get().message()); return; }
@@ -318,6 +371,7 @@ final class PackChecks {
                     }
                     if (!listedModifiers().contains(id))
                         findings.warn(path, "Not listed in " + LOOT_MODIFIER_LIST + ", so the game doesn't use it unless another pack lists it.");
+                    *///?}
                     findings.effects.put(path, Effect.LIVE);
                 }
                 case LOOT_MODIFIER_LIST -> {
@@ -327,32 +381,47 @@ final class PackChecks {
                 case REGISTRY -> {
                     findings.registryData = true;
                     // Syntax only here: the world-open dry run decides the rest, as these may name each other.
-                    JsonParser.parseString(file.file().text());
+                    /*? if >=26.3 {*/ strict(file) /*?} else {*/ /*JsonParser.parseString(file.file().text())*//*?}*/;
                     findings.effects.put(path, Effect.REOPEN);
                 }
             }
         }
 
-        <T> void loot(Data file, LootDataType<T> type) {
+        <T extends /*? if >=26.3 {*/ net.minecraft.world.level.storage.loot.Validatable /*?} else {*/ /*Object*//*?}*/> void loot(Data file, LootDataType<T> type) {
             String path = file.file().path();
-            var parsed = type.conditionalCodec().parse(ops, strict(file));
+            //? if >=26.3 {
+            var parsed = ConditionalOps.createConditionalCodec(reloadableCodec(type.registryKey())).parse(ops, strict(file));
+            //?} else
+            //var parsed = type.conditionalCodec().parse(ops, strict(file));
             if (parsed.error().isPresent()) { findings.error(path, parsed.error().get().message()); return; }
             var value = parsed.getOrThrow();
             if (value.isEmpty()) { findings.warn(path, SKIPPED); return; }
-            // As the reload does: problems are only logged, and the element still loads.
             var reporter = new ProblemReporter.Collector();
             var key = ResourceKey.create(type.registryKey(), file.id());
+            //? if >=26.3 {
+            // As the reload does: a fatal problem fails it, others are only logged and the element still loads.
+            type.runValidation(new ValidationContextSource(reporter, server.reloadableRegistries().lookup()), key, value.get());
+            boolean[] fatal = {false};
+            reporter.forEach((where, problem) -> {
+                if (problem.isFatal()) { findings.error(path, where + ": " + problem.description()); fatal[0] = true; }
+                else if (lootIds.stream().noneMatch(own -> problem.description().contains(own.toString()))) findings.warn(path, where + ": " + problem.description());
+            });
+            if (fatal[0]) return;
+            live(path, server -> exists(server.reloadableRegistries().lookup(), type.registryKey(), file.id()));
+            //?} else {
+            /*// As the reload does: problems are only logged, and the element still loads.
             type.runValidation(new ValidationContext(reporter, LootContextParamSets.ALL_PARAMS, server.reloadableRegistries().lookup()), key, value.get());
             reporter.get().forEach((where, problem) -> {
                 if (lootIds.stream().noneMatch(own -> problem.contains(own.toString()))) findings.warn(path, where + ": " + problem);
             });
             var registry = type.registryKey();
             live(path, server -> server.reloadableRegistries().get().registry(registry).map(loaded -> loaded.containsKey(file.id())).orElse(false));
+            *///?}
         }
 
         void tag(Data file) {
             String path = file.file().path();
-            var parsed = TagFile.CODEC.parse(JsonOps.INSTANCE, lenient(file));
+            var parsed = TagFile.CODEC.parse(JsonOps.INSTANCE, /*? if >=26.3 {*/ strict(file) /*?} else {*/ /*lenient(file)*//*?}*/);
             if (parsed.error().isPresent()) { findings.error(path, parsed.error().get().message()); return; }
             var registry = file.registry();
             var worldOpen = registry != null && registryData().anyMatch(data -> data.key().equals(registry));
@@ -377,20 +446,29 @@ final class PackChecks {
             }
             var id = file.id();
             if (file.type() == Type.FUNCTION_TAG) live(path, server -> contains(server.getFunctions().getTagNames(), id));
-            else live(path, server -> server.getServerResources().managers().getConditionContext().getAllTags(registryCast(registry)).containsKey(id));
+            //? if >=26.3 {
+            else live(path, server -> server.getServerResources().managers().getConditionContext().isTagLoaded(TagKey.create(registryCast(registry), id)));
+            //?} else
+            //else live(path, server -> server.getServerResources().managers().getConditionContext().getAllTags(registryCast(registry)).containsKey(id));
         }
 
-        boolean tagExists(Data file, ResourceLocation id) {
+        boolean tagExists(Data file, Identifier id) {
             if (tags.getOrDefault(file.dir(), Set.of()).contains(id)) return true;
             if (file.type() == Type.FUNCTION_TAG) return contains(server.getFunctions().getTagNames(), id);
-            return conditions.getAllTags(registryCast(file.registry())).containsKey(id);
+            //? if >=26.3 {
+            return conditions.isTagLoaded(TagKey.create(registryCast(file.registry()), id));
+            //?} else
+            //return conditions.getAllTags(registryCast(file.registry())).containsKey(id);
         }
 
-        boolean elementExists(Data file, ResourceLocation id) {
+        boolean elementExists(Data file, Identifier id) {
             if (file.type() == Type.FUNCTION_TAG) return functions.contains(id) || server.getFunctions().get(id).isPresent();
             var registry = file.registry();
             if (registryData().noneMatch(data -> data.key().equals(registry)) && defined.getOrDefault(registry, Set.of()).contains(id)) return true;
-            return registries.registry(registry).map(live -> live.containsKey(id)).orElse(false);
+            //? if >=26.3 {
+            return exists(registries, registry, id);
+            //?} else
+            //return registries.registry(registry).map(live -> live.containsKey(id)).orElse(false);
         }
 
         void dataMap(Data file) {
@@ -398,21 +476,21 @@ final class PackChecks {
             var registry = registryCast(file.registry());
             var type = RegistryManager.getDataMap(registry, file.id());
             if (type == null) {
-                findings.warn(path, "The game ignores this file: there is no data map " + file.id() + " for " + file.registry().location() + ".");
+                findings.warn(path, "The game ignores this file: there is no data map " + file.id() + " for " + file.registry().identifier() + ".");
                 return;
             }
             var parsed = DataMapFile.codec(registry, type).parse(ops, lenient(file));
             if (parsed.error().isPresent()) { findings.error(path, parsed.error().get().message()); return; }
-            var live = registries.registry(registry).orElse(null);
+            var live = registries./*? if >=26.3 {*/lookup/*?} else {*//*registry*//*?}*/(registry).orElse(null);
             for (var target : parsed.getOrThrow().values().keySet()) {
                 var key = target.right().orElse(null);
-                if (key != null && live != null && !live.containsKey(key))
-                    findings.warn(path, key.location() + " doesn't exist, so the game skips its entry.");
+                if (key != null && live != null && !/*? if >=26.3 {*/ live.get(key).isPresent() /*?} else {*/ /*live.containsKey(key)*//*?}*/)
+                    findings.warn(path, key.identifier() + " doesn't exist, so the game skips its entry.");
             }
             findings.effects.put(path, Effect.LIVE);
         }
 
-        Set<ResourceLocation> listedModifiers() {
+        Set<Identifier> listedModifiers() {
             if (listedModifiers != null) return listedModifiers;
             listedModifiers = new HashSet<>();
             for (var file : data) {
@@ -422,7 +500,7 @@ final class PackChecks {
                     var entries = GsonHelper.getAsJsonArray(list, "entries");
                     GsonHelper.getAsBoolean(list, "replace", false);
                     for (int i = 0; i < entries.size(); i++)
-                        listedModifiers.add(ResourceLocation.parse(GsonHelper.convertToString(entries.get(i), "entries[" + i + "]")));
+                        listedModifiers.add(Identifier.parse(GsonHelper.convertToString(entries.get(i), "entries[" + i + "]")));
                 } catch (Exception | StackOverflowError failure) { findings.error(file.file().path(), message(failure)); }
             }
             return listedModifiers;
@@ -450,16 +528,21 @@ final class PackChecks {
      */
     static void registryErrors(MinecraftServer server, List<PackFile> files, Findings findings, String why) {
         int before = findings.errors.size();
-        var defined = new HashMap<ResourceKey<?>, Set<ResourceLocation>>();
+        var defined = new HashMap<ResourceKey<?>, Set<Identifier>>();
         record Parsed(PackFile file, RegistryDataLoader.RegistryData<?> data) {}
         var parsed = new ArrayList<Parsed>();
         for (var file : files) {
             var parts = dataPath(file.path());
-            if (parts == null || !file.path().endsWith(".json") || !ResourceLocation.isValidNamespace(parts[0]) || !ResourceLocation.isValidPath(parts[1])) continue;
+            if (parts == null || !file.path().endsWith(".json") || !Identifier.isValidNamespace(parts[0]) || !Identifier.isValidPath(parts[1])) continue;
             var data = registryDir(parts[1]);
+            //? if >=26.3 {
+            // Advancements, recipes and loot load as registries too, and an error in one stops the world opening.
+            if (data == null) data = RegistryDataLoader.RELOADABLE_REGISTRIES.stream()
+                .filter(each -> parts[1].startsWith(Registries.elementsDirPath(each.key()) + "/")).findFirst().orElse(null);
+            //?}
             if (data == null) continue;
             String dir = Registries.elementsDirPath(data.key());
-            var id = ResourceLocation.fromNamespaceAndPath(parts[0], parts[1].substring(dir.length() + 1, parts[1].length() - ".json".length()));
+            var id = Identifier.fromNamespaceAndPath(parts[0], parts[1].substring(dir.length() + 1, parts[1].length() - ".json".length()));
             defined.computeIfAbsent(data.key(), key -> new HashSet<>()).add(id);
             parsed.add(new Parsed(file, data));
         }
@@ -469,7 +552,8 @@ final class PackChecks {
             var missing = new HashSet<ResourceKey<?>>();
             try {
                 var ops = new ConditionalOps<>(RegistryOps.create(JsonOps.INSTANCE, lenientLookup(server.registryAccess(), missing)), ICondition.IContext.TAGS_INVALID);
-                DataResult<?> result = ConditionalOps.createConditionalCodec(data.elementCodec()).parse(ops, JsonParser.parseString(file.text()));
+                var json = /*? if >=26.3 {*/ StrictJsonParser.parse(file.text()) /*?} else {*/ /*JsonParser.parseString(file.text())*//*?}*/;
+                DataResult<?> result = ConditionalOps.createConditionalCodec(data.elementCodec()).parse(ops, json);
                 if (result.error().isPresent()) { findings.error(file.path(), "The world would not open: " + result.error().get().message()); continue; }
             } catch (Exception failure) {
                 // Decoding alone can trip over what only the real loader resolves; the dry run has the final say.
@@ -479,8 +563,8 @@ final class PackChecks {
                 continue;
             }
             var unknown = missing.stream()
-                .filter(key -> !defined.getOrDefault(ResourceKey.createRegistryKey(key.registry()), Set.of()).contains(key.location()))
-                .map(key -> key.location() + " (" + key.registry() + ")").sorted().toList();
+                .filter(key -> !defined.getOrDefault(ResourceKey.createRegistryKey(key.registry()), Set.of()).contains(key.identifier()))
+                .map(key -> key.identifier() + " (" + key.registry() + ")").sorted().toList();
             if (!unknown.isEmpty()) findings.error(file.path(), "The world would not open: it names what doesn't exist: " + String.join(", ", unknown) + ".");
         }
         if (findings.errors.size() == before)
@@ -488,7 +572,33 @@ final class PackChecks {
     }
 
     /** Lookups over the open world's registries where an element that isn't there is recorded, not refused. */
-    private static RegistryOps.RegistryInfoLookup lenientLookup(RegistryAccess access, Set<ResourceKey<?>> missing) {
+    //? if >=26.3 {
+    private static RegistryOps.RegistryInfoLookup lenientLookup(HolderLookup.Provider access, Set<ResourceKey<?>> missing) {
+        return new RegistryOps.RegistryInfoLookup() {
+            @Override
+            public <T> Optional<HolderGetter<T>> lookup(ResourceKey<? extends Registry<? extends T>> key) {
+                return access.lookup(key).map(registry -> lenientGetter(registry, missing));
+            }
+        };
+    }
+
+    private static <T> HolderGetter<T> lenientGetter(HolderLookup.RegistryLookup<T> registry, Set<ResourceKey<?>> missing) {
+        return new HolderGetter<>() {
+            @Override
+            public Optional<Holder.Reference<T>> get(ResourceKey<T> key) {
+                var found = registry.get(key);
+                if (found.isEmpty()) missing.add(key);
+                return Optional.of(found.orElseGet(() -> Holder.Reference.createStandAlone(registry, key)));
+            }
+
+            @Override
+            public Optional<HolderSet.Named<T>> get(TagKey<T> key) {
+                return Optional.of(registry.get(key).orElseGet(() -> HolderSet.emptyNamed(registry, key)));
+            }
+        };
+    }
+    //?} else {
+    /*private static RegistryOps.RegistryInfoLookup lenientLookup(RegistryAccess access, Set<ResourceKey<?>> missing) {
         return new RegistryOps.RegistryInfoLookup() {
             @Override
             public <T> Optional<RegistryOps.RegistryInfo<T>> lookup(ResourceKey<? extends Registry<? extends T>> key) {
@@ -515,12 +625,38 @@ final class PackChecks {
         };
         return new RegistryOps.RegistryInfo<>(owner, getter, registry.registryLifecycle());
     }
+    *///?}
 
     /**
      * Registry lookups where a tag that doesn't exist is empty, as a reload reads data. Unlike the reload's own, a new
-     * tag is made in a scratch registry, leaving the live ones as they are.
+     * tag leaves the live registries as they are.
      */
-    private static HolderLookup.Provider tolerant(RegistryAccess access) {
+    //? if >=26.3 {
+    private static HolderLookup.Provider tolerant(HolderLookup.Provider access) {
+        return new HolderLookup.Provider() {
+            @Override
+            public Stream<ResourceKey<? extends Registry<?>>> listRegistryKeys() { return access.listRegistryKeys(); }
+
+            @Override
+            public <T> Optional<HolderLookup.RegistryLookup<T>> lookup(ResourceKey<? extends Registry<? extends T>> key) {
+                return access.lookup(key).map(PackChecks::tolerantLookup);
+            }
+        };
+    }
+
+    private static <T> HolderLookup.RegistryLookup<T> tolerantLookup(HolderLookup.RegistryLookup<T> parent) {
+        return new HolderLookup.RegistryLookup.Delegate<>() {
+            @Override
+            public HolderLookup.RegistryLookup<T> parent() { return parent; }
+
+            @Override
+            public Optional<HolderSet.Named<T>> get(TagKey<T> key) {
+                return Optional.of(parent.get(key).orElseGet(() -> HolderSet.emptyNamed(parent, key)));
+            }
+        };
+    }
+    //?} else {
+    /*private static HolderLookup.Provider tolerant(RegistryAccess access) {
         return new HolderLookup.Provider() {
             @Override
             public Stream<ResourceKey<? extends Registry<?>>> listRegistries() { return access.listRegistries(); }
@@ -548,19 +684,40 @@ final class PackChecks {
 
     @SuppressWarnings("unchecked")
     private static <T> Registry<T> registryOf(Registry<? extends T> registry) { return (Registry<T>) registry; }
+    *///?}
+
+    //? if >=26.3 {
+    /** Whether the registry holds the element id. */
+    private static boolean exists(HolderLookup.Provider registries, ResourceKey<? extends Registry<?>> registry, Identifier id) {
+        ResourceKey<Registry<Object>> key = registryCast(registry);
+        return registries.lookup(key).flatMap(live -> live.get(ResourceKey.create(key, id))).isPresent();
+    }
+
+    /** The codec the reload reads a reloadable registry's elements with. */
+    @SuppressWarnings("unchecked")
+    private static <T> com.mojang.serialization.Codec<T> reloadableCodec(ResourceKey<Registry<T>> registry) {
+        return (com.mojang.serialization.Codec<T>) RegistryDataLoader.RELOADABLE_REGISTRIES.stream()
+            .filter(data -> data.key().equals(registry)).findFirst().orElseThrow().elementCodec();
+    }
+    //?}
 
     @SuppressWarnings("unchecked")
     private static <T> ResourceKey<Registry<T>> registryCast(ResourceKey<? extends Registry<?>> key) { return (ResourceKey<Registry<T>>) key; }
 
-    private static boolean contains(Iterable<ResourceLocation> ids, ResourceLocation id) {
+    private static boolean contains(Iterable<Identifier> ids, Identifier id) {
         for (var each : ids) if (each.equals(id)) return true;
         return false;
     }
 
-    /** JSON as the reload's JSON loaders read it (recipes, loot, advancements, loot modifiers): not lenient. */
-    private static JsonElement strict(Data file) { return GsonHelper.fromJson(GSON, read(file), JsonElement.class, false); }
+    /** JSON as the game's strict loaders read it. */
+    private static JsonElement strict(Data file) {
+        //? if >=26.3 {
+        return StrictJsonParser.parse(read(file));
+        //?} else
+        //return GsonHelper.fromJson(GSON, read(file), JsonElement.class, false);
+    }
 
-    /** JSON as tags, data maps and registry data are read: lenient. */
+    /** JSON as the game's lenient loaders read it. */
     private static JsonElement lenient(Data file) { return JsonParser.parseString(read(file)); }
 
     private static String read(Data file) {

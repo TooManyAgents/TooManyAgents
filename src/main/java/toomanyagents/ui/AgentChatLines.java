@@ -4,12 +4,12 @@ import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.GuiMessage;
-import net.minecraft.client.GuiMessageTag;
+import net.minecraft.client.multiplayer.chat.GuiMessage;
+//? if >=26.1
+import net.minecraft.client.multiplayer.chat.GuiMessageSource;
+import net.minecraft.client.multiplayer.chat.GuiMessageTag;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import toomanyagents.ProjectColor;
 
@@ -93,11 +93,11 @@ public final class AgentChatLines {
     public static void tick(AgentUiAccess access) {
         if (waiting.isEmpty() || ticks++ % EVERY_TICKS != 0) return;
         var mc = Minecraft.getInstance();
-        var chat = mc.gui.getChat();
+        var chat = mc.gui.hud.getChat();
         // Open chat shows every line. Otherwise chat shows a line until it fades, and not behind another screen, with
         // chat or the HUD hidden, or with the window away.
-        boolean open = mc.screen instanceof net.minecraft.client.gui.screens.ChatScreen;
-        boolean showing = mc.isWindowActive() && !mc.options.hideGui && (open || mc.screen == null)
+        boolean open = mc.gui.screen() instanceof net.minecraft.client.gui.screens.ChatScreen;
+        boolean showing = mc.isWindowActive() && !mc.gui.hud.isHidden() && (open || mc.gui.screen() == null)
             && mc.options.chatVisibility().get() != net.minecraft.world.entity.player.ChatVisiblity.HIDDEN;
         for (var each = waiting.iterator(); each.hasNext();) {
             var line = each.next();
@@ -105,7 +105,7 @@ public final class AgentChatLines {
             if (line.interaction.isEmpty()) {
                 if (AgentModels.unread(agent)) {
                     if (line.more) continue;
-                    if (showing && (open || mc.gui.getGuiTicks() - line.message.addedTime() < SHOWN_TICKS)) line.seenMs += EVERY_TICKS * 50;
+                    if (showing && (open || mc.gui/*? if >=26.2 {*/.hud/*?}*/.getGuiTicks() - line.message.addedTime() < SHOWN_TICKS)) line.seenMs += EVERY_TICKS * 50;
                     if (line.seenMs < READ_MS) continue;
                     access.markRead(line.who.id(), 0);
                 }
@@ -143,7 +143,7 @@ public final class AgentChatLines {
     private static AgentRequest request(AgentUiAccess access, String agentId, String name, JsonObject interaction) {
         return AgentRequest.of(interaction, (asked, resolution) -> AgentInteractions.respond(access, agentId, asked, resolution)
             .whenComplete((unused, failure) -> {
-                if (failure != null) Minecraft.getInstance().execute(() -> Minecraft.getInstance().gui.getChat().addMessage(
+                if (failure != null) Minecraft.getInstance().execute(() -> Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(
                     Component.literal("Could not answer " + name + ": " + Errors.sentence(failure)).withStyle(ChatFormatting.GRAY)));
             }), () -> {});
     }
@@ -180,14 +180,14 @@ public final class AgentChatLines {
     }
 
     private static net.minecraft.network.chat.Style opens(net.minecraft.network.chat.Style style, Who who) {
-        return style.withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/agents open " + who.id()))
-            .withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal("Open " + who.name() + "'s chat")));
+        return style.withClickEvent(toomanyagents.Compat.run("/agents open " + who.id()))
+            .withHoverEvent(toomanyagents.Compat.showText(Component.literal("Open " + who.name() + "'s chat")));
     }
 
     private static MutableComponent button(String label, ChatFormatting color, String command, String hint) {
         return Component.literal("[" + label + "]").withStyle(style -> {
-            var clicks = style.withColor(color).withClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, command));
-            return hint.isBlank() ? clicks : clicks.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT, Component.literal(hint)));
+            var clicks = style.withColor(color).withClickEvent(toomanyagents.Compat.run(command));
+            return hint.isBlank() ? clicks : clicks.withHoverEvent(toomanyagents.Compat.showText(Component.literal(hint)));
         });
     }
 
@@ -216,21 +216,27 @@ public final class AgentChatLines {
     }
 
     private static GuiMessage add(String color, Component line) {
-        var chat = Minecraft.getInstance().gui.getChat();
+        var chat = Minecraft.getInstance().gui.hud.getChat();
         // Every other line a shade darker, so two from one project don't run together.
         shaded = !shaded;
         int rgb = ProjectColor.rgb(color);
-        if (shaded) rgb = net.minecraft.util.FastColor.ARGB32.lerp(0.3F, 0xFF000000 | rgb, 0xFF000000) & 0xFFFFFF;
-        chat.addMessage(line, null, new GuiMessageTag(rgb, null, ONLY_YOU, "Agent"));
+        if (shaded) rgb = ProjectColor.lerp(0.3F, 0xFF000000 | rgb, 0xFF000000) & 0xFFFFFF;
+        //? if >=26.1 {
+        chat.addMessage(line, null, GuiMessageSource.SYSTEM_CLIENT, new GuiMessageTag(rgb, null, ONLY_YOU, "Agent"));
+        //?} else
+        //chat.addMessage(line, null, new GuiMessageTag(rgb, null, ONLY_YOU, "Agent"));
         return chat.allMessages.getFirst();
     }
 
     /** Changes a line where it stands, keeping its bar and its age. */
     private static void replace(Waiting line, Component content) {
-        var chat = Minecraft.getInstance().gui.getChat();
+        var chat = Minecraft.getInstance().gui.hud.getChat();
         for (int i = 0; i < chat.allMessages.size(); i++) {
             if (chat.allMessages.get(i) != line.message) continue;
-            chat.allMessages.set(i, new GuiMessage(line.message.addedTime(), content, null, line.message.tag()));
+            //? if >=26.1 {
+            chat.allMessages.set(i, new GuiMessage(line.message.addedTime(), content, null, line.message.source(), line.message.tag()));
+            //?} else
+            //chat.allMessages.set(i, new GuiMessage(line.message.addedTime(), content, null, line.message.tag()));
             chat.refreshTrimmedMessages();
             return;
         }

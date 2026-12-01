@@ -5,7 +5,7 @@ import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.NeoForge;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,7 +24,7 @@ abstract class LivingEntityCollectionMixin {
     @Inject(method = "onItemPickup", at = @At("HEAD"))
     private void rememberItem(ItemEntity item, CallbackInfo callback) {
         var collector = (LivingEntity) (Object) this;
-        if (collector.level().isClientSide || collector instanceof Player) return;
+        if (collector.level().isClientSide() || collector instanceof Player) return;
         // A Fox empties its stack before take; keep one preparation record per mob.
         tooManyAgents$pickupId = item.getId();
         tooManyAgents$pickupTick = collector.level().getGameTime();
@@ -34,7 +34,7 @@ abstract class LivingEntityCollectionMixin {
     @Inject(method = "take", at = @At("RETURN"))
     private void observeTake(Entity item, int count, CallbackInfo callback) {
         var collector = (LivingEntity) (Object) this;
-        if (collector.level().isClientSide) return;
+        if (collector.level().isClientSide()) return;
         ItemStack original = null;
         if (item instanceof ItemEntity dropped) {
             original = tooManyAgents$pickupId == item.getId()

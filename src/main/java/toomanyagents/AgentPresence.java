@@ -72,7 +72,7 @@ public final class AgentPresence {
     static void observe(Mob body, GameAccess.AgentState state) {
         if (!state.minecraftAccess() || !(body.level() instanceof ServerLevel level)) return;
         var data = body.getPersistentData();
-        int sinceRest = body.isSleeping() ? 0 : Math.min(Integer.MAX_VALUE - 1, data.getInt(SINCE_REST)) + 1;
+        int sinceRest = body.isSleeping() ? 0 : Math.min(Integer.MAX_VALUE - 1, Nbt.integer(data, SINCE_REST, 0)) + 1;
         data.putInt(SINCE_REST, sinceRest);
         var standIn = last.get(body);
         if (standIn == null) standIn = new StandIn(body);
@@ -80,15 +80,15 @@ public final class AgentPresence {
         standIn.setPos(body.getX(), body.getY(), body.getZ());
         // What the body holds, for the animals that follow held food.
         var holding = standIn.getInventory();
-        holding.items.set(holding.selected, body.getMainHandItem());
-        holding.offhand.set(0, body.getOffhandItem());
+        holding.setItem(Compat.selectedSlot(holding), body.getMainHandItem());
+        holding.setItem(net.minecraft.world.entity.player.Inventory.SLOT_OFFHAND, body.getOffhandItem());
         var mode = state.mode().gameType();
         if (standIn.gameMode.getGameModeForPlayer() != mode) standIn.gameMode.changeGameModeForPlayer(mode);
         standIn.mortal = state.mode().mortal;
         standIn.getStats().setValue(standIn, Stats.CUSTOM.get(Stats.TIME_SINCE_REST), sinceRest);
         var present = levels.computeIfAbsent(level, ignored -> new Present());
         present.standIns.add(standIn);
-        present.at.add(standIn.chunkPosition().toLong());
+        present.at.add(Compat.key(standIn.chunkPosition()));
     }
 
     static void finish() {
@@ -102,7 +102,7 @@ public final class AgentPresence {
             for (long chunk : at) {
                 int cx = ChunkPos.getX(chunk), cz = ChunkPos.getZ(chunk);
                 for (int x = cx - SPAWN_CHUNKS; x <= cx + SPAWN_CHUNKS; x++)
-                    for (int z = cz - SPAWN_CHUNKS; z <= cz + SPAWN_CHUNKS; z++) level.near.add(ChunkPos.asLong(x, z));
+                    for (int z = cz - SPAWN_CHUNKS; z <= cz + SPAWN_CHUNKS; z++) level.near.add(ChunkPos.pack(x, z));
             }
             level.countedAt = Long.MIN_VALUE;
         }
@@ -149,8 +149,16 @@ public final class AgentPresence {
     /** Whether a body is close enough to a chunk for it to spawn mobs and random tick. */
     public static boolean near(ServerLevel level, ChunkPos chunk) {
         var present = levels.get(level);
-        return present != null && present.near.contains(chunk.toLong());
+        return present != null && present.near.contains(Compat.key(chunk));
     }
+
+    //? if >=26.3 {
+    /** The chunks near a level's bodies. */
+    public static it.unimi.dsi.fastutil.longs.LongSet nearChunks(ServerLevel level) {
+        var present = levels.get(level);
+        return present == null ? it.unimi.dsi.fastutil.longs.LongSets.EMPTY_SET : present.near;
+    }
+    //?}
 
     /** The stand-ins near a chunk, so each body has its own local mob cap, as a player does. */
     public static List<ServerPlayer> with(List<ServerPlayer> players, ServerLevel level, ChunkPos chunk) {
@@ -170,7 +178,7 @@ public final class AgentPresence {
         if (now - present.countedAt < 20) return present.spawnChunks;
         int count = 0;
         for (long chunk : present.near)
-            if (!counted.test(chunk) && level.isNaturalSpawningAllowed(new ChunkPos(chunk))) count++;
+            if (!counted.test(chunk) && level./*? if >=26.3 {*/ canSpawnEntitiesInChunk /*?} else {*/ /*isNaturalSpawningAllowed*//*?}*/(Compat.chunk(chunk))) count++;
         present.countedAt = now;
         present.spawnChunks = count;
         return count;

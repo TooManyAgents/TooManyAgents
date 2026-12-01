@@ -25,7 +25,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.AlertScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.level.storage.LevelResource;
 import net.neoforged.fml.ModList;
@@ -69,7 +69,7 @@ public final class KubePacks {
         String rest = path.substring(folder(kind).length());
         if (kind.equals("assets")) {
             int slash = rest.indexOf('/');
-            if (slash < 0 || !ResourceLocation.isValidNamespace(rest.substring(0, slash)) || !ResourceLocation.isValidPath(rest.substring(slash + 1)))
+            if (slash < 0 || !Identifier.isValidNamespace(rest.substring(0, slash)) || !Identifier.isValidPath(rest.substring(slash + 1)))
                 return "Assets go in kubejs/assets/<namespace>/..., named with only a-z 0-9 _ - . and /.";
             // KubeJS adds its assets to every resource reload, where the game's recovery can't take them out again.
             if (rest.startsWith("shaders/", slash + 1))
@@ -77,7 +77,7 @@ public final class KubePacks {
             return null;
         }
         if (!rest.endsWith(".js")) return "Only .js files go in kubejs/" + kind + "_scripts/.";
-        if (!ResourceLocation.isValidPath(rest)) return "Script names may use only a-z 0-9 _ - . and /.";
+        if (!Identifier.isValidPath(rest)) return "Script names may use only a-z 0-9 _ - . and /.";
         // With KubeJS's error screen off, it stops the game for any startup error before this mod could take the script out.
         if (kind.equals("startup") && !hooked && !KubeJS.startupErrorScreen())
             return "KubeJS would stop the game starting if this script failed, as its startup error screen is off: in the game folder's"
@@ -180,7 +180,7 @@ public final class KubePacks {
                     LOG.warn("Couldn't record that pack {}'s KubeJS change took", pack, failure);
                 }
             }
-            if (changed.contains("assets") && FMLEnvironment.dist.isClient()) OnClient.reloadResources();
+            if (changed.contains("assets") && FMLEnvironment.getDist().isClient()) OnClient.reloadResources();
         }
     }
 
@@ -371,7 +371,7 @@ public final class KubePacks {
                 KubeJS.capturing("STARTUP", KubeJS::reloadStartup);
                 if (pack != null) report(failures("STARTUP", "startup", true), pack, findings::error);
             }
-            if (changed.contains("client") && FMLEnvironment.dist.isClient()) {
+            if (changed.contains("client") && FMLEnvironment.getDist().isClient()) {
                 OnClient.run(() -> KubeJS.capturing("CLIENT", KubeJS::reloadClient));
                 if (pack != null) report(failures("CLIENT", "client", true), pack, findings::error);
             }
@@ -690,7 +690,7 @@ public final class KubePacks {
                 source = method(sourceLine, "source"); line = method(sourceLine, "line");
                 startupManager = method(type("dev.latvian.mods.kubejs.KubeJS"), "getStartupScriptManager");
                 reload = method(type("dev.latvian.mods.kubejs.script.ScriptManager"), "reload");
-                if (FMLEnvironment.dist.isClient()) reloadClient = method(type("dev.latvian.mods.kubejs.client.KubeJSClient"), "reloadClientScripts");
+                if (FMLEnvironment.getDist().isClient()) reloadClient = method(type("dev.latvian.mods.kubejs.client.KubeJSClient"), "reloadClientScripts");
             } catch (IllegalStateException absent) {
                 missing = absent.getMessage();
                 LOG.warn("KubeJS packs are off: this KubeJS version isn't supported: {}", missing);

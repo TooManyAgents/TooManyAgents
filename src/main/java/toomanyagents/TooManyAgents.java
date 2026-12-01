@@ -37,7 +37,7 @@ public final class TooManyAgents {
      */
     public static final int SAVE_FORMAT = 2;
     /** A record saved by a newer version. It is written back as it was, so a downgrade can't strip what it doesn't know. */
-    public static boolean newer(net.minecraft.nbt.CompoundTag tag) { return tag.getInt("format") > SAVE_FORMAT; }
+    public static boolean newer(net.minecraft.nbt.CompoundTag tag) { return Nbt.integer(tag, "format", 0) > SAVE_FORMAT; }
     public static final String NEWER_FORMAT = "A newer version of Too Many Agents saved this world's agents. Update the mod to use them here.";
 
     /** The mod's GitHub repository, such as "owner/name". It is set once, in bb-plugin/package.json. */
@@ -70,7 +70,7 @@ public final class TooManyAgents {
     static final GameAccess game = new GameAccess(TooManyAgents::server, TooManyAgents::session, () -> TooManyAgents.paused);
     static final WorldServer worldServer = new WorldServer(game, TooManyAgents::server, TooManyAgents::session);
     /** Whether the hosting client has paused the game; a dedicated server never pauses. Until a client says, it is. */
-    static volatile boolean paused = !FMLEnvironment.dist.isDedicatedServer();
+    static volatile boolean paused = !FMLEnvironment.getDist().isDedicatedServer();
     /** Told each world session that ends, on the server thread: the hosting client's agents leave it. */
     static volatile java.util.function.Consumer<String> worldClosed = session -> {};
 
@@ -88,8 +88,8 @@ public final class TooManyAgents {
 
     public TooManyAgents(IEventBus modBus, ModContainer container) {
         // A server has no screen: the camera's labels must not start the desktop toolkit, whose threads can keep it from exiting.
-        if (FMLEnvironment.dist.isDedicatedServer()) System.setProperty("java.awt.headless", "true");
-        AgentRules.register();
+        if (FMLEnvironment.getDist().isDedicatedServer()) System.setProperty("java.awt.headless", "true");
+        AgentRules.register(modBus);
         AgentInventoryMenu.MENUS.register(modBus);
         BodyFishingHook.ENTITIES.register(modBus);
         toomanyagents.mobs.Mobs.register(modBus);
@@ -98,12 +98,12 @@ public final class TooManyAgents {
         toomanyagents.wards.Wards.register(modBus);
         Link.register(modBus, container.getModInfo().getVersion().toString());
         toomanyagents.screens.ScreenStream.register(modBus, container.getModInfo().getVersion().toString());
-        if (FMLEnvironment.dist.isDedicatedServer()) {
+        if (FMLEnvironment.getDist().isDedicatedServer()) {
             ClientAssets.register(container);
             toomanyagents.screens.ScreenStream.relays = ClientAssets::relayLiveScreens;
         }
         Contained.listen(net.neoforged.neoforge.event.level.ExplosionEvent.Detonate.class, AgentEdits::explosion);
-        RemoteChunks.register();
+        RemoteChunks.register(modBus);
         // Once a server has stopped, nothing of it is kept; and a server that crashed never said it was stopping.
         Contained.listen(net.neoforged.neoforge.event.server.ServerStoppedEvent.class, event -> forgetServer());
         Contained.listen(net.neoforged.neoforge.event.server.ServerAboutToStartEvent.class, event -> forgetServer());
@@ -126,14 +126,14 @@ public final class TooManyAgents {
         });
         // A world anyone joins from another client is shared from then on.
         Contained.listen(net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent.class, event -> {
-            var server = event.getEntity().getServer();
+            var server = event.getEntity().level().getServer();
             if (server != null && !toomanyagents.stations.Stations.isHost(server, event.getEntity().getUUID())) WorldState.joined(server);
         });
         Contained.listen(net.neoforged.neoforge.event.entity.living.LivingEvent.LivingJumpEvent.class, event -> {
-            if (!event.getEntity().level().isClientSide) game.bodyJumped(event.getEntity());
+            if (!event.getEntity().level().isClientSide()) game.bodyJumped(event.getEntity());
         });
         Contained.listen(net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent.class, event -> {
-            if (!event.getEntity().level().isClientSide) game.shieldBlocked(event);
+            if (!event.getEntity().level().isClientSide()) game.shieldBlocked(event);
         });
         Contained.listen(net.neoforged.neoforge.event.entity.living.LivingUseTotemEvent.class, event -> game.useTotem(event));
         Contained.listen(net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent.class, event -> game.changeTarget(event));
@@ -146,7 +146,7 @@ public final class TooManyAgents {
         Contained.listen(ScriptCollectionEvent.class, event -> game.collectionEvent(event));
         Contained.listen(net.neoforged.bus.api.EventPriority.NORMAL, true, net.neoforged.neoforge.event.PlayLevelSoundEvent.class, event -> game.soundEvent(event));
         Contained.listen(net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Post.class, event -> {
-            if (event.getEntity().level().isClientSide) return;
+            if (event.getEntity().level().isClientSide()) return;
             game.bodyHurt(event);
             game.entityEvent("entityHurt", event.getEntity(), event.getSource().getEntity(), null);
         });
@@ -155,7 +155,7 @@ public final class TooManyAgents {
         Contained.listen(net.neoforged.neoforge.event.entity.player.ItemEntityPickupEvent.Post.class, event ->
             game.entityEvent("playerCollect", event.getPlayer(), event.getItemEntity(), event.getOriginalStack()));
         Contained.listen(net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent.Finish.class, event -> {
-            if (!event.getEntity().level().isClientSide) game.nativeUseFinished(event);
+            if (!event.getEntity().level().isClientSide()) game.nativeUseFinished(event);
         });
         Contained.listen(net.neoforged.neoforge.entity.XpOrbTargetingEvent.class, AgentPresence::orbTargeting);
         Contained.listen(net.neoforged.neoforge.event.entity.living.LivingConversionEvent.Post.class, AgentHands::cured);

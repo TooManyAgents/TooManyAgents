@@ -28,7 +28,7 @@ final class ScreenMining {
         }
         if (screen == null) return;
         var player = mc.player;
-        player.swing(InteractionHand.MAIN_HAND);
+        toomanyagents.Compat.swing(player, InteractionHand.MAIN_HAND);
         if (ticks++ % 4 == 0) {
             var at = mc.hitResult.getLocation();
             mc.level.playLocalSound(at.x, at.y, at.z, SoundEvents.COPPER_HIT, SoundSource.BLOCKS, 0.25F, 0.5F, false);
@@ -43,7 +43,7 @@ final class ScreenMining {
     }
 
     private static ScreenEntity aimed(Minecraft mc) {
-        if (mc.player == null || mc.level == null || mc.screen != null || mc.player.isSpectator() || !mc.options.keyAttack.isDown()
+        if (mc.player == null || mc.level == null || mc.gui.screen() != null || mc.player.isSpectator() || !mc.options.keyAttack.isDown()
             || !ScreenInput.sneaking()) return null;
         return mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof ScreenEntity screen && !screen.isRemoved() ? screen : null;
     }

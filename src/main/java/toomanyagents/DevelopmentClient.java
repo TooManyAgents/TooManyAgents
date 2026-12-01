@@ -17,7 +17,8 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.Difficulty;
-import net.minecraft.world.level.GameRules;
+//? if <26.3
+//import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
@@ -57,6 +58,15 @@ public final class DevelopmentClient {
     }
 
     public static boolean enabled() { return !CLIENT.isBlank(); }
+
+    //? if >=26.3 {
+    /**
+     * A test client is driven by tools while someone else may be using the desktop, and tools/dev opens its window
+     * without focus. 26.3 would move and hide the real pointer all the same, so the game leaves it alone until its
+     * window really has the focus. 1.21.1's window library already does.
+     */
+    public static boolean leavesMouse() { return DevelopmentWorld.ENABLED && !DevelopmentWindow.focused(); }
+    //?}
 
     static void pauseMenu(ScreenEvent.Init.Post event) {
         if (!enabled() || !(event.getScreen() instanceof PauseScreen pause) || !pause.showsPauseMenu()) return;
@@ -174,19 +184,25 @@ public final class DevelopmentClient {
             String name = server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName().toString();
             var saved = JsonState.object("client", CLIENT, "request", JsonState.text(request, "request"), "world", name);
             saved.add("panels", panels.developmentState());
-            if (mc.screen instanceof AgentChatScreen chat) saved.add("chat", chat.developmentState());
+            if (mc.gui.screen() instanceof AgentChatScreen chat) saved.add("chat", chat.developmentState());
             try { JsonState.write(RESUME, saved); }
             catch (Exception failure) { throw new IllegalStateException("Could not preserve restart state", failure); }
         }
         // Saving the world can outlast the request, so it's acknowledged first and leaves on the next task.
-        mc.tell(() -> {
+        mc.schedule(() -> {
             if (mc.level != null) {
                 // A guest just leaves; the world it was in is its host's to resume.
                 boolean hosted = mc.hasSingleplayerServer();
-                mc.level.disconnect();
+                //? if >=26.3 {
+                mc.level.disconnect(net.minecraft.client.multiplayer.ClientLevel.DEFAULT_QUIT_MESSAGE);
+                if (hosted) mc.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")), false);
+                else mc.disconnectWithProgressScreen();
+                //?} else {
+                /*mc.level.disconnect();
                 if (hosted) mc.disconnect(new GenericMessageScreen(Component.translatable("menu.savingLevel")));
                 else mc.disconnect();
-                mc.setScreen(new TitleScreen());
+                *///?}
+                mc.gui.setScreen(new TitleScreen());
             }
             // Let the HTTP acknowledgement leave before the JVM closes its bridge.
             shutdownTicks = 10;
@@ -202,7 +218,7 @@ public final class DevelopmentClient {
         DevelopmentWindow.restore();
         var mc = Minecraft.getInstance();
         if (reloadButton != null) {
-            if (mc.screen instanceof PauseScreen && mc.screen.children().contains(reloadButton)) updateReloadButton();
+            if (mc.gui.screen() instanceof PauseScreen && mc.gui.screen().children().contains(reloadButton)) updateReloadButton();
             else reloadButton = null;
         }
         long now = System.currentTimeMillis();
@@ -213,7 +229,7 @@ public final class DevelopmentClient {
             titleUpdatedAt = now;
         }
         if (shutdownTicks > 0 && --shutdownTicks == 0) { mc.stop(); return; }
-        if (!startupHandled && mc.screen instanceof TitleScreen && mc.getOverlay() == null) {
+        if (!startupHandled && mc.gui.screen() instanceof TitleScreen && mc.gui.overlay() == null) {
             startupHandled = true;
             String name = JsonState.text(resume, "world");
             if (!name.isBlank()) {
@@ -223,7 +239,7 @@ public final class DevelopmentClient {
                     resumeOpened = true;
                     mc.createWorldOpenFlows().openWorld(name, () -> {
                         resumeOpened = false;
-                        mc.setScreen(new TitleScreen());
+                        mc.gui.setScreen(new TitleScreen());
                     });
                 } else error = "The saved development world is missing. Choose a world to continue.";
             }
@@ -246,7 +262,7 @@ public final class DevelopmentClient {
             if (!agent.isBlank()) {
                 var chat = new AgentChatScreen(agents, agent);
                 chat.restoreDevelopmentState(chatState);
-                mc.setScreen(chat);
+                mc.gui.setScreen(chat);
             }
             Files.deleteIfExists(RESUME);
         } catch (Exception failure) {
@@ -263,7 +279,7 @@ public final class DevelopmentClient {
     static void openWorld() {
         if (!DevelopmentWorld.ENABLED || opened || hasStartupWorld()) return;
         var mc = Minecraft.getInstance();
-        if (!(mc.screen instanceof TitleScreen) || mc.getOverlay() != null) return;
+        if (!(mc.gui.screen() instanceof TitleScreen) || mc.gui.overlay() != null) return;
         opened = true;
         mc.options.pauseOnLostFocus = false;
         mc.options.renderDistance().set(6);
@@ -279,18 +295,23 @@ public final class DevelopmentClient {
         var mc = Minecraft.getInstance();
         var flows = mc.createWorldOpenFlows();
         if (Files.exists(mc.gameDirectory.toPath().resolve("saves").resolve(name).resolve("level.dat"))) {
-            flows.openWorld(name, () -> mc.setScreen(new TitleScreen()));
+            flows.openWorld(name, () -> mc.gui.setScreen(new TitleScreen()));
         } else {
             boolean survival = DevelopmentWorld.SURVIVAL_NAME.equals(name);
             if (eval ? seed == null : seed != null && !survival)
                 throw new IllegalArgumentException("Only a new eval or survival world takes a seed, and the eval world needs one");
-            var rules = new GameRules();
+            //? if >=26.3 {
+            var settings = new LevelSettings("Too Many Agents development", plain || survival ? GameType.SURVIVAL : GameType.CREATIVE,
+                new LevelSettings.DifficultySettings(survival ? Difficulty.NORMAL : Difficulty.PEACEFUL, false, false), !plain, WorldDataConfiguration.DEFAULT);
+            //?} else {
+            /*var rules = new GameRules();
             var settings = new LevelSettings("Too Many Agents development", plain || survival ? GameType.SURVIVAL : GameType.CREATIVE, false,
                 survival ? Difficulty.NORMAL : Difficulty.PEACEFUL, !plain, rules, WorldDataConfiguration.DEFAULT);
+            *///?}
             long worldSeed = seed != null ? seed : survival ? WorldOptions.randomSeed() : 17L;
             flows.createFreshLevel(name, settings, new WorldOptions(worldSeed, survival, false),
-                registries -> registries.registryOrThrow(Registries.WORLD_PRESET)
-                    .getHolderOrThrow(eval || survival ? WorldPresets.NORMAL : WorldPresets.FLAT).value().createWorldDimensions(), new TitleScreen());
+                registries -> registries.lookupOrThrow(Registries.WORLD_PRESET)
+                    .getOrThrow(eval || survival ? WorldPresets.NORMAL : WorldPresets.FLAT).value().createWorldDimensions(), new TitleScreen());
         }
     }
 }

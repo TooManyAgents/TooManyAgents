@@ -34,7 +34,7 @@ interface Bot {
   fireworkRocketDuration: number;   // ticks of firework boost left while gliding
   rainState: number | null;   // 0-1
   thunderState: number | null;   // 0-1
-  version: string;
+  version: string;   // the game's Minecraft version, e.g. '1.21.1' or '26.3'
   nativeRegistries: Record<string, string[]>;   // names by this world's numeric id, for ids found in item components, e.g. nativeRegistries['minecraft:enchantment'][id]; not the ids in registry
   players: Record<string, { username: string; uuid: string; displayName: ChatMessage; entity: Entity | null }>;   // online players by username; entity is null when not in bot.entities
 }
@@ -69,8 +69,8 @@ interface Registry {
   items: Record<number, { id: number; name: string; displayName: string; stackSize: number }>;
   attributesByName: Record<string, unknown>;
   biomesByName: Record<string, { id: number; name: string }>;
-  effects: Record<number, { id: number; name: string }>;   // by the id in entity.effects
-  effectsByName: Record<string, { id: number; name: string }>;
+  effects: Record<number, { id: number; name: string }>;   // by the id in entity.effects; named as minecraft-data names them, e.g. 'Speed', where entity.effects say 'speed'
+  effectsByName: Record<string, { id: number; name: string }>;   // e.g. effectsByName.FireResistance
   enchantmentsByName: Record<string, { id: number; name: string; maxLevel: number }>;
   entitiesByName: Record<string, { id: number; name: string; type: string }>;
   foodsByName: Record<string, unknown>;

@@ -1,5 +1,6 @@
 package toomanyagents.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.HashMap;
@@ -9,7 +10,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.MultiLineEditBox;
@@ -18,10 +19,16 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+//? if >=26.3 {
+import com.mojang.blaze3d.platform.cursor.CursorTypes;
+import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
+import net.minecraft.client.input.MouseButtonEvent;
+//?}
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import org.lwjgl.glfw.GLFW;
+//? if <26.3
+//import org.lwjgl.glfw.GLFW;
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
@@ -48,10 +55,14 @@ public final class InventoryAgents {
     private boolean hostOpen;
     private long newAgentRequest;
     // A panel edge under the pointer asks for the resize cursor while drawing; the next frame shows it.
-    private static boolean resizeWanted, resizeShown;
+    private static boolean resizeWanted;
+    //? if <26.3 {
+    /*private static boolean resizeShown;
+    *///?}
     // The chat's widest, enough to keep the composer's settings on one row.
     private static final int CHAT_WIDTH = 540;
-    private static long resizeCursor;
+    //? if <26.3
+    //private static long resizeCursor;
 
     /** Where the chat's details sit outside it, in screen coordinates, or null. */
     private int[] details;
@@ -86,11 +97,13 @@ public final class InventoryAgents {
     static void wantResize() { resizeWanted = true; }
 
     private static void showCursor() {
-        if (resizeWanted != resizeShown) {
+        //? if <26.3 {
+        /*if (resizeWanted != resizeShown) {
             if (resizeCursor == 0) resizeCursor = GLFW.glfwCreateStandardCursor(GLFW.GLFW_HRESIZE_CURSOR);
-            GLFW.glfwSetCursor(Minecraft.getInstance().getWindow().getWindow(), resizeWanted ? resizeCursor : 0);
+            GLFW.glfwSetCursor(Minecraft.getInstance().getWindow().handle(), resizeWanted ? resizeCursor : 0);
             resizeShown = resizeWanted;
         }
+        *///?}
         resizeWanted = false;
     }
 
@@ -104,8 +117,8 @@ public final class InventoryAgents {
     public JsonObject developmentState() {
         var saved = new JsonObject();
         saved.addProperty("selected", selected == null ? "" : selected);
-        saved.addProperty("open", supports(Minecraft.getInstance().screen));
-        saved.addProperty("settings", Minecraft.getInstance().screen instanceof TooManyAgentsSettingsScreen);
+        saved.addProperty("open", supports(Minecraft.getInstance().gui.screen()));
+        saved.addProperty("settings", Minecraft.getInstance().gui.screen() instanceof TooManyAgentsSettingsScreen);
         var conversations = new JsonObject();
         chats.forEach((id, screen) -> conversations.add(id, screen.developmentState()));
         saved.add("chats", conversations);
@@ -120,8 +133,8 @@ public final class InventoryAgents {
     public void restoreDevelopmentState(JsonObject saved) {
         var client = Minecraft.getInstance();
         // prepare() establishes the new world's maps before restoring their contents.
-        client.setScreen(new AgentWorkspaceScreen(AgentModels.text(saved, "selected")));
-        prepare(client.screen);
+        client.gui.setScreen(new AgentWorkspaceScreen(AgentModels.text(saved, "selected")));
+        prepare(client.gui.screen());
         if (saved.get("chats") instanceof JsonObject conversations) conversations.entrySet().forEach(entry -> {
             if (!entry.getValue().isJsonObject()) return;
             var screen = chats.computeIfAbsent(entry.getKey(), id -> new AgentChatScreen(access.get(), id));
@@ -149,8 +162,8 @@ public final class InventoryAgents {
             right = null;
         }
         if (saved.has("settings") && saved.get("settings").getAsBoolean()) openModSettings();
-        else prepare(client.screen);
-        if (!saved.has("open") || !saved.get("open").getAsBoolean()) client.setScreen(null);
+        else prepare(client.gui.screen());
+        if (!saved.has("open") || !saved.get("open").getAsBoolean()) client.gui.setScreen(null);
     }
 
     public void forget(String id) {
@@ -186,7 +199,7 @@ public final class InventoryAgents {
 
     private boolean prepare(Screen screen) {
         var client = Minecraft.getInstance();
-        if (screen != client.screen || !supports(screen)) return false;
+        if (screen != client.gui.screen() || !supports(screen)) return false;
         if (world != client.level) {
             chats.values().forEach(AgentChatScreen::removed);drafts.values().forEach(AgentChatScreen::removed);
             world = client.level;
@@ -241,9 +254,12 @@ public final class InventoryAgents {
             rightEdge = form.outerRight();
         } else {
             var inventory = (AbstractContainerScreen<?>) screen;
-            leftEdge = inventory.getGuiLeft();
-            if (screen instanceof InventoryScreen survival && survival.getRecipeBookComponent().isVisible()) leftEdge -= 154;
-            rightEdge = inventory.getGuiLeft() + inventory.getXSize();
+            leftEdge = inventory.getLeftPos();
+            //? if >=26.3 {
+            if (screen instanceof InventoryScreen survival && survival.children().stream().anyMatch(child -> child instanceof RecipeBookComponent<?> book && book.isVisible())) leftEdge -= 154;
+            //?} else
+            //if (screen instanceof InventoryScreen survival && survival.getRecipeBookComponent().isVisible()) leftEdge -= 154;
+            rightEdge = inventory.getLeftPos() + inventory./*? if >=26.1 {*/getImageWidth/*?} else {*//*getXSize*//*?}*/();
             // Keep vanilla effect icons and their tooltips reachable beside the inventory.
             if (!client.player.getActiveEffects().isEmpty()) rightEdge += 36;
         }
@@ -319,25 +335,25 @@ public final class InventoryAgents {
     }
 
     public void openStandalone(String id) {
-        Minecraft.getInstance().setScreen(new AgentWorkspaceScreen(id));
+        Minecraft.getInstance().gui.setScreen(new AgentWorkspaceScreen(id));
     }
 
     /** Opens an agent's composer over the world, on the question it waits on. */
     public void answer(String id) {
-        Minecraft.getInstance().setScreen(new AgentComposerScreen(id, true));
+        Minecraft.getInstance().gui.setScreen(new AgentComposerScreen(id, true));
     }
 
     /** A sneak-click on an agent's body opens its inventory, as on a horse; an agent without one opens its composer over the world. */
     public void sneakClick(String id) {
         var agent = access.get().snapshot(id);
         if (!AgentModels.flag(agent, "minecraftAccess")) {
-            Minecraft.getInstance().setScreen(new AgentComposerScreen(id, AgentOrder.blocked(agent)));
+            Minecraft.getInstance().gui.setScreen(new AgentComposerScreen(id, AgentOrder.blocked(agent)));
             return;
         }
         AgentInventoryScreen.open(access.get(), id, null).whenComplete((unused, failure) -> {
             if (failure != null) Minecraft.getInstance().execute(() -> {
                 var player = Minecraft.getInstance().player;
-                if (player != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(Errors.reasonOr(failure, "Could not open the inventory.")), true);
+                if (player != null) toomanyagents.Compat.tell(player, net.minecraft.network.chat.Component.literal(Errors.reasonOr(failure, "Could not open the inventory.")), true);
             });
         });
     }
@@ -371,7 +387,7 @@ public final class InventoryAgents {
         if (screen instanceof AbstractContainerScreen<?>) return () -> {
             // In creative, the survival inventory opens the creative one.
             var player = Minecraft.getInstance().player;
-            if (player != null) Minecraft.getInstance().setScreen(new InventoryScreen(player));
+            if (player != null) Minecraft.getInstance().gui.setScreen(new InventoryScreen(player));
         };
         return SettingsFormScreen.backTo(screen);
     }
@@ -383,7 +399,7 @@ public final class InventoryAgents {
         Runnable show = () -> {
             if (world != requestWorld || Minecraft.getInstance().level == null) return;
             if (requestParent instanceof AbstractContainerScreen<?>) leaveContainer();
-            Minecraft.getInstance().setScreen(next);
+            Minecraft.getInstance().gui.setScreen(next);
         };
         if (parent instanceof SettingsFormScreen form) form.closeThen(show);
         else show.run();
@@ -415,8 +431,8 @@ public final class InventoryAgents {
     public void newAgent(JsonObject settings) {
         settings = withDefaultProject(settings, access.get());
         var client = Minecraft.getInstance();
-        if (!supports(client.screen)) client.setScreen(new AgentComposerScreen(null, false));
-        if (prepare(client.screen)) draftAgent(settings);
+        if (!supports(client.gui.screen())) client.gui.setScreen(new AgentComposerScreen(null, false));
+        if (prepare(client.gui.screen())) draftAgent(settings);
     }
 
     /** These settings, with the default project when they name none. */
@@ -447,7 +463,7 @@ public final class InventoryAgents {
     /** The waiting ghost became this agent by voice, so its open composer becomes the agent's chat. */
     static void placedBecame(String agentId) {
         var self = instance;
-        if (self == null || self.chat == null || self.chat != placed() || Minecraft.getInstance().screen != self.parent) return;
+        if (self == null || self.chat == null || self.chat != placed() || Minecraft.getInstance().gui.screen() != self.parent) return;
         self.open(agentId);
     }
 
@@ -467,14 +483,14 @@ public final class InventoryAgents {
             else draft.removed();
         }
         if (!shown) return;
-        if (Minecraft.getInstance().screen == self.parent) self.closeChat();
+        if (Minecraft.getInstance().gui.screen() == self.parent) self.closeChat();
         else { self.chat.removed(); self.chat = null; self.right = null; }
     }
 
     /** The open draft's creation settings, while it shows. */
     public static JsonObject shownDraft() {
         var self = instance;
-        if (self == null || self.chat == null || !self.chat.draft() || self.right == null || Minecraft.getInstance().screen != self.parent) return null;
+        if (self == null || self.chat == null || !self.chat.draft() || self.right == null || Minecraft.getInstance().gui.screen() != self.parent) return null;
         return self.chat.creationSettings();
     }
 
@@ -492,10 +508,10 @@ public final class InventoryAgents {
             result.add("draftDefaults", defaults);
             return result;
         }).whenComplete((config, failure) -> client.execute(() -> {
-            if (request != newAgentRequest || client.level != requestWorld || client.screen != requestScreen
+            if (request != newAgentRequest || client.level != requestWorld || client.gui.screen() != requestScreen
                     || world != requestWorld || parent != requestScreen || access.get() != requestAccess) return;
             if (failure != null) {
-                net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(client.getToasts(),
+                net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(client./*? if >=26.2 {*/gui.toastManager()/*?} else {*//*getToasts()*//*?}*/,
                     net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
                     net.minecraft.network.chat.Component.literal("Could not start a new chat"), net.minecraft.network.chat.Component.literal(Errors.sentence(failure)));
                 if (overlay()) parent.onClose();
@@ -516,8 +532,8 @@ public final class InventoryAgents {
     public void showPreview(AgentChatScreen preview, JsonObject updates) {
         var client = Minecraft.getInstance();
         // Always the workspace: an open inventory would otherwise keep its own layout.
-        if (!(client.screen instanceof AgentWorkspaceScreen)) openStandalone(null);
-        if (!prepare(client.screen)) throw new IllegalStateException("The agent view isn't ready");
+        if (!(client.gui.screen() instanceof AgentWorkspaceScreen)) openStandalone(null);
+        if (!prepare(client.gui.screen())) throw new IllegalStateException("The agent view isn't ready");
         sidebar.previewUpdates(updates);
         if (chat != null) chat.removed();
         chat = preview;
@@ -563,7 +579,7 @@ public final class InventoryAgents {
         if (width < 12) return null;
         Pane next = new Pane(screen, x, y, width, height, scale);
         if (old == null || old.screen != screen || old.width != width || old.height != height || old.scale != scale) {
-            screen.init(Minecraft.getInstance(), Math.max(1, (int)(width / scale)), Math.max(1, (int)(height / scale)));
+            screen.init(/*? if <1.21.11 {*//*Minecraft.getInstance(), *//*?}*/Math.max(1, (int)(width / scale)), Math.max(1, (int)(height / scale)));
         }
         if (focus == old && old != null) focus = next;
         if (pressed == old && old != null) pressed = next;
@@ -627,7 +643,7 @@ public final class InventoryAgents {
             left = right = focus = pressed = null; selected = null; chats.clear(); drafts.clear();
             return;
         }
-        boolean open = prepare(client.screen);
+        boolean open = prepare(client.gui.screen());
         // Leaving the agent screens saves open settings, once.
         if (!open && hostOpen) {
             newAgentRequest++;
@@ -641,6 +657,8 @@ public final class InventoryAgents {
     }
 
     private void render(ScreenEvent.Render.Post event) {
+        //? if >=26.3
+        if (resizeWanted) event.getGuiGraphics().requestCursor(CursorTypes.RESIZE_EW);
         showCursor();
         if (!prepare(event.getScreen())) return;
         draw(event.getGuiGraphics(), right, event.getMouseX(), event.getMouseY(), event.getPartialTick());
@@ -651,7 +669,7 @@ public final class InventoryAgents {
     }
 
     /** With no chat open, the empty pane starts an agent in this world or one of the projects used most recently. */
-    private void drawStarts(GuiGraphics g, int mouseX, int mouseY) {
+    private void drawStarts(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         var font = Minecraft.getInstance().font;
         var settings = TooManyAgentsClientSettings.get();
         var projects = new java.util.ArrayList<JsonObject>();
@@ -672,13 +690,13 @@ public final class InventoryAgents {
         for (var project : shown) width = Math.max(width, 12 + font.width(startName(project)));
         int start = left == null ? 8 : left.x + left.width + 12;
         int x = (start + parent.width - width) / 2, y = parent.height / 2 - (shown.size() * 14 + 14) / 2;
-        g.drawString(font, "New agent in", x, y, 0xFF6E6E6E, false);
+        g.text(font, "New agent in", x, y, 0xFF6E6E6E, false);
         y += 14;
         for (var project : shown) {
             boolean over = mouseX >= x - 4 && mouseX < x + width + 4 && mouseY >= y - 3 && mouseY < y + 11;
             if (over) g.fill(x - 4, y - 3, x + width + 4, y + 11, 0x28FFFFFF);
             Draw.project(g, 0xFF000000 | toomanyagents.ProjectColor.rgb(toomanyagents.ProjectColor.of(project)), x, y + 1);
-            g.drawString(font, startName(project), x + 12, y, over ? 0xFFFFFFFF : 0xFFAEB6B5, false);
+            g.text(font, startName(project), x + 12, y, over ? 0xFFFFFFFF : 0xFFAEB6B5, false);
             starts.add(new Start(AgentModels.text(project, "id"), x - 4, y - 3, x + width + 4, y + 11));
             y += 14;
         }
@@ -688,10 +706,14 @@ public final class InventoryAgents {
         return AgentModels.text(project, "kind").equals("world") ? "This world" : AgentModels.text(project, "name");
     }
 
-    private void draw(GuiGraphics graphics, Pane pane, int mouseX, int mouseY, float partialTick) {
+    private void draw(GuiGraphicsExtractor graphics, Pane pane, int mouseX, int mouseY, float partialTick) {
         if (pane == null) return;
-        graphics.flush();
-        var local = new PanelGraphics(graphics, pane);
+        Draw.flush(graphics);
+        //? if >=26.3 {
+        var local = new PanelGraphics(graphics, pane, (int) pane.localX(mouseX), (int) pane.localY(mouseY));
+        //?} else {
+        /*var local = new PanelGraphics(graphics, pane);
+        *///?}
         // The sidebar's face tags and slid-out rows reach far past its own width.
         int width = pane == left ? Minecraft.getInstance().getWindow().getGuiScaledWidth() : pane.screen.width;
         // Docked beside the sidebar, the chat's edges run the screen's full height like the sidebar's.
@@ -699,8 +721,8 @@ public final class InventoryAgents {
         if (pane == right && details != null) local.enableScissor((int) Math.floor(pane.localX(details[0])), 0, width, pane.screen.height);
         else if (pane == right && standalone()) local.enableScissor(0, (int) Math.floor(-pane.y / pane.scale), width, (int) Math.ceil((screenHeight - pane.y) / pane.scale));
         else local.enableScissor(0, 0, width, pane.screen.height);
-        pane.screen.renderWithTooltip(local, (int)pane.localX(mouseX), (int)pane.localY(mouseY), partialTick);
-        local.flush();
+        pane.screen./*? if >=26.1 {*/extractRenderStateWithTooltipAndSubtitles/*?} else {*//*renderWithTooltip*//*?}*/(local, (int)pane.localX(mouseX), (int)pane.localY(mouseY), partialTick);
+        Draw.flush(local);
         local.disableScissor();
     }
 
@@ -731,13 +753,19 @@ public final class InventoryAgents {
         if (pane == left && right != null) {
             focus = right;
             parent.setFocused(null);
-            pane.screen.mouseClicked(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getButton());
+            //? if >=26.3 {
+            pane.screen.mouseClicked(new MouseButtonEvent(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getMouseButtonEvent().buttonInfo()), event.isDoubleClick());
+            //?} else
+            //pane.screen.mouseClicked(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getButton());
             return;
         }
         if (focus != null && focus.screen != pane.screen) focus.screen.setFocused(null);
         focus = pane;
         parent.setFocused(null);
-        pane.screen.mouseClicked(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getButton());
+        //? if >=26.3 {
+        pane.screen.mouseClicked(new MouseButtonEvent(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getMouseButtonEvent().buttonInfo()), event.isDoubleClick());
+        //?} else
+        //pane.screen.mouseClicked(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getButton());
     }
 
     private void release(ScreenEvent.MouseButtonReleased.Pre event) {
@@ -746,15 +774,23 @@ public final class InventoryAgents {
         pressed = null;
         if (pane != null) {
             event.setCanceled(true);
-            pane.screen.mouseReleased(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getButton());
+            //? if >=26.3 {
+            pane.screen.mouseReleased(new MouseButtonEvent(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getMouseButtonEvent().buttonInfo()));
+            //?} else
+            //pane.screen.mouseReleased(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getButton());
         }
     }
 
     private void drag(ScreenEvent.MouseDragged.Pre event) {
         if (!prepare(event.getScreen()) || pressed == null) return;
         event.setCanceled(true);
-        pressed.screen.mouseDragged(pressed.localX(event.getMouseX()), pressed.localY(event.getMouseY()),
+        //? if >=26.3 {
+        pressed.screen.mouseDragged(new MouseButtonEvent(pressed.localX(event.getMouseX()), pressed.localY(event.getMouseY()), event.getMouseButtonEvent().buttonInfo()),
+            event.getDragX() / pressed.scale, event.getDragY() / pressed.scale);
+        //?} else {
+        /*pressed.screen.mouseDragged(pressed.localX(event.getMouseX()), pressed.localY(event.getMouseY()),
             event.getMouseButton(), event.getDragX() / pressed.scale, event.getDragY() / pressed.scale);
+        *///?}
     }
 
     private void scroll(ScreenEvent.MouseScrolled.Pre event) {
@@ -767,36 +803,45 @@ public final class InventoryAgents {
 
     private void key(ScreenEvent.KeyPressed.Pre event) {
         if (!prepare(event.getScreen())) return;
-        int key = event.getKeyCode();
+        int key = event./*? if >=26.3 {*/getKey/*?} else {*//*getKeyCode*//*?}*/();
         // The digit isn't typed: the agent key is still held when its character comes.
         if (keysShown() && !chatClaimsNumbers() && sidebar.shortcut(key)) { event.setCanceled(true); return; }
         // The sidebar types nothing: after a click on it, only Escape is its key, and the rest stay the inventory's.
-        if (focus == null || focus == left && key != GLFW.GLFW_KEY_ESCAPE) return;
+        if (focus == null || focus == left && key != InputConstants.KEY_ESCAPE) return;
         event.setCanceled(true);
         var focused = focus.screen.getFocused();
         // The chat always types.
         boolean text = focused instanceof EditBox || focused instanceof MultiLineEditBox || focus == right && chat != null;
         // The inventory key leaves, as it does in Minecraft's own menus, and so does the key that opened the workspace, unless it is
         // being typed; with the agent key held it leaves from the chat too.
-        boolean leave = Minecraft.getInstance().options.keyInventory.matches(key, event.getScanCode()) || standalone() && workspaceKey.matches(key, event.getScanCode());
+        //? if >=26.3 {
+        boolean leave = Minecraft.getInstance().options.keyInventory.matches(event.getKeyEvent()) || standalone() && workspaceKey.matches(event.getKeyEvent());
+        //?} else
+        //boolean leave = Minecraft.getInstance().options.keyInventory.matches(key, event.getScanCode()) || standalone() && workspaceKey.matches(key, event.getScanCode());
         if ((!text || Composer.keys()) && leave) parent.onClose();
         // Escape dismisses a popup, then anything the chat has open, then leaves the whole screen.
-        else if (key == GLFW.GLFW_KEY_ESCAPE && sidebar.pickerOpen()) sidebar.keyPressed(key, event.getScanCode(), event.getModifiers());
-        else if (key == GLFW.GLFW_KEY_ESCAPE && focus == right && chat != null && chat.consumesEscape()) chat.keyPressed(key, event.getScanCode(), event.getModifiers());
-        else if (key == GLFW.GLFW_KEY_ESCAPE) parent.onClose();
-        else focus.screen.keyPressed(key, event.getScanCode(), event.getModifiers());
+        else if (key == InputConstants.KEY_ESCAPE && sidebar.pickerOpen()) sidebar.keyPressed(/*? if >=26.3 {*/event.getKeyEvent()/*?} else {*//*key, event.getScanCode(), event.getModifiers()*//*?}*/);
+        else if (key == InputConstants.KEY_ESCAPE && focus == right && chat != null && chat.consumesEscape()) chat.keyPressed(/*? if >=26.3 {*/event.getKeyEvent()/*?} else {*//*key, event.getScanCode(), event.getModifiers()*//*?}*/);
+        else if (key == InputConstants.KEY_ESCAPE) parent.onClose();
+        else focus.screen.keyPressed(/*? if >=26.3 {*/event.getKeyEvent()/*?} else {*//*key, event.getScanCode(), event.getModifiers()*//*?}*/);
     }
 
     private void keyReleased(ScreenEvent.KeyReleased.Pre event) {
         if (!prepare(event.getScreen()) || focus == null || focus == left) return;
         event.setCanceled(true);
-        focus.screen.keyReleased(event.getKeyCode(), event.getScanCode(), event.getModifiers());
+        //? if >=26.3 {
+        focus.screen.keyReleased(event.getKeyEvent());
+        //?} else
+        //focus.screen.keyReleased(event.getKeyCode(), event.getScanCode(), event.getModifiers());
     }
 
     private void character(ScreenEvent.CharacterTyped.Pre event) {
         if (!prepare(event.getScreen()) || focus == null || focus == left) return;
         event.setCanceled(true);
-        focus.screen.charTyped(event.getCodePoint(), event.getModifiers());
+        //? if >=26.3 {
+        focus.screen.charTyped(event.getCharacterEvent());
+        //?} else
+        //focus.screen.charTyped(event.getCodePoint(), event.getModifiers());
     }
 
     private void effects(ScreenEvent.RenderInventoryMobEffects event) {
@@ -811,7 +856,7 @@ public final class InventoryAgents {
         result.addProperty("selectedAgent", selected);
         result.addProperty("draft", chat != null && chat.draft());
         var widgets = new JsonArray();
-        if (prepare(Minecraft.getInstance().screen)) {
+        if (prepare(Minecraft.getInstance().gui.screen())) {
             if (left != null) describe(left, "sidebar", result, widgets);
             if (right != null) describe(right, "chat", result, widgets);
             result.addProperty("sidebarOpen", sidebar.openness());
@@ -825,16 +870,16 @@ public final class InventoryAgents {
                 result.addProperty("sidebarCollapsed", TooManyAgentsClientSettings.get().sidebarCollapsed());
             if (parent instanceof AbstractContainerScreen<?> inventory) {
                 var bounds = new JsonObject();
-                bounds.addProperty("x", inventory.getGuiLeft()); bounds.addProperty("y", inventory.getGuiTop());
-                bounds.addProperty("width", inventory.getXSize()); bounds.addProperty("height", inventory.getYSize());
+                bounds.addProperty("x", inventory.getLeftPos()); bounds.addProperty("y", inventory.getTopPos());
+                bounds.addProperty("width", inventory./*? if >=26.1 {*/getImageWidth/*?} else {*//*getXSize*//*?}*/()); bounds.addProperty("height", inventory./*? if >=26.1 {*/getImageHeight/*?} else {*//*getYSize*//*?}*/());
                 var carried = inventory.getMenu().getCarried();
                 bounds.addProperty("carriedCount", carried.getCount());
                 var slots = new JsonArray();
                 for (var slot : inventory.getMenu().slots) {
                     var row = new JsonObject();
                     row.addProperty("index", slot.index);
-                    row.addProperty("x", inventory.getGuiLeft() + slot.x + 8);
-                    row.addProperty("y", inventory.getGuiTop() + slot.y + 8);
+                    row.addProperty("x", inventory.getLeftPos() + slot.x + 8);
+                    row.addProperty("y", inventory.getTopPos() + slot.y + 8);
                     row.addProperty("count", slot.getItem().getCount());
                     row.addProperty("item", net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(slot.getItem().getItem()).toString());
                     slots.add(row);
@@ -866,15 +911,29 @@ public final class InventoryAgents {
                 row.addProperty("active", widget.active); row.addProperty("visible", widget.visible); row.addProperty("focused", widget.isFocused());
                 if (widget instanceof EditBox edit) row.addProperty("text", edit.getValue());
                 if (widget instanceof MultiLineEditBox edit) row.addProperty("text", edit.getValue());
+                //? if >=26.3
+                if (widget instanceof TextArea edit) row.addProperty("text", edit.getValue());
                 widgets.add(row);
             }
             if (child instanceof ContainerEventHandler nested) describeWidgets(nested, pane, name, widgets);
         }
     }
 
-    private static final class PanelGraphics extends GuiGraphics {
+    private static final class PanelGraphics extends GuiGraphicsExtractor {
         private final Pane pane;
-        PanelGraphics(GuiGraphics parent, Pane pane) {
+        //? if >=26.3 {
+        PanelGraphics(GuiGraphicsExtractor parent, Pane pane, int mouseX, int mouseY) {
+            super(Minecraft.getInstance(), Minecraft.getInstance().gameRenderer.gameRenderState().guiRenderState, mouseX, mouseY);
+            this.pane = pane;
+            pose().set(parent.pose());
+            pose().translate(pane.x, pane.y);
+            pose().scale(pane.scale, pane.scale);
+        }
+        // The super constructor sizes its scissor stack, in screen coordinates, before the pane is known.
+        @Override public int guiWidth() { return pane == null ? super.guiWidth() : pane.screen.width; }
+        @Override public int guiHeight() { return pane == null ? super.guiHeight() : pane.screen.height; }
+        //?} else {
+        /*PanelGraphics(GuiGraphicsExtractor parent, Pane pane) {
             super(Minecraft.getInstance(), Minecraft.getInstance().renderBuffers().bufferSource());
             this.pane = pane;
             pose().last().pose().set(parent.pose().last().pose());
@@ -887,6 +946,7 @@ public final class InventoryAgents {
             super.enableScissor((int)Math.floor(pane.x + x * pane.scale), (int)Math.floor(pane.y + y * pane.scale),
                 (int)Math.ceil(pane.x + right * pane.scale), (int)Math.ceil(pane.y + bottom * pane.scale));
         }
+        *///?}
         @Override public boolean containsPointInScissor(int x, int y) {
             return super.containsPointInScissor((int)(pane.x + x * pane.scale), (int)(pane.y + y * pane.scale));
         }

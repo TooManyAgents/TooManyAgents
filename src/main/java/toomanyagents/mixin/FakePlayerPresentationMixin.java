@@ -1,6 +1,9 @@
 package toomanyagents.mixin;
 
-import net.minecraft.network.PacketSendListener;
+//? if >=26.3 {
+import io.netty.channel.ChannelFutureListener;
+//?} else
+//import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,8 +19,13 @@ abstract class FakePlayerPresentationMixin {
     @Inject(method = "send(Lnet/minecraft/network/protocol/Packet;)V", at = @At("HEAD"))
     private void observe(Packet<?> packet, CallbackInfo callback) { capture(packet); }
 
-    @Inject(method = "send(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketSendListener;)V", at = @At("HEAD"))
+    //? if >=26.3 {
+    @Inject(method = "send(Lnet/minecraft/network/protocol/Packet;Lio/netty/channel/ChannelFutureListener;)V", at = @At("HEAD"))
+    private void observe(Packet<?> packet, ChannelFutureListener listener, CallbackInfo callback) { capture(packet); }
+    //?} else {
+    /*@Inject(method = "send(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketSendListener;)V", at = @At("HEAD"))
     private void observe(Packet<?> packet, PacketSendListener listener, CallbackInfo callback) { capture(packet); }
+    *///?}
 
     @Unique
     private void capture(Packet<?> packet) {

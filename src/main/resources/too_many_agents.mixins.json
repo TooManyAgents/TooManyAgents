@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "LevelMixin",
+    "BlockChangesMixin",
     "ServerLevelMixin",
     "ContainerOpenersCounterMixin",
     "EntityTeleportMixin",
@@ -38,11 +39,14 @@
     "AgentWearsDispensedMixin",
     "HuntAgentsGuardianMixin",
     "SunBurnMixin",
+    "AgentCopperStatueMixin",
     "AgentFreezesMixin",
+    "AgentDragMixin",
     "AgentBumpsMixin",
     "AgentDropsMixin",
     "AgentClimbsMixin",
     "AgentDropCostMixin",
+    "AgentWalkLengthMixin",
     "AgentPortalsMixin",
     "AgentEndermanStareMixin",
     "AgentPortalCooldownMixin",
@@ -55,6 +59,9 @@
     "AgentMobCapMixin",
     "AgentSpawnDistanceMixin",
     "AgentDespawnMixin",
+    "PeacefulBodiesMixin",
+    "LegacyEntitiesMixin",
+    "PeacefulBodiesTravelMixin",
     "AgentDragonFightMixin",
     "AgentDragonMixin",
     "AgentDragonTargetsMixin",
@@ -75,7 +82,8 @@
     "GameRendererScreenFailureMixin",
     "LevelRendererPoseMixin",
     "WorldOpenFlowsMixin",
-    "KubeJSLaunchMixin"
+    "KubeJSLaunchMixin",
+    "DevelopmentMouseMixin"
   ],
   "injectors": {
     "defaultRequire": 1

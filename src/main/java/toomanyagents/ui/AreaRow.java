@@ -3,7 +3,7 @@ package toomanyagents.ui;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 
 /** A ward's or station's area: its width and how far it reaches above and below, as captioned steppers side by side. */
@@ -22,7 +22,7 @@ final class AreaRow {
 
     List<AbstractWidget> widgets() { return widgets; }
 
-    void render(GuiGraphics g, Font font) {
-        for (int i = 0; i < 3; i++) g.drawString(font, CAPTIONS[i], x + i * (Stepper.WIDTH + GAP) + 1, y, Panel.INK, false);
+    void render(GuiGraphicsExtractor g, Font font) {
+        for (int i = 0; i < 3; i++) g.text(font, CAPTIONS[i], x + i * (Stepper.WIDTH + GAP) + 1, y, Panel.INK, false);
     }
 }

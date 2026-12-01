@@ -1,10 +1,11 @@
 package toomanyagents.mixin;
 
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.target.DefendVillageTargetGoal;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;
-import net.minecraft.world.entity.animal.IronGolem;
-import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.animal.golem.IronGolem;
+import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -32,11 +33,13 @@ abstract class AgentVillageDefenceMixin {
     private void orAgent(CallbackInfoReturnable<Boolean> callback) {
         if (callback.getReturnValue()) return;
         var box = golem.getBoundingBox().inflate(10, 8, 10);
-        var villagers = golem.level().getNearbyEntities(Villager.class, attackTargeting, golem, box);
+        var level = (ServerLevel) golem.level();
+        var villagers = level.getNearbyEntities(Villager.class, attackTargeting, golem, box);
         if (villagers.isEmpty()) return;
-        for (var agent : AgentPresence.standIns((net.minecraft.server.level.ServerLevel) golem.level())) {
+        for (var agent : AgentPresence.standIns(level)) {
             var body = agent.body;
-            if (!box.intersects(body.getBoundingBox()) || !AgentRules.hunted(body) || !attackTargeting.test(golem, body)) continue;
+            if (!box.intersects(body.getBoundingBox()) || !AgentRules.hunted(body)
+                || !attackTargeting.test(/*? if >=1.21.2 {*/ level, /*?}*/ golem, body)) continue;
             // What its hands did is told of them, and its own blows of its body.
             for (var villager : villagers)
                 if (villager.getPlayerReputation(agent) + villager.getGossips().getReputation(body.getUUID(), type -> true) <= -100) {

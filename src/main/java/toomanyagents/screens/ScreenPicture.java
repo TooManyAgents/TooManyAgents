@@ -12,7 +12,6 @@ import java.util.concurrent.Executors;
 import java.util.zip.DataFormatException;
 import java.util.zip.Inflater;
 import net.minecraft.client.Minecraft;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.lwjgl.stb.STBImage;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -266,7 +265,8 @@ final class ScreenPicture {
     }
 
     private static void send(UUID screen, ScreenStream.Op op, boolean on) {
-        if (Minecraft.getInstance().getConnection() != null) PacketDistributor.sendToServer(new ScreenStream.Message(screen, op, on));
+        var connection = Minecraft.getInstance().getConnection();
+        if (connection != null) connection.send(new ScreenStream.Message(screen, op, on));
     }
 
     static JsonObject json(ScreenView view) {

@@ -37,7 +37,11 @@ public final class SummoningOrb extends ThrowableProjectile {
     SummoningOrb(EntityType<? extends SummoningOrb> type, Level level) { super(type, level); }
 
     public SummoningOrb(LivingEntity caster, int rgb, String spawn, float power, boolean soul) {
-        super(Stations.SUMMONING_ORB.get(), caster, caster.level());
+        //? if >=26.3 {
+        super(Stations.SUMMONING_ORB.get(), caster.getX(), caster.getEyeY() - 0.1F, caster.getZ(), caster.level());
+        setOwner(caster);
+        //?} else
+        //super(Stations.SUMMONING_ORB.get(), caster, caster.level());
         entityData.set(COLOR, rgb);
         this.spawn = spawn;
         entityData.set(FULL, power >= 1);
@@ -56,7 +60,7 @@ public final class SummoningOrb extends ThrowableProjectile {
 
     @Override public void tick() {
         super.tick();
-        if (level().isClientSide) toomanyagents.Contained.run("a summoning orb's trail", this::trail);
+        if (level().isClientSide()) toomanyagents.Contained.run("a summoning orb's trail", this::trail);
         else if (tickCount > LIFETIME) discard();
     }
 

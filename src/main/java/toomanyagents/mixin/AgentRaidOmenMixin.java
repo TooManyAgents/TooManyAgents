@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import toomanyagents.AgentPresence;
 import toomanyagents.AgentRules;
+import toomanyagents.Nbt;
 
 /**
  * An agent with Bad Omen in a village gets Raid Omen, and when that runs out the raid starts, as for a player. Minecraft
@@ -24,8 +25,13 @@ abstract class AgentRaidOmenMixin {
     @Unique private static final String RAID_OMEN_AT = "too_many_agents_raid_omen_at";
 
     @Inject(method = "applyEffectTick", at = @At("HEAD"), cancellable = true)
-    private void forAgent(LivingEntity entity, int amplifier, CallbackInfoReturnable<Boolean> callback) {
+    //? if >=1.21.2 {
+    private void forAgent(ServerLevel level, LivingEntity entity, int amplifier, CallbackInfoReturnable<Boolean> callback) {
+        if (!(entity instanceof Mob body) || !AgentRules.isAgent(body)) return;
+    //?} else {
+    /*private void forAgent(LivingEntity entity, int amplifier, CallbackInfoReturnable<Boolean> callback) {
         if (!(entity instanceof Mob body) || !(body.level() instanceof ServerLevel level) || !AgentRules.isAgent(body)) return;
+    *///?}
         var data = body.getPersistentData();
         if ((Object) this == MobEffects.BAD_OMEN.value()) {
             var at = body.blockPosition();
@@ -45,7 +51,7 @@ abstract class AgentRaidOmenMixin {
         if (data.contains(RAID_OMEN_AT) && standIn != null) {
             // A raid takes its strength from the omen its player has.
             standIn.addEffect(new MobEffectInstance(MobEffects.RAID_OMEN, 1, amplifier));
-            level.getRaids().createOrExtendRaid(standIn, BlockPos.of(data.getLong(RAID_OMEN_AT)));
+            level.getRaids().createOrExtendRaid(standIn, BlockPos.of(Nbt.longValue(data, RAID_OMEN_AT, 0)));
             standIn.removeEffect(MobEffects.RAID_OMEN);
             data.remove(RAID_OMEN_AT);
             callback.setReturnValue(false);

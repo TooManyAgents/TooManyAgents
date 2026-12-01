@@ -5,6 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import io.netty.buffer.Unpooled;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -12,12 +14,15 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.core.SectionPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -47,12 +52,12 @@ final class ScriptColumns {
     void changed(ScriptChunkChangeEvent event) {
         if (event.level != level) return;
         if (event.block != null && sight != null) sight.changed();
-        if (event.block != null && sent.contains(ChunkPos.asLong(event.block))) {
+        if (event.block != null && sent.contains(ChunkPos.pack(event.block))) {
             // Too many changes at once (an explosion, /fill): send the whole chunk again instead.
             if (blocks.size() < CHANGES_PER_FRAME) blocks.add(event.block);
-            else sent.remove(ChunkPos.asLong(event.block));
+            else sent.remove(ChunkPos.pack(event.block));
         }
-        if (event.light != null && sent.contains(event.light.chunk().toLong())) light.add(event.light);
+        if (event.light != null && sent.contains(Compat.key(event.light.chunk()))) light.add(event.light);
     }
 
     /** sight is what the body knows of the ground around it, or null for a body that sees all of it. */
@@ -71,7 +76,7 @@ final class ScriptColumns {
         int z0 = Math.floorDiv(center.getZ() - radius, 16), z1 = Math.floorDiv(center.getZ() + radius, 16);
         for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) wanted.add(new ChunkPos(x, z));
         var middle = body.chunkPosition();
-        wanted.sort(java.util.Comparator.comparingInt(pos -> Math.max(Math.abs(pos.x - middle.x), Math.abs(pos.z - middle.z))));
+        wanted.sort(java.util.Comparator.comparingInt(pos -> pos.getChessboardDistance(middle)));
 
         var removed = new JsonArray();
         var keep = new HashSet<Long>();
@@ -80,12 +85,17 @@ final class ScriptColumns {
         more = false;
         for (var pos : wanted) {
             // getChunkNow never starts a load/generation operation.
-            var chunk = level.getChunkSource().getChunkNow(pos.x, pos.z);
+            //? if >=26.1 {
+            int x = pos.x(), z = pos.z();
+            //?} else
+            //int x = pos.x, z = pos.z;
+            var chunk = level.getChunkSource().getChunkNow(x, z);
             if (chunk == null || !chunk.isLightCorrect() || !level.getWorldBorder().isWithinBounds(pos)) continue;
-            if (sent.contains(pos.toLong())) { keep.add(pos.toLong()); continue; }
+            long key = Compat.key(pos);
+            if (sent.contains(key)) { keep.add(key); continue; }
             if (columns.size() >= NEW_COLUMNS_PER_FRAME) { more = true; continue; }
-            columns.add(pos.x + "," + pos.z, column(level, chunk, nbtBudget, sight));
-            keep.add(pos.toLong());
+            columns.add(x + "," + z, column(level, chunk, nbtBudget, sight));
+            keep.add(key);
         }
         for (long key : sent) if (!keep.contains(key)) removed.add(ChunkPos.getX(key) + "," + ChunkPos.getZ(key));
 
@@ -93,7 +103,7 @@ final class ScriptColumns {
         var changes = new JsonArray();
         var entities = new JsonArray();
         for (var pos : blocks) {
-            long key = ChunkPos.asLong(pos);
+            long key = ChunkPos.pack(pos);
             if (!sent.contains(key) || !keep.contains(key)) continue;
             var state = level.getBlockState(pos);
             var shown = sight == null ? state : sight.shown(level.getChunkAt(pos), pos, state);
@@ -105,9 +115,9 @@ final class ScriptColumns {
         }
         var lights = new JsonArray();
         for (var section : light) {
-            long key = section.chunk().toLong();
+            long key = Compat.key(section.chunk());
             if (!sent.contains(key) || !keep.contains(key)) continue;
-            if (section.y() < level.getMinSection() - 1 || section.y() > level.getMaxSection()) continue;
+            if (section.y() < level.getMinSectionY() - 1 || section.y() > maxSection(level)) continue;
             lights.add(JsonState.object("x", section.x(), "y", section.y(), "z", section.z(),
                 "sky", light(level, section.chunk(), section.y(), LightLayer.SKY),
                 "block", light(level, section.chunk(), section.y(), LightLayer.BLOCK)));
@@ -115,8 +125,8 @@ final class ScriptColumns {
         blocks.clear(); light.clear();
         sent.clear(); sent.addAll(keep);
         return JsonState.object("columns", columns, "removed", removed, "blocks", changes, "blockEntities", entities,
-            "light", lights, "minY", level.getMinBuildHeight(), "worldHeight", level.getHeight(),
-            "dimension", level.dimension().location().toString(), "radius", radius, "more", more);
+            "light", lights, "minY", level.getMinY(), "worldHeight", level.getHeight(),
+            "dimension", level.dimension().identifier().toString(), "radius", radius, "more", more);
     }
 
     private static JsonObject column(ServerLevel level, LevelChunk chunk, ScriptNbt.Budget nbtBudget, GroundSight sight) {
@@ -125,20 +135,25 @@ final class ScriptColumns {
             var surface = GroundSight.surfaces(chunk);
             for (int i = 0; i < sections.length; i++) sections[i] = unseen(level, sections[i], chunk.getPos(), level.getSectionYFromSectionIndex(i), sight, surface);
         }
-        int size = 0;
-        for (var section : sections) size = Math.addExact(size, section.getSerializedSize());
-        if (size > 2 * 1024 * 1024) throw new IllegalStateException("column_wire_limit");
-        var buffer = new FriendlyByteBuf(Unpooled.buffer(size, size));
+        var buffer = new FriendlyByteBuf(Unpooled.buffer(4096, 2 * 1024 * 1024));
         byte[] wire;
         try {
-            for (var section : sections) section.write(buffer);
+            //? if >=1.21.2 {
+            var biomes = level.registryAccess().lookupOrThrow(Registries.BIOME);
+            //?} else
+            //var biomes = level.registryAccess().registryOrThrow(Registries.BIOME);
+            for (var section : sections) write(buffer, section, biomes);
             wire = new byte[buffer.readableBytes()]; buffer.readBytes(wire);
-        } finally { buffer.release(); }
+        } catch (IndexOutOfBoundsException tooLarge) { throw new IllegalStateException("column_wire_limit"); }
+        finally { buffer.release(); }
         var pos = chunk.getPos();
-        var row = JsonState.object("x", pos.x, "z", pos.z, "minY", level.getMinBuildHeight(),
+        //? if >=26.1 {
+        var row = JsonState.object("x", pos.x(), "z", pos.z(), "minY", level.getMinY(),
+        //?} else
+        //var row = JsonState.object("x", pos.x, "z", pos.z, "minY", level.getMinY(),
             "worldHeight", level.getHeight(), "data", Base64.getEncoder().encodeToString(wire));
         var sky = new JsonArray(); var block = new JsonArray();
-        for (int y = level.getMinSection() - 1; y <= level.getMaxSection(); y++) {
+        for (int y = level.getMinSectionY() - 1; y <= maxSection(level); y++) {
             sky.add(light(level, pos, y, LightLayer.SKY));
             block.add(light(level, pos, y, LightLayer.BLOCK));
         }
@@ -161,12 +176,70 @@ final class ScriptColumns {
         return row;
     }
 
+    /**
+     * A section as scripts read it, the same whatever the game version: 1.21.1's network layout. The count is of
+     * non-air blocks plus fluids, then the block states and the biomes, each as bits, palette and length-prefixed longs.
+     */
+    private static void write(FriendlyByteBuf out, LevelChunkSection section, Registry<Biome> biomes) {
+        var states = section.getStates();
+        var distinct = new ArrayList<BlockState>();
+        int[] count = {0};
+        states.count((state, n) -> {
+            distinct.add(state);
+            if (!state.isEmpty()) count[0] += n;
+            if (!state.getFluidState().isEmpty()) count[0] += n;
+        });
+        out.writeShort(count[0]);
+        if (distinct.size() == 1) single(out, Block.getId(distinct.getFirst()));
+        else {
+            var ids = new int[4096];
+            for (int i = 0; i < ids.length; i++) ids[i] = Block.getId(states.get(i & 15, i >> 8, i >> 4 & 15));
+            container(out, ids, 4, 8, ceilLog2(Block.BLOCK_STATE_REGISTRY.size()));
+        }
+        var biomeIds = new int[64];
+        for (int i = 0; i < biomeIds.length; i++) biomeIds[i] = biomes.getId(section.getBiomes().get(i & 3, i >> 4, i >> 2 & 3).value());
+        container(out, biomeIds, 1, 3, ceilLog2(biomes.size()));
+    }
+
+    /** Values as a paletted container: one value alone, else a palette up to indirect bits, else global ids. Longs don't span. */
+    private static void container(FriendlyByteBuf out, int[] values, int fewestBits, int indirect, int global) {
+        var palette = new IntArrayList();
+        var index = new Int2IntOpenHashMap();
+        for (int value : values) if (!index.containsKey(value)) { index.put(value, palette.size()); palette.add(value); }
+        if (palette.size() == 1) { single(out, palette.getInt(0)); return; }
+        int bits = Math.max(fewestBits, ceilLog2(palette.size()));
+        boolean paletted = bits <= indirect;
+        if (!paletted) bits = global;
+        out.writeByte(bits);
+        if (paletted) { out.writeVarInt(palette.size()); for (int id : palette) out.writeVarInt(id); }
+        int perLong = 64 / bits, longs = (values.length + perLong - 1) / perLong;
+        out.writeVarInt(longs);
+        for (int word = 0; word < longs; word++) {
+            long packed = 0;
+            for (int j = 0, i = word * perLong; j < perLong && i < values.length; j++, i++)
+                packed |= (long) (paletted ? index.get(values[i]) : values[i]) << (j * bits);
+            out.writeLong(packed);
+        }
+    }
+
+    /** One value alone: no bits, the value, no longs. */
+    private static void single(FriendlyByteBuf out, int value) { out.writeByte(0); out.writeVarInt(value); out.writeVarInt(0); }
+
+    private static int ceilLog2(int size) { return 32 - Integer.numberOfLeadingZeros(size - 1); }
+
     /** The section as the body knows it: a copy with what it doesn't know turned to rock, or the section itself when it knows all of it. */
     private static LevelChunkSection unseen(ServerLevel level, LevelChunkSection section, ChunkPos chunk, int sectionY, GroundSight sight, int[] surface) {
         int bottom = sectionY << 4;
-        var states = GroundSight.unseen(section.getStates(), bottom, sight.known(chunk.x, sectionY, chunk.z), GroundSight.ground(level, bottom), surface);
+        //? if >=26.1 {
+        var known = sight.known(chunk.x(), sectionY, chunk.z());
+        //?} else
+        //var known = sight.known(chunk.x, sectionY, chunk.z);
+        var states = GroundSight.unseen(section.getStates(), bottom, known, GroundSight.ground(level, bottom), surface);
         return states == section.getStates() ? section : rock(section, states);
     }
+
+    /** The section above the highest, as 1.21.1's exclusive getMaxSection() named it, where light still reaches. */
+    private static int maxSection(ServerLevel level) { return level.getMinSectionY() + level.getSectionsCount(); }
 
     private static LevelChunkSection rock(LevelChunkSection section, PalettedContainer<BlockState> states) {
         var copy = new LevelChunkSection(states, section.getBiomes());
@@ -177,7 +250,7 @@ final class ScriptColumns {
     private static JsonElement light(ServerLevel level, ChunkPos chunk, int sectionY, LightLayer kind) {
         if (kind == LightLayer.SKY && !level.dimensionType().hasSkyLight()) return new JsonPrimitive(0);
         var listener = level.getLightEngine().getLayerListener(kind);
-        var layer = listener.getDataLayerData(SectionPos.of(chunk.x, sectionY, chunk.z));
+        var layer = listener.getDataLayerData(SectionPos.of(chunk, sectionY));
         if (layer != null && layer.isDefinitelyHomogenous()) return new JsonPrimitive(layer.get(0, 0, 0));
         byte[] bytes;
         if (layer != null) bytes = layer.getData();

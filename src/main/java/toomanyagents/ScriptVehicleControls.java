@@ -7,12 +7,13 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.PlayerRideableJumping;
-import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.animal.Pig;
-import net.minecraft.world.entity.animal.horse.AbstractHorse;
-import net.minecraft.world.entity.animal.horse.Llama;
+import net.minecraft.world.entity.animal.pig.Pig;
+import net.minecraft.world.entity.animal.equine.AbstractHorse;
+import net.minecraft.world.entity.animal.equine.Llama;
 import net.minecraft.world.entity.monster.Strider;
-import net.minecraft.world.entity.vehicle.AbstractMinecart;
+//? if >=26.3
+import net.minecraft.world.entity.player.Input;
+import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -66,7 +67,7 @@ public final class ScriptVehicleControls {
         } else if (vehicle instanceof Strider strider) {
             if (!strider.isSaddled()) throw error("vehicle_requires_saddle");
             if (!hands.isHolding(Items.WARPED_FUNGUS_ON_A_STICK)) throw error("vehicle_requires_warped_fungus_on_a_stick");
-        } else if (!(vehicle instanceof AbstractMinecart cart && cart.canBeRidden())) {
+        } else if (!(vehicle instanceof AbstractMinecart cart && cart./*? if >=1.21.2 {*/ isRideable() /*?} else {*/ /*canBeRidden()*//*?}*/)) {
             throw error("vehicle_controls_not_implemented_for_mob");
         }
     }
@@ -96,7 +97,7 @@ public final class ScriptVehicleControls {
     }
 
     private static ScriptVehicleControls current(Entity vehicle) {
-        if (vehicle.level().isClientSide) return null;
+        if (vehicle.level().isClientSide()) return null;
         ScriptVehicleControls controls = OWNED.get(vehicle);
         if (controls == null) return null;
         try {
@@ -111,6 +112,13 @@ public final class ScriptVehicleControls {
             return null;
         }
     }
+
+    //? if >=26.3 {
+    /** Whether an agent drives this mount. A driven mount travels even with NoAI. */
+    public static boolean owned(Entity vehicle) {
+        return !vehicle.level().isClientSide() && OWNED.containsKey(vehicle);
+    }
+    //?}
 
     // Cancel this rejected call only. Once ownership is removed, later native
     // movement is unguarded; a replacement rider must never inherit our fence.
@@ -130,7 +138,7 @@ public final class ScriptVehicleControls {
 
     /** Replaces only the ordinary travel call in this owned mount's aiStep. */
     public static boolean travel(LivingEntity mount, Vec3 originalInput) {
-        ScriptVehicleControls previous = mount.level().isClientSide ? null : OWNED.get(mount);
+        ScriptVehicleControls previous = mount.level().isClientSide() ? null : OWNED.get(mount);
         ScriptVehicleControls controls = current(mount);
         if (controls == null) return sameRider(mount, previous);
         boolean noAi = mount instanceof Mob mob && mob.isNoAi();
@@ -178,7 +186,13 @@ public final class ScriptVehicleControls {
         if (controls == null) return passenger;
         try {
             controls.prepareRider();
-            Mob body = controls.body;
+            //? if >=26.3 {
+            // A player's cart takes only which way they press, turned by where they face.
+            var input = controls.hands;
+            input.setLastClientInput(new Input(controls.forward > 0, controls.forward < 0, controls.left > 0, controls.left < 0, false, false, false));
+            return input;
+            //?} else {
+            /*Mob body = controls.body;
             AgentHands input = controls.hands;
             BlockPos support = body.getBlockPosBelowThatAffectsMyMovement();
             if (!body.level().hasChunkAt(support)) throw error("vehicle_execution_boundary");
@@ -186,7 +200,7 @@ public final class ScriptVehicleControls {
             float oldSpeed = body.getSpeed(), oldForward = body.zza;
             float acceleration;
             try {
-                body.setSpeed((float) body.getAttributeValue(Attributes.MOVEMENT_SPEED));
+                body.setSpeed((float) body.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED));
                 acceleration = body.getFrictionInfluencedSpeed(friction);
             } finally { body.setSpeed(oldSpeed); body.setZza(oldForward); }
             if (!Float.isFinite(acceleration) || !Float.isFinite(friction) || friction <= 0)
@@ -198,11 +212,12 @@ public final class ScriptVehicleControls {
             float drag = body.onGround() ? friction * 0.91F : 0.91F;
             if (!body.shouldDiscardFriction()) input.setDeltaMovement(input.getDeltaMovement().scale(drag));
             return input;
+            *///?}
         } catch (RuntimeException failure) { controls.fail(failure); return passenger; }
     }
 
     public static boolean allowMove(Entity vehicle, Vec3 delta) {
-        ScriptVehicleControls previous = vehicle.level().isClientSide ? null : OWNED.get(vehicle);
+        ScriptVehicleControls previous = vehicle.level().isClientSide() ? null : OWNED.get(vehicle);
         ScriptVehicleControls controls = current(vehicle);
         if (controls == null) return !sameRider(vehicle, previous);
         try { controls.checkBounds(delta, vehicle.getBoundingBox().expandTowards(delta)); return true; }
@@ -210,13 +225,16 @@ public final class ScriptVehicleControls {
     }
 
     public static boolean allowRailTick(AbstractMinecart cart) {
-        ScriptVehicleControls previous = cart.level().isClientSide ? null : OWNED.get(cart);
+        ScriptVehicleControls previous = cart.level().isClientSide() ? null : OWNED.get(cart);
         ScriptVehicleControls controls = current(cart);
         if (controls == null) return !sameRider(cart, previous);
         try {
             // Native moveAlongTrack aligns within a rail cell and its adjacent
             // slope before/after Entity.move. Survey those adjustments too.
-            double reach = Math.max(cart.getMaxSpeedWithRail(), cart.getDeltaMovement().horizontalDistance()) + 1;
+            //? if >=1.21.2 {
+            double reach = Math.max(cart.getBehavior().getMaxSpeed((ServerLevel) cart.level()), cart.getDeltaMovement().horizontalDistance()) + 1;
+            //?} else
+            //double reach = Math.max(cart.getMaxSpeedWithRail(), cart.getDeltaMovement().horizontalDistance()) + 1;
             if (!Double.isFinite(reach) || reach > 8) throw error("vehicle_rail_sweep_limit");
             AABB sweep = cart.getBoundingBox().inflate(reach, 2, reach);
             for (int x : new int[]{-1, 1}) for (int z : new int[]{-1, 1}) for (int y : new int[]{-1, 1})
@@ -228,7 +246,7 @@ public final class ScriptVehicleControls {
     private void checkBounds(Vec3 delta, AABB sweep) {
         ServerLevel level = (ServerLevel) vehicle.level();
         if (!Double.isFinite(delta.x) || !Double.isFinite(delta.y) || !Double.isFinite(delta.z)
-            || sweep.getSize() > 32 || sweep.minY < level.getMinBuildHeight() || sweep.maxY > level.getMaxBuildHeight()
+            || sweep.getSize() > 32 || sweep.minY < level.getMinY() || sweep.maxY > level.getMinY() + level.getHeight()
             || !level.hasChunksAt(BlockPos.containing(sweep.minX, sweep.minY, sweep.minZ),
                 BlockPos.containing(sweep.maxX, sweep.maxY, sweep.maxZ))
             || !level.getWorldBorder().isWithinBounds(sweep))

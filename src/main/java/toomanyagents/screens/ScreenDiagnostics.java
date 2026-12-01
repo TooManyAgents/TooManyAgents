@@ -1,5 +1,6 @@
 package toomanyagents.screens;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
@@ -10,7 +11,6 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
 import net.minecraft.world.phys.Vec3;
-import org.lwjgl.glfw.GLFW;
 
 /** Development checks: screen state, and input through Minecraft's own handlers. Callers guard the world. */
 public final class ScreenDiagnostics {
@@ -303,7 +303,7 @@ public final class ScreenDiagnostics {
 
     public static JsonObject develop(String action, JsonObject request) {
         var mc = Minecraft.getInstance();
-        long window = mc.getWindow().getWindow();
+        long window = mc.getWindow().handle();
         switch (action) {
             case "dev_command" -> {
                 var server = mc.getSingleplayerServer();
@@ -313,7 +313,8 @@ public final class ScreenDiagnostics {
                 server.execute(() -> {
                     var player = server.getPlayerList().getPlayer(playerId);
                     if (System.nanoTime() > deadline || !server.isRunning() || player == null) return;
-                    server.getCommands().performPrefixedCommand(player.createCommandSourceStack().withPermission(4), command);
+                    var source = player.createCommandSourceStack().withPermission(/*? if >=1.21.11 {*/net.minecraft.server.permissions.LevelBasedPermissionSet.OWNER/*?} else {*//*4*//*?}*/);
+                    server.getCommands().performPrefixedCommand(source, command);
                 });
             }
             case "dev_aim" -> mc.player.lookAt(EntityAnchorArgument.Anchor.EYES,
@@ -322,19 +323,34 @@ public final class ScreenDiagnostics {
                 int button = request.has("button") ? request.get("button").getAsInt() : 0;
                 int modifiers = request.has("modifiers") ? request.get("modifiers").getAsInt() : 0;
                 String phase = request.has("phase") ? request.get("phase").getAsString() : "click";
-                if (!phase.equals("release")) mc.mouseHandler.onPress(window, button, GLFW.GLFW_PRESS, modifiers);
-                if (!phase.equals("press")) mc.mouseHandler.onPress(window, button, GLFW.GLFW_RELEASE, modifiers);
+                //? if >=26.3 {
+                // Requests number buttons and modifiers as GLFW does, on every version.
+                var info = new net.minecraft.client.input.MouseButtonInfo(toomanyagents.ui.Keys.glfwButton(button), toomanyagents.ui.Keys.glfwModifiers(modifiers));
+                if (!phase.equals("release")) mc.mouseHandler.onButton(window, info, InputConstants.PRESS);
+                if (!phase.equals("press")) mc.mouseHandler.onButton(window, info, InputConstants.RELEASE);
+                //?} else {
+                /*if (!phase.equals("release")) mc.mouseHandler.onPress(window, button, InputConstants.PRESS, modifiers);
+                if (!phase.equals("press")) mc.mouseHandler.onPress(window, button, InputConstants.RELEASE, modifiers);
+                *///?}
             }
             case "dev_mouse_move" -> {
                 double dx = request.get("x").getAsDouble(), dy = request.get("y").getAsDouble();
                 if (!Double.isFinite(dx) || !Double.isFinite(dy) || Math.abs(dx) > 10000 || Math.abs(dy) > 10000)
                     throw new IllegalArgumentException("Mouse deltas must be finite and at most 10000");
-                mc.mouseHandler.onMove(window, mc.mouseHandler.xpos(), mc.mouseHandler.ypos());
+                //? if >=26.3 {
+                mc.mouseHandler.onMove(window, mc.mouseHandler.xpos(), mc.mouseHandler.ypos(), 0, 0);
+                mc.mouseHandler.onMove(window, mc.mouseHandler.xpos() + dx, mc.mouseHandler.ypos() + dy, dx, dy);
+                //?} else {
+                /*mc.mouseHandler.onMove(window, mc.mouseHandler.xpos(), mc.mouseHandler.ypos());
                 mc.mouseHandler.onMove(window, mc.mouseHandler.xpos() + dx, mc.mouseHandler.ypos() + dy);
+                *///?}
                 mc.mouseHandler.handleAccumulatedMovement();
             }
             case "dev_scroll" -> mc.mouseHandler.onScroll(window, 0, request.get("y").getAsDouble());
-            case "dev_char" -> request.get("text").getAsString().codePoints().forEach(c -> mc.keyboardHandler.charTyped(window, c, 0));
+            //? if >=26.3 {
+            case "dev_char" -> request.get("text").getAsString().codePoints().forEach(c -> mc.keyboardHandler.charTyped(window, new net.minecraft.client.input.CharacterEvent(c)));
+            //?} else
+            //case "dev_char" -> request.get("text").getAsString().codePoints().forEach(c -> mc.keyboardHandler.charTyped(window, c, 0));
             default -> throw new IllegalArgumentException("Unknown screen check " + action);
         }
         return status();

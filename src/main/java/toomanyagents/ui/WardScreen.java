@@ -3,11 +3,13 @@ package toomanyagents.ui;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+//? if >=1.21.9
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import toomanyagents.wards.GuardianWardBlock;
 import toomanyagents.wards.Wards;
@@ -46,22 +48,26 @@ public final class WardScreen extends Screen {
         area.widgets().forEach(this::addRenderableWidget);
     }
 
-    @Override public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float delta) {
-        renderTransparentBackground(g);
+    @Override public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        extractTransparentBackground(g);
         Panel.frame(g, left, top, WIDTH, HEIGHT);
-        g.drawString(font, title, left + 8, top + 6, Panel.INK, false);
+        g.text(font, title, left + 8, top + 6, Panel.INK, false);
         area.render(g, font);
     }
 
-    @Override public boolean keyPressed(int key, int scan, int modifiers) {
+    //? if >=1.21.9 {
+    @Override public boolean keyPressed(KeyEvent event) {
+    //?} else {
+    /*@Override public boolean keyPressed(int key, int scan, int modifiers) {
+    *///?}
         // Like a container, the inventory key closes it, unless a number is being typed.
-        if (!(getFocused() instanceof EditBox) && minecraft.options.keyInventory.matches(key, scan)) { onClose(); return true; }
-        return super.keyPressed(key, scan, modifiers);
+        if (!(getFocused() instanceof EditBox) && minecraft.options.keyInventory.matches(/*? if >=1.21.9 {*/event/*?} else {*//*key, scan*//*?}*/)) { onClose(); return true; }
+        return super.keyPressed(/*? if >=1.21.9 {*/event/*?} else {*//*key, scan, modifiers*//*?}*/);
     }
 
     @Override public boolean isPauseScreen() { return false; }
 
-    @Override public void onClose() { save(() -> minecraft.setScreen(null)); }
+    @Override public void onClose() { save(() -> minecraft.gui.setScreen(null)); }
 
     /** Saves any change, then goes next; a failed save says so above the hotbar. */
     private void save(Runnable next) {
@@ -85,8 +91,8 @@ public final class WardScreen extends Screen {
         access.blockAction(request).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
             var client = Minecraft.getInstance();
             if (error != null) com.mojang.logging.LogUtils.getLogger().warn("Could not save a ward", error);
-            if (error != null && client.player != null) client.player.displayClientMessage(Component.literal("Could not save the ward."), true);
-            if (client.screen == this) next.run();
+            if (error != null && client.player != null) toomanyagents.Compat.tell(client.player, Component.literal("Could not save the ward."), true);
+            if (client.gui.screen() == this) next.run();
         }));
     }
 }

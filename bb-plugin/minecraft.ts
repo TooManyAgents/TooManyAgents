@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { ApiError, PROTOCOL, describe, notFound, object, working, type Session, type Identity, type Agent } from "./protocol.js";
+import { ApiError, PROTOCOL, describe, notFound, object, working, type Session, type Identity, type Agent, type Minecraft } from "./protocol.js";
 import { bbInstanceId } from "./setup.js";
 import { explain } from "./notices.js";
 
@@ -32,6 +32,8 @@ export function minecraftWorlds(bb: BbPluginApi) {
   const players = new Map<string, string>();
   // Each world's agent gamerules, as last reported by its game: a mortal agent's instructions say what dying costs it.
   const rules = new Map<string, Record<string, unknown>>();
+  // The game each world runs in, as last attached: agents' instructions name its version and pack formats.
+  const games = new Map<string, Minecraft>();
 
   function session(worldId: string): Session {
     const live = sessions.get(worldId);
@@ -209,6 +211,7 @@ export function minecraftWorlds(bb: BbPluginApi) {
         throw new ApiError("world_in_use", "Another Minecraft game is using this world with this plugin. Close it first.");
     }
     sessions.set(live.worldId, live);
+    games.set(live.worldId, live.minecraft);
     seen.set(live.worldId, Date.now());
     return !previous || previous.worldSessionId !== live.worldSessionId || previous.connectionId !== live.connectionId;
   }
@@ -391,6 +394,7 @@ export function minecraftWorlds(bb: BbPluginApi) {
     agentRecords,
     players,
     rules,
+    games,
     attach,
     detach,
     identify,

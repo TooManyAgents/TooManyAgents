@@ -35,6 +35,10 @@ public final class ScreenViews {
 
     public static void register(IEventBus modBus) {
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerEntityRenderer(Screens.ENTITY.get(), ScreenRenderer::new));
+        //? if >=26.3 {
+        modBus.addListener((net.neoforged.neoforge.client.event.RegisterPictureInPictureRenderersEvent event) -> event.register(ScreenGui.Page.class, ScreenGui.PageRenderer::new));
+        modBus.addListener((net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent event) -> event.registerPipeline(ScreenView.Texture.SWAP_RED_BLUE));
+        //?}
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> tick());
         ScreenInput.register();
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> ScreenMining.tick());
@@ -83,7 +87,7 @@ public final class ScreenViews {
 
     /** A screen as its entity has it: id, name and owner, with no page. */
     static ScreenIndex.Entry entry(ScreenEntity screen) {
-        return new ScreenIndex.Entry(screen.getUUID(), screen.record(), screen.level().dimension().location().toString(),
+        return new ScreenIndex.Entry(screen.getUUID(), screen.record(), screen.level().dimension().identifier().toString(),
             screen.getPos(), screen.facing().getName(), screen.up().getName(), screen.width(), screen.height(), screen.owner());
     }
 
@@ -115,7 +119,11 @@ public final class ScreenViews {
         if (owner == null) return "no one";
         var connection = Minecraft.getInstance().getConnection();
         var info = connection == null ? null : connection.getPlayerInfo(owner);
-        if (info != null) { knownNames.put(owner, info.getProfile().getName()); return info.getProfile().getName(); }
+        //? if >=26.3 {
+        String online = info == null ? null : info.getProfile().name();
+        //?} else
+        //String online = info == null ? null : info.getProfile().getName();
+        if (online != null) { knownNames.put(owner, online); return online; }
         // Someone who isn't here now: as last seen, or as the host's world remembers them. A name found is kept, since
         // labels ask every frame.
         String known = knownNames.get(owner);
@@ -123,8 +131,13 @@ public final class ScreenViews {
         known = namedInWorld(owner);
         if (known.isBlank()) {
             var server = Minecraft.getInstance().getSingleplayerServer();
-            var cached = server == null || server.getProfileCache() == null ? null : server.getProfileCache().get(owner).orElse(null);
+            //? if >=26.3 {
+            var cached = server == null ? null : server.services().nameToIdCache().get(owner).orElse(null);
+            if (cached != null) known = cached.name();
+            //?} else {
+            /*var cached = server == null || server.getProfileCache() == null ? null : server.getProfileCache().get(owner).orElse(null);
             if (cached != null) known = cached.getName();
+            *///?}
         }
         if (known.isBlank()) return "another player";
         knownNames.put(owner, known);
@@ -223,7 +236,7 @@ public final class ScreenViews {
                 // A screen removed meanwhile closes its view with it.
                 if (error.code.equals("not_found")) return;
                 var player = playerId == null ? null : server.getPlayerList().getPlayer(playerId);
-                if (player != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.Errors.sentence(error.getMessage())), true);
+                if (player != null) toomanyagents.Compat.tell(player, net.minecraft.network.chat.Component.literal(toomanyagents.ui.Errors.sentence(error.getMessage())), true);
             }
         });
     }
@@ -232,7 +245,7 @@ public final class ScreenViews {
         while (failure instanceof java.util.concurrent.CompletionException && failure.getCause() != null) failure = failure.getCause();
         if (failure instanceof ScreenTools.ScreenError error && error.code.equals("not_found")) return;
         var player = Minecraft.getInstance().player;
-        if (player != null && failure.getMessage() != null) player.displayClientMessage(net.minecraft.network.chat.Component.literal(toomanyagents.ui.Errors.sentence(failure.getMessage())), true);
+        if (player != null && failure.getMessage() != null) toomanyagents.Compat.tell(player, net.minecraft.network.chat.Component.literal(toomanyagents.ui.Errors.sentence(failure.getMessage())), true);
     }
 
     /** Breaks a screen the player finished mining. The server checks the player can still reach it and may break it, and only once. */
@@ -264,7 +277,10 @@ public final class ScreenViews {
         var mc = Minecraft.getInstance();
         checkWorld();
         if (mc.level == null || mc.player == null) return;
-        var camera = mc.gameRenderer.getMainCamera().getPosition();
+        //? if >=26.3 {
+        var camera = mc.gameRenderer.mainCamera().position();
+        //?} else
+        //var camera = mc.gameRenderer.getMainCamera().getPosition();
         double keep = (mc.options.getEffectiveRenderDistance() + 1) * 16;
         long now = System.nanoTime();
         // Pages watch their files about once a second, also while the game is paused.

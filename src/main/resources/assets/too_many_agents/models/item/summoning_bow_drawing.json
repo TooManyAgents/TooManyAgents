@@ -1,6 +1,6 @@
 {
   "parent": "too_many_agents:item/summoning_bow",
-  "loader": "neoforge:item_layers",
+  "loader": {"id": "neoforge:item_layers", "optional": true},
   "textures": {
     "layer0": "too_many_agents:item/summoning_bow/drawing",
     "layer1": "too_many_agents:item/summoning_bow/drawing_head_light",

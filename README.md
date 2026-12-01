@@ -20,7 +20,7 @@ Too Many Agents is built on top of [bb](https://github.com/get-bb/bb). The follo
 
 ## Requirements
 
-- Minecraft 1.21.1 with NeoForge 21.1.251+
+- Minecraft 26.3 with NeoForge 26.3.0.118+, or Minecraft 1.21.1 with NeoForge 21.1.251+
 - macOS (Apple silicon or Intel), Windows x64 or Linux x64
 - At least one supported coding agent installed/signed in
 
@@ -38,9 +38,13 @@ tools/build build
 tools/dev --test          # isolated flat test world
 ```
 
-`tools/build` uses a Java 21 `JAVA_HOME`, or finds a JDK in common locations, and
-needs Node.js with npm. The mod JAR is `build/libs/too-many-agents-<version>.jar`. It
-carries BB for every platform in `bb-runtime/platforms.json`: the files they share once,
+`tools/build` uses a `JAVA_HOME` of Java 21 or newer, or finds a JDK in common locations,
+and needs Node.js with npm. Gradle downloads the Java it runs on (25) and the one each
+Minecraft version builds on (21 for 1.21.1, 25 for 26.3) when missing. One source tree
+builds a JAR for each Minecraft version, under the same release number:
+`versions/<minecraft>/build/libs/too-many-agents-<version>+<minecraft>.jar`
+(`tools/build :26.3:build` builds one). Each carries the same plugin and BB, so games of
+both versions share one BB: BB for every platform in `bb-runtime/platforms.json`: the files they share once,
 then each platform's Node and native modules. Nothing in a runtime is compiled, so any
 computer can pack every platform.
 
@@ -78,9 +82,10 @@ it and packages the built plugin and its runtime dependencies with the mod.
 
 ### Releases
 
-Pushing a tag `v<version>` releases the JAR CI built and tested. The GitHub release
-gets the JAR and `update.json`, from which NeoForge tells players a newer version is
-out. The same JAR then goes to the Modrinth and CurseForge projects named in
+Pushing a tag `v<version>` releases the JARs CI built and tested, one for each
+Minecraft version. The GitHub release gets them and `update.json`, from which NeoForge
+tells players a newer version is out. The same JARs then go to the Modrinth and
+CurseForge projects named in
 `gradle.properties`, with their tokens in the repository secrets `MODRINTH_TOKEN` and
 `CURSEFORGE_TOKEN`. `tools/build publishMods -PdryRun` shows what would be uploaded.
 
@@ -289,7 +294,9 @@ whitelist.
 - An operator can give agents any game mode.
 - The agent settings are gamerules: `agentWorkingDistance`, `undoAgentEdits`,
   `agentBodiesPerPlayer`, `agentStationsPerPlayer`, `agentScreensPerPlayer` and
-  `agentArchivedBodiesPerPlayer` among them.
+  `agentArchivedBodiesPerPlayer` among them. Minecraft 26.3 names them as it does its
+  own, `too_many_agents:agent_working_distance` and so on; a world upgraded from 1.21.1
+  keeps the values it had.
 - Agents' camera needs Minecraft's own textures, which a server doesn't have. Setting
   `downloadMinecraftClient = true` in `config/too_many_agents-server.toml` lets the mod
   download the Minecraft client from Mojang for them; that means you, the server's
@@ -302,13 +309,15 @@ See [AGENTS.md](AGENTS.md) for development rules and packaged-JAR verification.
 ```sh
 tools/dev                       # personal client, worlds in run/play/
 tools/dev start alpha           # isolated test client, run/clients/alpha/
+tools/dev start old --target 1.21.1   # a new client plays Minecraft 26.3 unless told otherwise
 tools/dev --test                 # existing guarded test world, run/
 tools/dev list
 tools/dev reload alpha
 tools/dev stop alpha
 ```
 
-Each client has its own world directory, browser profile, logs and BB plugin.
+Each client has its own world directory, browser profile, logs and BB plugin, and keeps
+the Minecraft version of its first game.
 Test clients share one BB per checkout, in `run/dev/bb/`, started from the build's own
 runtime and stopped after the last client; `tools/bb` is its CLI (`tools/bb thread list`).
 The personal client uses your own BB in `~/.too-many-agents/`. Client names use lowercase letters, digits and single hyphens, up to
@@ -319,7 +328,7 @@ edit. The launcher builds first: a failed build leaves the running game open.
 Plugin changes reload only that client's plugin; Java, resources and other game
 changes save and restart that client. Shared tool-schema changes replace both.
 Nothing changed means nothing restarts. Running tool calls can be interrupted by
-a reload and are never automatically replayed. Java uses ordinary Java 21 with
+a reload and are never automatically replayed. Java uses ordinary Java with
 no live class replacement.
 
 Existing agents keep their model context and may retain their original instructions.

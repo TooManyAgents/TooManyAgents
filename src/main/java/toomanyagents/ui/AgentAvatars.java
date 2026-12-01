@@ -9,8 +9,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.resources.Identifier;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
@@ -58,7 +58,7 @@ public final class AgentAvatars {
     public AgentAvatars(IEventBus modBus, Supplier<? extends AgentUiAccess> access) {
         this.access = access;
         modBus.addListener((RegisterGuiLayersEvent event) -> event.registerBelow(VanillaGuiLayers.CHAT,
-            ResourceLocation.fromNamespaceAndPath("too_many_agents", "agent_avatars"), (graphics, tick) -> ContainedDraw.run(graphics.pose(), "drawing agent faces", () -> render(graphics))));
+            Identifier.fromNamespaceAndPath("too_many_agents", "agent_avatars"), (graphics, tick) -> ContainedDraw.run(graphics, "drawing agent faces", () -> render(graphics))));
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
     }
 
@@ -96,14 +96,14 @@ public final class AgentAvatars {
     void locating(String id) { located = id; }
 
     /** Draws an agent's face centered on x, y in GUI units at the strip's scale, whether or not the strip shows it. */
-    void drawFace(GuiGraphics graphics, JsonObject agent, float x, float y) {
+    void drawFace(GuiGraphicsExtractor graphics, JsonObject agent, float x, float y) {
         float scale = InventoryAgents.faceScale();
-        graphics.pose().pushPose();
-        graphics.pose().translate(x, y, 0);
-        graphics.pose().scale(scale, scale, 1);
+        graphics.pose().pushMatrix();
+        Draw.translate(graphics, x, y);
+        Draw.scale(graphics, scale);
         face(graphics, AgentModels.text(agent, "mob"), activity(agent),
             0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")), AgentModels.object(agent, "vitals"), -CELL / 2, -CELL / 2, System.currentTimeMillis());
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     /** Every agent in strip order, including those folded into "+N". */
@@ -114,10 +114,10 @@ public final class AgentAvatars {
 
     static boolean visibleOver(net.minecraft.client.gui.screens.Screen screen) { return screen == null || screen instanceof AgentComposerScreen; }
 
-    private void render(GuiGraphics graphics) {
+    private void render(GuiGraphicsExtractor graphics) {
         var client = Minecraft.getInstance();
         numberedIds = List.of();
-        if (faces.isEmpty() || client.options.hideGui || client.player == null || !visibleOver(client.screen)
+        if (faces.isEmpty() || client.gui.hud.isHidden() || client.player == null || !visibleOver(client.gui.screen())
             || focus == null && !numbered && !TooManyAgentsClientSettings.get().agentFaces()) return;
         float scale = InventoryAgents.faceScale();
         int available = (int) ((graphics.guiHeight() - BOTTOM) / scale) - TOP;
@@ -145,8 +145,8 @@ public final class AgentAvatars {
             shown = new HashSet<>(visible.stream().map(Face::id).toList());
         }
         if (visible.isEmpty() && available < CELL) return;
-        graphics.pose().pushPose();
-        graphics.pose().scale(scale, scale, 1);
+        graphics.pose().pushMatrix();
+        Draw.scale(graphics, scale);
         if (above > 0) { more(graphics, y, above); y += ROW; }
         long now = System.currentTimeMillis();
         Face previous = null;
@@ -170,11 +170,11 @@ public final class AgentAvatars {
             y += ROW;
         }
         if (below > 0) more(graphics, y, below);
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     /** Your voice beside the face of the agent hearing it, as under the crosshair; while transcribing, a light running along a flat line. */
-    private static void voice(GuiGraphics graphics, int x, int middle, float[] levels, long now) {
+    private static void voice(GuiGraphicsExtractor graphics, int x, int middle, float[] levels, long now) {
         int bars = 11, running = (int) (now / 80 % bars);
         for (int i = 0; i < bars; i++) {
             int height = levels == null ? 1 : 1 + Math.round(levels[levels.length - bars + i] * 6);
@@ -184,8 +184,8 @@ public final class AgentAvatars {
     }
 
     /** The sidebar row's mark beside a face: "?" when it wants you, a dot when it has something unread. */
-    static void mark(GuiGraphics graphics, boolean wanting, boolean unread, int x, int middle) {
-        if (wanting) graphics.drawString(Minecraft.getInstance().font, "?", x, middle - 4, 0xFFFFFFFF, true);
+    static void mark(GuiGraphicsExtractor graphics, boolean wanting, boolean unread, int x, int middle) {
+        if (wanting) graphics.text(Minecraft.getInstance().font, "?", x, middle - 4, 0xFFFFFFFF, true);
         else if (unread) {
             // Shadowed as the font shadows white text.
             dot(graphics, x + 1, middle - 1, 0xFF3F3F3F);
@@ -194,18 +194,18 @@ public final class AgentAvatars {
     }
 
     /** The unread mark: a 4x4 dot with its corners cut. */
-    static void dot(GuiGraphics graphics, int x, int y, int color) {
+    static void dot(GuiGraphicsExtractor graphics, int x, int y, int color) {
         graphics.fill(x + 1, y, x + 3, y + 4, color);
         graphics.fill(x, y + 1, x + 1, y + 3, color);
         graphics.fill(x + 3, y + 1, x + 4, y + 3, color);
     }
 
     /** A "+N" cell standing in for folded faces. */
-    private static void more(GuiGraphics graphics, int y, int count) {
+    private static void more(GuiGraphicsExtractor graphics, int y, int count) {
         var font = Minecraft.getInstance().font;
         outline(graphics, EDGE, y, 0x66FFFFFF);
         String more = "+" + count;
-        graphics.drawString(font, more, EDGE + (CELL - font.width(more)) / 2 + 1, y + 5, 0xFFDDDDDD, true);
+        graphics.text(font, more, EDGE + (CELL - font.width(more)) / 2 + 1, y + 5, 0xFFDDDDDD, true);
     }
 
     /** The end of the longest run of faces from start that fits, with a "+N" cell for each folded side. */
@@ -273,30 +273,33 @@ public final class AgentAvatars {
     private static int breath(long now) { return (int) Math.round(150 + 105 * Math.sin(now % 2600 / 2600.0 * 2 * Math.PI)); }
 
     /** One face as the strip draws it; the sidebar draws its faces with this too, so they line up exactly. */
-    static void face(GuiGraphics graphics, String mob, String activity, int color, JsonObject vitals, int x, int y, long now) {
+    static void face(GuiGraphicsExtractor graphics, String mob, String activity, int color, JsonObject vitals, int x, int y, long now) {
         int rgb = color & 0xFFFFFF;
         // The border pixel by pixel, drawn together rather than a draw each.
-        graphics.drawManaged(() -> {
-            if (activity.equals("working")) {
-                int head = (int) (now / 40 % PERIMETER);
-                for (int i = 0; i < PERIMETER; i++) {
-                    int behind = Math.floorMod(head - i, PERIMETER);
-                    int alpha = behind < 10 ? 255 - behind * 20 : 64;
-                    int[] point = perimeter(i, CELL - 1);
-                    graphics.fill(x + point[0], y + point[1], x + point[0] + 1, y + point[1] + 1, alpha << 24 | rgb);
-                }
-            } else if (activity.equals("scripted")) {
-                outline(graphics, x, y, breath(now) << 24 | rgb);
-            } else {
-                outline(graphics, x, y, 0xFF000000 | rgb);
-            }
-        });
+        Draw.managed(graphics, () -> border(graphics, activity, rgb, x, y, now));
         AgentPortraits.render(graphics, mob, x + 1, y + 1, CELL - 2);
-        graphics.drawManaged(() -> vitals(graphics, vitals, x, y));
+        Draw.managed(graphics, () -> vitals(graphics, vitals, x, y));
+    }
+
+    /** A face's border in the project's color: circling while it works, breathing while a script runs. */
+    private static void border(GuiGraphicsExtractor graphics, String activity, int rgb, int x, int y, long now) {
+        if (activity.equals("working")) {
+            int head = (int) (now / 40 % PERIMETER);
+            for (int i = 0; i < PERIMETER; i++) {
+                int behind = Math.floorMod(head - i, PERIMETER);
+                int alpha = behind < 10 ? 255 - behind * 20 : 64;
+                int[] point = perimeter(i, CELL - 1);
+                graphics.fill(x + point[0], y + point[1], x + point[0] + 1, y + point[1] + 1, alpha << 24 | rgb);
+            }
+        } else if (activity.equals("scripted")) {
+            outline(graphics, x, y, breath(now) << 24 | rgb);
+        } else {
+            outline(graphics, x, y, 0xFF000000 | rgb);
+        }
     }
 
     /** A mortal body's food as the face's bottom edge, with its health just above. */
-    private static void vitals(GuiGraphics graphics, JsonObject vitals, int x, int y) {
+    private static void vitals(GuiGraphicsExtractor graphics, JsonObject vitals, int x, int y) {
         if (!vitals.has("health")) return;
         float health = vitals.get("health").getAsFloat() / Math.max(1, vitals.get("maxHealth").getAsFloat());
         float food = vitals.get("food").getAsFloat() / 20;
@@ -306,7 +309,7 @@ public final class AgentAvatars {
     }
 
     /** Two darker cells behind a face, standing for the child threads folded under it. */
-    static void stack(GuiGraphics graphics, int color, int x, int y) {
+    static void stack(GuiGraphicsExtractor graphics, int color, int x, int y) {
         int dim = 0xFF000000 | (color >> 17 & 0x7F) << 16 | (color >> 9 & 0x7F) << 8 | (color >> 1 & 0x7F);
         for (int offset = 4; offset > 0; offset -= 2) {
             graphics.fill(x + offset, y + offset, x + offset + CELL, y + offset + CELL, 0xFF1A1A1A);
@@ -322,7 +325,7 @@ public final class AgentAvatars {
         return new int[] {0, side - (i - 3 * side)};
     }
 
-    private static void outline(GuiGraphics graphics, int x, int y, int color) {
+    private static void outline(GuiGraphicsExtractor graphics, int x, int y, int color) {
         graphics.fill(x, y, x + CELL, y + 1, color);
         graphics.fill(x, y + CELL - 1, x + CELL, y + CELL, color);
         graphics.fill(x, y + 1, x + 1, y + CELL - 1, color);

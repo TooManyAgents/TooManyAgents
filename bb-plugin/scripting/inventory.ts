@@ -56,6 +56,8 @@ const CLICK_TYPES = ['PICKUP', 'QUICK_MOVE', 'SWAP', 'CLONE', 'THROW'];
 const STORAGE = ['generic', 'chest', 'dispenser', 'ender_chest', 'shulker_box', 'hopper', 'container', 'dropper',
   'trapped_chest', 'barrel', ...['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray',
     'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'].map(color => `${color}_shulker_box`)];
+// 26.3's copper chests, of every age and waxed or not, are chests too.
+const storageBlock = (name: string) => STORAGE.includes(name) || name.endsWith('copper_chest');
 const MAX_CLICKS = 8192;
 const failure = (code: string, message: string) => Object.assign(new Error(message), { name: 'InventoryError', code });
 const requireValue: (test: unknown, code: string, message: string) => asserts test = (test, code, message) => { if (!test) throw failure(code, message); };
@@ -343,7 +345,8 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
     requireValue(item && typeof item === 'object', 'InvalidItem', input == null ? `equip needs an Item or an item name, got ${input}: did a find match nothing?` : typeof input === 'object' ? `equip needs an inventory Item, got ${item}` : `no ${input} in the inventory to equip`);
     equipmentSlot(destination); // Validate before moving a cursor or closing a menu.
     const playerItem = bot.inventory.slots[item.slot as number] === item;
-    if (playerItem && destination !== 'hand' && item.slot === equipmentSlot(destination)) return;
+    // Already there, or the same item is: as on the hotbar for the hand, it is worn as it is.
+    if (destination !== 'hand' && (playerItem && item.slot === equipmentSlot(destination) || sameStack(item, bot.inventory.slots[equipmentSlot(destination)]))) return;
     const armor = ['head', 'torso', 'legs', 'feet'].includes(destination);
     const sourceHidden = playerItem && !check(ctx).slots.some(entry => entry.inventorySlot === inventorySlot(item!.slot as number));
     if (bot.currentWindow && (armor || sourceHidden)) {
@@ -453,7 +456,7 @@ export function installInventory(bot: Bot, { action, snapshot, decodeItem, Item,
     const kind = target?.constructor?.name;
     if (kind === 'Block' && /furnace$|^smoker$/.test(target.name))
       return Promise.reject(failure('NotContainer', `a ${target.name} is opened with bot.openFurnace(block): putInput, putFuel and takeOutput work it`));
-    if (kind !== 'Entity' && !(kind === 'Block' && STORAGE.includes(target.name)))
+    if (kind !== 'Entity' && !(kind === 'Block' && storageBlock(target.name)))
       return Promise.reject(failure('NotContainer', kind === 'Block' ? `${target.name} is not a storage block that openContainer opens` : 'containerToOpen is neither a block nor an entity'));
     return open(target, direction, cursorPos, kind === 'Entity', true);
   };

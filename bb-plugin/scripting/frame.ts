@@ -60,9 +60,10 @@ export interface Frame {
 export type FrameChanges = Omit<Partial<Frame>, 'entities'> & { unchanged: (keyof Frame)[]; entities: (EntityObservation | number)[] };
 
 export interface InitialFrame extends Frame {
-  itemRegistries: { items: (string | null)[]; stackSizes?: number[]; references: Record<string, string[]> };
+  /** The game's Minecraft version, as the world said when it attached. */
+  version: string;
+  itemRegistries: { items: (string | null)[]; references: Record<string, string[]> };
   /** The server's crafting recipes when the script began. */
   recipes: ServerRecipe[];
-  ownBlocks: unknown;
   registryCodecs: unknown;
 }

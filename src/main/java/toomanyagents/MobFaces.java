@@ -7,17 +7,22 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.network.chat.Component;
+//? if >=1.21.9
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.contents.PlainTextContents;
 import net.minecraft.network.chat.contents.TranslatableContents;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /**
  * Each mob's 8x8 face, as a glyph in the faces font for chat. The font is the list of
  * faces, read once from the mod's own assets so the server knows it too.
  */
 public final class MobFaces {
-    private static final ResourceLocation FONT = ResourceLocation.fromNamespaceAndPath("too_many_agents", "faces");
+    //? if >=1.21.9 {
+    private static final FontDescription FONT = new FontDescription.Resource(Identifier.fromNamespaceAndPath("too_many_agents", "faces"));
+    //?} else
+    //private static final Identifier FONT = Identifier.fromNamespaceAndPath("too_many_agents", "faces");
     private static final String PREFIX = "too_many_agents:gui/mob_face/", PAD = "";
     private static final Map<String, String> GLYPHS = load();
 
@@ -45,7 +50,7 @@ public final class MobFaces {
 
     /** Faces are drawn for vanilla mobs and our own, so another mod's mob of the same name gets none. */
     private static String name(String mob) {
-        var id = ResourceLocation.tryParse(mob);
+        var id = Identifier.tryParse(mob);
         if (id == null || !id.getNamespace().equals("minecraft") && !id.getNamespace().equals("too_many_agents")) return "";
         return id.getPath();
     }

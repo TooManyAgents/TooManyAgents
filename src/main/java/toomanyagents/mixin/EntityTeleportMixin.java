@@ -5,15 +5,18 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import java.util.Set;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.RelativeMovement;
-import net.minecraft.world.level.portal.DimensionTransition;
+import net.minecraft.world.entity.Relative;
+import net.minecraft.world.level.portal.TeleportTransition;
 import org.spongepowered.asm.mixin.Mixin;
 import toomanyagents.ScriptForcedMoveEvent;
 
 @Mixin(Entity.class)
 abstract class EntityTeleportMixin {
-    @WrapMethod(method = "changeDimension(Lnet/minecraft/world/level/portal/DimensionTransition;)Lnet/minecraft/world/entity/Entity;")
-    private Entity observeSameLevelTransition(DimensionTransition transition, Operation<Entity> original) {
+    //? if >=1.21.2 {
+    @WrapMethod(method = "teleport(Lnet/minecraft/world/level/portal/TeleportTransition;)Lnet/minecraft/world/entity/Entity;")
+    //?} else
+    //@WrapMethod(method = "changeDimension(Lnet/minecraft/world/level/portal/TeleportTransition;)Lnet/minecraft/world/entity/Entity;")
+    private Entity observeSameLevelTransition(TeleportTransition transition, Operation<Entity> original) {
         var entity = (Entity) (Object) this;
         if (transition.newLevel() != entity.level()) return original.call(transition);
         // Preserve the actual nullable/replacement result, not a derived boolean.
@@ -33,11 +36,21 @@ abstract class EntityTeleportMixin {
         });
     }
 
-    @WrapMethod(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FF)Z")
+    //? if >=26.3 {
+    @WrapMethod(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FFZ)Z")
     private boolean observeSameLevel(ServerLevel level, double x, double y, double z,
-                                     Set<RelativeMovement> relative, float yaw, float pitch, Operation<Boolean> original) {
+                                     Set<Relative> relative, float yaw, float pitch, boolean resetCamera, Operation<Boolean> original) {
+        var entity = (Entity) (Object) this;
+        if (entity.level() != level) return original.call(level, x, y, z, relative, yaw, pitch, resetCamera);
+        return ScriptForcedMoveEvent.observe(entity, () -> original.call(level, x, y, z, relative, yaw, pitch, resetCamera));
+    }
+    //?} else {
+    /*@WrapMethod(method = "teleportTo(Lnet/minecraft/server/level/ServerLevel;DDDLjava/util/Set;FF)Z")
+    private boolean observeSameLevel(ServerLevel level, double x, double y, double z,
+                                     Set<Relative> relative, float yaw, float pitch, Operation<Boolean> original) {
         var entity = (Entity) (Object) this;
         if (entity.level() != level) return original.call(level, x, y, z, relative, yaw, pitch);
         return ScriptForcedMoveEvent.observe(entity, () -> original.call(level, x, y, z, relative, yaw, pitch));
     }
+    *///?}
 }

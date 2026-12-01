@@ -1,6 +1,5 @@
 import type { Bot, Entity as ObservedEntity, Window, ScriptGlobals, Item as ObservedItem, Block as ObservedBlock, Game, Experience, AgentInfo } from './api/index.js';
 import type { Frame, FrameChanges, InitialFrame, EntityObservation, Point, MetadataFrame, StackObservation } from './frame.js';
-import { withOwnBlocks } from './own-registry.mjs';
 import { emitWindow, createWindowFactory } from './windows.js';
 import { createParticleClass } from './particle.js';
 import { createChunkClass } from './chunks.js';
@@ -8,7 +7,6 @@ import { installColumns } from './columns.js';
 import { installBossBars } from './boss-bars.js';
 import { installScoreboards } from './scoreboard.js';
 import { Vec3 } from 'vec3';
-import data from 'minecraft-version-data';
 import { createBlockClass } from './blocks.js';
 import { createItemClass, fromNotch } from './items.js';
 import { decodeItemTransport } from 'minecraft-item-transport';
@@ -65,7 +63,7 @@ function mergeEntityMetadata(entity: ObservedEntity, frames: MetadataFrame[] | u
 
 export function createBot(initial: InitialFrame) {
   if (!initial.registryCodecs) throw new Error('Native registry codecs are missing');
-  const registry = createRegistry(withOwnBlocks(data, initial.ownBlocks, initial.itemRegistries.items, initial.itemRegistries.stackSizes), initial.registryCodecs);
+  const registry = createRegistry(__mcGameData, initial.registryCodecs);
   const biomeNames = initial.itemRegistries.references['minecraft:worldgen/biome'];
   if (!Array.isArray(biomeNames) || biomeNames.length !== registry.biomesArray.length
     || biomeNames.some((name, id) => registry.biomesArray[id].name !== name.replace(/^minecraft:/, '')))
@@ -137,7 +135,7 @@ export function createBot(initial: InitialFrame) {
   const core = {
     registry: { attributesByName, biomesByName, blockLoot, blocksByName, effects, effectsByName, enchantmentsByName,
       entitiesByName, entityLoot, foodsByName, items, itemsByName, particles },
-    version: '1.21.1',
+    version: initial.version,
     // Component holder IDs belong to this world's registries
     nativeRegistries: initial.itemRegistries.references,
     entities: {} as Record<number, ObservedEntity>,

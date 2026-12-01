@@ -21,8 +21,7 @@ public final class BodyFishingHook extends FishingHook {
     static final DeferredRegister<EntityType<?>> ENTITIES = DeferredRegister.create(Registries.ENTITY_TYPE, "too_many_agents");
     static final DeferredHolder<EntityType<?>, EntityType<BodyFishingHook>> TYPE = ENTITIES.register("fishing_bobber",
         () -> EntityType.Builder.<BodyFishingHook>of(BodyFishingHook::new, MobCategory.MISC)
-            .sized(0.25F, 0.25F).clientTrackingRange(4).updateInterval(5).noSave().noSummon()
-            .build("too_many_agents:fishing_bobber"));
+            .sized(0.25F, 0.25F).clientTrackingRange(4).updateInterval(5).noSave().noSummon().build(Compat.entityId("fishing_bobber")));
 
     private Mob body;
     private Player visualOwner;
@@ -40,7 +39,7 @@ public final class BodyFishingHook extends FishingHook {
 
     @Override
     protected boolean canHitEntity(Entity target) {
-        var visible = level().isClientSide ? getOwner() : body;
+        var visible = level().isClientSide() ? getOwner() : body;
         return target != visible && (visible == null || !target.isPassengerOfSameVehicle(visible)) && super.canHitEntity(target);
     }
 
@@ -51,7 +50,7 @@ public final class BodyFishingHook extends FishingHook {
 
     @Override
     public Player getPlayerOwner() {
-        if (!level().isClientSide) return super.getPlayerOwner();
+        if (!level().isClientSide()) return super.getPlayerOwner();
         if (!(getOwner() instanceof LivingEntity visible)) return null;
         return visualOwner = TooManyAgentsClient.fishingOwner(this, visualOwner, visible);
     }

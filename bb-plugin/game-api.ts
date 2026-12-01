@@ -1,4 +1,4 @@
-import type { BbPluginApi } from "@get-bb/plugin-sdk";
+import type { BbPluginApi, PluginAgentToolContext, PluginAgentToolResult } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type { MinecraftAgents } from "./agents.js";
 import type { MinecraftProjects } from "./projects.js";
@@ -13,6 +13,7 @@ import { capped } from "./notices.js";
 import { modesFor } from "./session-auto.js";
 import {
   ApiError,
+  MINECRAFT_VERSIONS,
   PROTOCOL,
   MAX_BODY_BYTES,
   describe,
@@ -23,6 +24,7 @@ import {
   uuid,
   working,
   type Args,
+  type Minecraft,
   type ObjectValue,
   type Sdk,
 } from "./protocol.js";
@@ -53,6 +55,17 @@ async function discoverReasoning(bb: BbPluginApi, listed: Listed, data: ObjectVa
 }
 
 /** Why BB could not transcribe, as the player reads it. BB's own words carry an HTTP status and the service's internals. */
+/** The game a world says it runs in, refused when this plugin doesn't play that version. A version's hotfixes, 26.3.1 for 26.3, play as it does. */
+function minecraft(value: unknown): Minecraft {
+  const game = object(value, "minecraft");
+  const version = string(game.version, "minecraft.version");
+  if (!MINECRAFT_VERSIONS.some((plays) => version === plays || version.startsWith(`${plays}.`)))
+    throw new ApiError("unsupported_minecraft_version",
+      `This plugin plays Minecraft ${MINECRAFT_VERSIONS.join(" and ")}; this game is ${version}.`);
+  return { version, resourcePack: object(game.resourcePack, "minecraft.resourcePack"),
+    kubejs: typeof game.kubejs === "string" ? game.kubejs : null };
+}
+
 function voiceFailure(error: unknown): string {
   const status = Number(/^HTTP (\d+)/.exec(describe(error))?.[1]);
   // No service is on, signed in or chosen.
@@ -78,6 +91,7 @@ export function registerGameApi(
   projects: MinecraftProjects,
   checkVersion: (data: ObjectValue) => void,
   stopScript: (threadId: string) => Promise<void>,
+  devTools?: Map<string, (args: unknown, ctx: PluginAgentToolContext) => Promise<PluginAgentToolResult>>,
 ) {
   const chat = chatAssets(bb);
   const composer = composerSuggestions(bb);
@@ -280,6 +294,7 @@ export function registerGameApi(
           worldSessionId: uuid(data.worldSessionId, "worldSessionId"),
           callbackUrl: loopbackUrl(data.callbackUrl),
           callbackToken: string(data.callbackToken, "callbackToken"),
+          minecraft: minecraft(data.minecraft),
         });
         if (joined) {
           // Conversations may have moved between plugin instances since this world was last open.
@@ -381,6 +396,13 @@ export function registerGameApi(
           threadId: threadId(),
           interactionId: string(data.interactionId, "interactionId"),
         });
+      // tools/game's tool calls in a development game (Java sends them only there): the tool runs as its agent's own call.
+      case "dev.tool": {
+        const run = devTools?.get(string(data.tool, "tool"));
+        if (!run) throw new ApiError("unknown_operation", `Unknown operation ${op}`);
+        const thread = await bb.sdk.threads.get({ threadId: string(requireAgent().threadId, "threadId") });
+        return run(data.arguments ?? {}, { threadId: thread.id, projectId: thread.projectId, signal: new AbortController().signal });
+      }
       default:
         throw new ApiError("unknown_operation", `Unknown operation ${op}`);
     }

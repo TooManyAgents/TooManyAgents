@@ -9,7 +9,8 @@ import net.minecraft.world.entity.boss.enderdragon.phases.DragonHoldingPatternPh
 import net.minecraft.world.entity.boss.enderdragon.phases.DragonLandingApproachPhase;
 import net.minecraft.world.entity.boss.enderdragon.phases.DragonSittingScanningPhase;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.Level;
+//? if <26.3
+//import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import toomanyagents.AgentPresence;
@@ -18,9 +19,12 @@ import toomanyagents.AgentPresence;
 @Mixin({DragonHoldingPatternPhase.class, DragonLandingApproachPhase.class, DragonSittingScanningPhase.class})
 abstract class AgentDragonTargetsMixin {
     @WrapOperation(method = {"findNewTarget", "doServerTick"}, at = @At(value = "INVOKE",
-        target = "Lnet/minecraft/world/level/Level;getNearestPlayer(Lnet/minecraft/world/entity/ai/targeting/TargetingConditions;Lnet/minecraft/world/entity/LivingEntity;DDD)Lnet/minecraft/world/entity/player/Player;"))
-    private Player orAgent(Level level, TargetingConditions conditions, LivingEntity dragon, double x, double y, double z, Operation<Player> original) {
+        //? if >=26.3 {
+        target = "Lnet/minecraft/server/level/ServerLevel;getNearestPlayer(Lnet/minecraft/world/entity/ai/targeting/TargetingConditions;Lnet/minecraft/world/entity/LivingEntity;DDD)Lnet/minecraft/world/entity/player/Player;"))
+        //?} else
+        //target = "Lnet/minecraft/world/level/Level;getNearestPlayer(Lnet/minecraft/world/entity/ai/targeting/TargetingConditions;Lnet/minecraft/world/entity/LivingEntity;DDD)Lnet/minecraft/world/entity/player/Player;"))
+    private Player orAgent(/*? if >=26.3 {*/ ServerLevel /*?} else {*/ /*Level*//*?}*/ level, TargetingConditions conditions, LivingEntity dragon, double x, double y, double z, Operation<Player> original) {
         var player = original.call(level, conditions, dragon, x, y, z);
-        return level instanceof ServerLevel server ? AgentPresence.nearest(server, player, x, y, z, body -> conditions.test(dragon, body)) : player;
+        return level instanceof ServerLevel server ? AgentPresence.nearest(server, player, x, y, z, body -> conditions.test(/*? if >=26.3 {*/ server, /*?}*/ dragon, body)) : player;
     }
 }

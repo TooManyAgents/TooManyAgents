@@ -5,7 +5,6 @@ import com.google.gson.JsonObject;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Mob;
 import net.minecraft.world.phys.Vec3;
 
 final class Observations {
@@ -70,7 +69,7 @@ final class Observations {
             var effects = new JsonObject();
             for (var effect : living.getActiveEffects()) {
                 int id = BuiltInRegistries.MOB_EFFECT.getId(effect.getEffect().value());
-                effects.add(Integer.toString(id), JsonState.object("id", id, "name", effect.getEffect().unwrapKey().map(key -> key.location().getPath()).orElse(""), "amplifier", effect.getAmplifier(),
+                effects.add(Integer.toString(id), JsonState.object("id", id, "name", effect.getEffect().unwrapKey().map(key -> key.identifier().getPath()).orElse(""), "amplifier", effect.getAmplifier(),
                     "duration", effect.getDuration()));
             }
             result.add("effects", effects);
@@ -78,13 +77,10 @@ final class Observations {
         var saved = entity.getPersistentData();
         if (entity instanceof LivingEntity living && AgentRules.isAgent(living)) {
             var agent = new JsonObject();
-            agent.addProperty("id", saved.getString("too_many_agents_agent"));
+            agent.addProperty("id", Nbt.string(saved, "too_many_agents_agent"));
             if (entity.getCustomName() != null) agent.addProperty("name", entity.getCustomName().getString());
-            if (entity instanceof Mob mob) {
-                agent.addProperty("navigationDone", mob.getNavigation().isDone());
-            }
-            var owner = entity.getServer() == null ? null : AgentHands.owner(entity);
-            if (owner != null) agent.addProperty("owner", toomanyagents.stations.Stations.ownerName(entity.getServer(), owner));
+            var owner = entity.level().getServer() == null ? null : AgentHands.owner(entity);
+            if (owner != null) agent.addProperty("owner", toomanyagents.stations.Stations.ownerName(entity.level().getServer(), owner));
             result.add("agent", agent);
         }
         return result;

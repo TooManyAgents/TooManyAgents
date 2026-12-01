@@ -8,7 +8,7 @@ type ItemRegistry = {
   enchantmentsByName: Record<string, { name: string }>;
 };
 
-// Plain build-time minecraft-data fields: itemsArray and
+// The game's tables in minecraft-data's shapes: itemsArray and
 // enchantmentsByName. No host dependencies or guest module loader.
 //
 // Native observations enter through fromNotch with the 1.21.1 decoded Slot
@@ -283,5 +283,9 @@ export function fromNotch (Item: ReturnType<typeof createItemClass>, networkItem
       if (item.components) {
         for (const component of item.components) item.componentMap.set(component.type, component)
       }
+      // A stack's own max_stack_size is what the game holds it to; without one at all it doesn't stack.
+      const max = item.componentMap.get('max_stack_size')?.data
+      if (Number.isInteger(max)) item.stackSize = max
+      else if (item.removedComponents?.some((component: Dynamic) => component.type === 'max_stack_size')) item.stackSize = 1
       return item
     }

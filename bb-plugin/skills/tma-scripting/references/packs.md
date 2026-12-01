@@ -11,7 +11,7 @@ return result;
 
 Other running scripts, your idle script included, keep the old recipes until they start again.
 
-Layout for 1.21.1. Folder names are singular: 1.20's `recipes/`, `loot_tables/`, `functions/` and the like are ignored without an error.
+Folder names are singular: 1.20's `recipes/`, `loot_tables/`, `functions/` and the like are ignored without an error.
 
 ```
 packs/cheap_torches/
@@ -28,7 +28,7 @@ The pack's name is its folder's (or `name`): 1-64 of `a-z 0-9 _ - .`, starting w
 
 - **`reopen`** files (worldgen, dimensions, enchantments, damage types and other registries) load when the player who spawned you next leaves and opens the world. Tell them, and that Minecraft then warns once that the world uses experimental settings, which is expected.
 - **Tags** add to the same tag from vanilla and other packs; `"replace": true` replaces them. One entry that doesn't resolve breaks the whole tag for everyone, vanilla's entries included, so write any entry you aren't sure of as `{ "id": "minecraft:x", "required": false }`. That includes anything your pack adds under `reopen`, until the world reopens.
-- **Adding drops** to a vanilla loot table: you can't read vanilla's files, so don't rewrite them. Add a table of your own with a loot modifier in `data/<namespace>/loot_modifiers/<name>.json` (plural: the folder is NeoForge's): `{ "type": "neoforge:add_table", "conditions": [{ "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:entities/zombie" }], "table": "<namespace>:<your table>" }`, listed in `data/neoforge/loot_modifiers/global_loot_modifiers.json` as `{ "replace": false, "entries": ["<namespace>:<name>"] }`.
+- **Adding drops** to a vanilla loot table: you can't read vanilla's files, so don't rewrite them. Add a table of your own with a loot modifier in `data/<namespace>/loot_modifiers/<name>.json` (plural: the folder is NeoForge's): `{ "type": "neoforge:add_table", "conditions": [{ "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:entities/zombie" }], "table": "<namespace>:<your table>" }`, on Minecraft 1.21.1 also listed in `data/neoforge/loot_modifiers/global_loot_modifiers.json` as `{ "replace": false, "entries": ["<namespace>:<name>"] }` (26.3 loads every file in that folder, and refuses that list).
 - **Removing a recipe** (or loot table, advancement): override its id with `{ "neoforge:conditions": [{ "type": "neoforge:false" }] }`.
 - **Functions** are checked only for syntax, so a missing name inside a command fails only when it runs: test with `await bot.command('function <namespace>:<name>')`. Functions in `#minecraft:load` run after every reload, `#minecraft:tick` every tick.
 - **Structures** saved in this world with a structure block override a pack's with the same id: use your own namespace.
@@ -37,7 +37,7 @@ The pack's name is its folder's (or `name`): 1-64 of `a-z 0-9 _ - .`, starting w
 
 ## KubeJS
 
-When the player who spawned you has KubeJS (2101, for 1.21.1) installed, a pack may carry KubeJS files beside `data/`; without it, such a pack is refused. New blocks and items need it.
+When the player who spawned you has KubeJS installed (your instructions say so), a pack may carry KubeJS files beside `data/`; without it, such a pack is refused. New blocks and items need it.
 
 ```
 packs/ruby/

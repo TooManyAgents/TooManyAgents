@@ -8,6 +8,7 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gameevent.GameEvent;
@@ -25,20 +26,20 @@ public final class ScreenServer {
     public static void place(MinecraftServer server, UUID playerId, ResourceKey<Level> dimension, BlockPos pos,
                                 Direction facing, Direction up, int width, int height, int slot) {
         var player = server.getPlayerList().getPlayer(playerId);
-        if (player == null || player.level().dimension() != dimension || player.getInventory().selected != slot) return;
+        if (player == null || player.level().dimension() != dimension || toomanyagents.Compat.selectedSlot(player.getInventory()) != slot) return;
         if (facing.getAxis() == up.getAxis() || width < 1 || height < 1 || width > ScreenEntity.MAX_SIZE || height > ScreenEntity.MAX_SIZE) return;
         if (LocalState.world(server) == null) {
-            player.displayClientMessage(Component.literal(Stations.isHost(server, playerId)
+            toomanyagents.Compat.tell(player, Component.literal(Stations.isHost(server, playerId)
                 ? "Choose whether this world was moved or copied first."
                 : Stations.hostName(server) + " hasn't opened this world yet."), true);
             return;
         }
         var stack = player.getMainHandItem();
         if (!stack.is(Screens.ITEM.get()) || !player.mayUseItemAt(pos, facing, stack)) return;
-        var level = player.serverLevel();
+        var level = (ServerLevel) player.level();
         // As vanilla does for a painting: not inside a dedicated server's spawn protection, unless an operator.
         if (!level.mayInteract(player, pos)) {
-            player.displayClientMessage(Component.literal("You can't place a screen here."), true);
+            toomanyagents.Compat.tell(player, Component.literal("You can't place a screen here."), true);
             return;
         }
         if (refused(player)) return;
@@ -56,11 +57,11 @@ public final class ScreenServer {
      * too: the item cools down, which ends the placement on their client.
      */
     static boolean refused(ServerPlayer player) {
-        var server = player.getServer();
+        var server = player.level().getServer();
         int most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.SCREENS);
         if (ScreenIndex.get(server).entries().stream().filter(entry -> Stations.owns(player.getUUID(), entry.owner())).count() < most) return false;
-        player.displayClientMessage(Component.literal(Stations.limitReached(most, most == 1 ? "screen" : "screens", "agentScreensPerPlayer")), true);
-        player.getCooldowns().addCooldown(Screens.ITEM.get(), 10);
+        toomanyagents.Compat.tell(player, Component.literal(Stations.limitReached(most, most == 1 ? "screen" : "screens", "agentScreensPerPlayer")), true);
+        toomanyagents.Compat.cooldown(player, Screens.ITEM.get().getDefaultInstance(), 10);
         return true;
     }
 
@@ -68,7 +69,7 @@ public final class ScreenServer {
     public static void mine(MinecraftServer server, UUID playerId, UUID screenId) {
         var player = server.getPlayerList().getPlayer(playerId);
         if (player == null || !player.isAlive() || player.isSpectator()) return;
-        if (!(player.serverLevel().getEntity(screenId) instanceof ScreenEntity screen) || screen.isRemoved()) return;
+        if (!(((ServerLevel) player.level()).getEntity(screenId) instanceof ScreenEntity screen) || screen.isRemoved()) return;
         double reach = player.entityInteractionRange() + 1;
         if (screen.getBoundingBox().distanceToSqr(player.getEyePosition()) > reach * reach) return;
         screen.mined(player);

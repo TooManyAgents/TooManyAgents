@@ -44,6 +44,7 @@ export interface Item {
   type: number;
   /** @core */
   count: number;
+  /** how many this stack can hold, its own max_stack_size component included */
   stackSize: number;
   /** index in its window's slots */
   slot?: number;

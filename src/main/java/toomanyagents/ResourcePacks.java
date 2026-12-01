@@ -32,7 +32,7 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LoadingOverlay;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 
 /**
@@ -47,8 +47,21 @@ final class ResourcePacks {
     private static final Logger LOG = LogUtils.getLogger();
     // A part read back holds about this much, as the plugin's parts sent do.
     private static final int PART_BYTES = 1_500_000, PART_FILES = 200;
-    // What a 1.21.1 resource pack's pack.mcmeta needs.
-    private static final String META = "a 1.21.1 resource pack has pack.mcmeta {\"pack\": {\"pack_format\": 34, \"description\": \"...\"}} with assets/<namespace>/... beside it";
+    // What a resource pack's pack.mcmeta needs in this game.
+    //? if >=26.3 {
+    private static final String META = "a " + net.minecraft.SharedConstants.getCurrentVersion().name() + " resource pack has pack.mcmeta {\"pack\": {"
+        + formats() + ", \"description\": \"...\"}} with assets/<namespace>/... beside it";
+
+    /** This game's resource pack formats as pack.mcmeta's "pack" gives them, without the braces. */
+    private static String formats() {
+        var type = net.minecraft.server.packs.PackType.CLIENT_RESOURCES;
+        String range = net.minecraft.server.packs.metadata.pack.PackFormat.packCodec(type).codec().encodeStart(com.mojang.serialization.JsonOps.INSTANCE,
+            new net.minecraft.util.InclusiveRange<>(net.minecraft.SharedConstants.getCurrentVersion().packVersion(type))).getOrThrow().toString();
+        return range.substring(1, range.length() - 1);
+    }
+    //?} else {
+    /*private static final String META = "a 1.21.1 resource pack has pack.mcmeta {\"pack\": {\"pack_format\": 34, \"description\": \"...\"}} with assets/<namespace>/... beside it";
+    *///?}
     // Files and uploads, one thing at a time and never on the client thread.
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor(work -> {
         var thread = new Thread(work, "too_many_agents-resourcepacks");
@@ -112,12 +125,12 @@ final class ResourcePacks {
      * The game's assets as it has them now (vanilla, mods, KubeJS and enabled packs, the top one of each), whose ids
      * match a pattern: namespace:path, where * matches within a folder name and ** across folders.
      */
-    private static List<ResourceLocation> matching(String pattern) {
+    private static List<Identifier> matching(String pattern) {
         int colon = pattern.indexOf(':');
         String namespace = colon < 0 ? "minecraft" : pattern.substring(0, colon), path = pattern.substring(colon + 1);
         var manager = Minecraft.getInstance().getResourceManager();
         if (!wild(namespace) && !wild(path)) {
-            var id = ResourceLocation.tryBuild(namespace, path);
+            var id = Identifier.tryBuild(namespace, path);
             return id != null && manager.getResource(id).isPresent() ? List.of(id) : List.of();
         }
         // The game lists a named folder and everything in it.
@@ -126,7 +139,7 @@ final class ResourcePacks {
         if (folders.isEmpty() || folders.size() == path.split("/", -1).length)
             throw error("invalid_asset_pattern: name the first folder, as in minecraft:textures/block/*.png or *:sounds/**; a file at a namespace's top, like minecraft:sounds.json, goes by its exact id.");
         var regex = Pattern.compile(glob(namespace) + ":" + glob(path));
-        var found = new TreeSet<ResourceLocation>(java.util.Comparator.comparing(ResourceLocation::toString));
+        var found = new TreeSet<Identifier>(java.util.Comparator.comparing(Identifier::toString));
         for (var id : manager.listResources(String.join("/", folders), any -> true).keySet()) {
             if (regex.matcher(id.toString()).matches()) found.add(id);
             // The game leaves .mcmeta files (animations) out of its lists.
@@ -389,7 +402,7 @@ final class ResourcePacks {
         var selected = List.copyOf(repo.getSelectedIds());
         // Reloads only when the options' list changed; a pack replaced in place needs one anyway.
         mc.options.updateResourcePacks(repo);
-        if (!(mc.getOverlay() instanceof LoadingOverlay)) mc.reloadResourcePacks();
+        if (!(mc.gui.overlay() instanceof LoadingOverlay)) mc.reloadResourcePacks();
         return selected;
     }
 
@@ -401,7 +414,7 @@ final class ResourcePacks {
             @Override
             public void run() {
                 if (done.isDone()) return;
-                if (!(mc.getOverlay() instanceof LoadingOverlay)) done.complete(null);
+                if (!(mc.gui.overlay() instanceof LoadingOverlay)) done.complete(null);
                 else CompletableFuture.delayedExecutor(100, TimeUnit.MILLISECONDS, mc).execute(this);
             }
         };

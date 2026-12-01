@@ -59,16 +59,16 @@ final class ClientAssets {
 
     private ClientAssets() {}
 
-    static void register(ModContainer container) { container.registerConfig(ModConfig.Type.COMMON, SPEC, FILE); }
+    static void register(ModContainer container) { container.registerConfig(ModConfig.Type./*? if >=26.3 {*/LOCAL/*?} else {*//*COMMON*//*?}*/, SPEC, FILE); }
 
     private static Path file() {
-        return FMLPaths.GAMEDIR.get().resolve("too-many-agents/minecraft-client-" + SharedConstants.getCurrentVersion().getId() + ".jar");
+        return FMLPaths.GAMEDIR.get().resolve("too-many-agents/minecraft-client-" + SharedConstants.getCurrentVersion()./*? if >=1.21.6 {*/id/*?} else {*//*getId*//*?}*/() + ".jar");
     }
 
     static ScreenStream.Level relayLiveScreens() { return RELAY.get(); }
 
     /** Whether the camera is off: on a dedicated server, until its operator turns the setting on. */
-    static boolean off() { return FMLEnvironment.dist.isDedicatedServer() && !DOWNLOAD.get(); }
+    static boolean off() { return FMLEnvironment.getDist().isDedicatedServer() && !DOWNLOAD.get(); }
 
     /** The client file's root, downloading it first if needed. Slow: never on a game thread. Fails with OFF when it can't. */
     static synchronized Path root() throws IOException {
@@ -83,7 +83,7 @@ final class ClientAssets {
     }
 
     private static void download(Path file) throws IOException {
-        String version = SharedConstants.getCurrentVersion().getId();
+        String version = SharedConstants.getCurrentVersion()./*? if >=1.21.6 {*/id/*?} else {*//*getId*//*?}*/();
         LOG.info("Downloading the Minecraft {} client from Mojang for the camera, as {} allows", version, FILE);
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(20)).followRedirects(HttpClient.Redirect.NORMAL).build();
         String details = null;

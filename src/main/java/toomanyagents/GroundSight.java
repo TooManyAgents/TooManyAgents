@@ -17,6 +17,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.PalettedContainer;
+//? if >=1.21.9
+import net.minecraft.world.level.chunk.Strategy;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.neoforged.neoforge.common.Tags;
 
@@ -63,16 +65,16 @@ final class GroundSight {
      */
     static int surface(LevelChunk chunk, int x, int z) {
         var level = chunk.getLevel();
-        if (level.dimensionType().hasCeiling()) return level.getMinBuildHeight();
+        if (level.dimensionType().hasCeiling()) return level.getMinY();
         int y = Math.min(chunk.getHeight(Heightmap.Types.OCEAN_FLOOR, x & 15, z & 15), chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15));
         var pos = new BlockPos.MutableBlockPos(x, y, z);
-        for (int bottom = Math.max(level.getMinBuildHeight(), y - 64); y > bottom && !natural(chunk.getBlockState(pos.setY(y))); y--);
+        for (int bottom = Math.max(level.getMinY(), y - 64); y > bottom && !natural(chunk.getBlockState(pos.setY(y))); y--);
         return y - SURFACE;
     }
 
-    /** Ground the world is made of, as against what is built or grows on it. */
+    /** Ground the world is made of, as against what is built or grows on it. 26.3's dirt tag no longer holds grass, podzol, mycelium, moss or mud; its substrate does. */
     private static boolean natural(BlockState state) {
-        return state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(BlockTags.DIRT) || state.is(BlockTags.SAND) || state.is(BlockTags.TERRACOTTA)
+        return state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(/*? if >=26.3 {*/BlockTags.SUBSTRATE_OVERWORLD/*?} else {*//*BlockTags.DIRT*//*?}*/) || state.is(BlockTags.SAND) || state.is(BlockTags.TERRACOTTA)
             || state.is(BlockTags.ICE) || state.is(Tags.Blocks.GRAVELS) || state.is(Tags.Blocks.SANDSTONE_BLOCKS) || state.is(Tags.Blocks.END_STONES)
             || state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.CLAY);
     }
@@ -92,6 +94,17 @@ final class GroundSight {
         return (ore(state) ? knows(pos) : pos.getY() >= surface(chunk, pos.getX(), pos.getZ()) || knows(pos)) ? state : ground(chunk.getLevel(), pos.getY());
     }
 
+    //? if >=1.21.9
+    private static final Strategy<BlockState> SECTION_STATES = Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY);
+
+    /** A section of block states, all this one. */
+    private static PalettedContainer<BlockState> states(BlockState fill) {
+        //? if >=1.21.9 {
+        return new PalettedContainer<>(fill, SECTION_STATES);
+        //?} else
+        //return new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, fill, PalettedContainer.Strategy.SECTION_STATES);
+    }
+
     /**
      * A section's states as the body knows them: what it doesn't know under the surface, and ore it hasn't reached,
      * turned to rock. The states themselves when it knows all of them; otherwise new ones, which can be built off the
@@ -104,7 +117,7 @@ final class GroundSight {
         // All above ground: only ore can be hidden.
         if (bottom >= highest && !states.maybeHas(GroundSight::ore)) return states;
         // All below ground and none of it reached: solid rock.
-        if (known == null && bottom + 15 < lowest) return new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, ground, PalettedContainer.Strategy.SECTION_STATES);
+        if (known == null && bottom + 15 < lowest) return states(ground);
         var hidden = new IntArrayList();
         BlockState last = null;
         boolean ore = false;
@@ -122,7 +135,7 @@ final class GroundSight {
         PalettedContainer<BlockState> shown;
         if (states.maybeHas(state -> state == ground)) shown = states.copy();
         else {
-            shown = new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, Blocks.AIR.defaultBlockState(), PalettedContainer.Strategy.SECTION_STATES);
+            shown = states(Blocks.AIR.defaultBlockState());
             for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) shown.getAndSetUnchecked(x, y, z, states.get(x, y, z));
         }
         for (int i = 0; i < hidden.size(); i++) {
@@ -177,19 +190,19 @@ final class GroundSight {
                 pos.set(from.getX() + x + side[0], from.getY() + y + side[1], from.getZ() + z + side[2]);
                 if (level.isOutsideBuildHeight(pos)) continue;
                 // getChunkNow never starts a load; what isn't loaded is as good as rock.
-                if (chunk == null || chunk.getPos().x != pos.getX() >> 4 || chunk.getPos().z != pos.getZ() >> 4)
+                if (chunk == null || chunk.getPos().getMinBlockX() != (pos.getX() & ~15) || chunk.getPos().getMinBlockZ() != (pos.getZ() & ~15))
                     chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
                 if (chunk == null) continue;
                 var state = chunk.getBlockState(pos);
                 learn(chunk, pos, state, found);
-                if (state.isSolidRender(level, pos) || sky(level, pos.getX(), pos.getY(), pos.getZ())) continue;
+                if (state.isSolidRender(/*? if <1.21.2 {*/ /*level, pos*//*?}*/) || sky(level, pos.getX(), pos.getY(), pos.getZ())) continue;
                 if (step < STEPS && tail < CELLS) { queue[tail] = next; steps[tail++] = (byte) (step + 1); }
                 // Where the following stops, the drop below is still looked down: open space the body knows never
                 // has a floor it only supposes.
-                else if (pos.getY() < surfaceNow(chunk, pos.getX(), pos.getZ())) while (pos.getY() > level.getMinBuildHeight()) {
+                else if (pos.getY() < surfaceNow(chunk, pos.getX(), pos.getZ())) while (pos.getY() > level.getMinY()) {
                     var below = chunk.getBlockState(pos.move(0, -1, 0));
                     learn(chunk, pos, below, found);
-                    if (below.isSolidRender(level, pos)) break;
+                    if (below.isSolidRender(/*? if <1.21.2 {*/ /*level, pos*//*?}*/)) break;
                 }
             }
         }

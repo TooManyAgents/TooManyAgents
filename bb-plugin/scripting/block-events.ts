@@ -18,10 +18,12 @@ type Event = ['blockBreakProgressEnd', Block, Entity | undefined] | ['blockBreak
 
 // ChestBlock.getConnectedDirection: RIGHT joins counter-clockwise from facing.
 const partnerOffsets: Record<string, [number, number, number]> = { north: [-1, 0, 0], south: [1, 0, 0], west: [0, 0, 1], east: [0, 0, -1] };
-const chestNames = new Set(['chest', 'trapped_chest']);
+// 26.3's copper chests, of every age and waxed or not, are chests too.
+const copperChests = ['', 'exposed_', 'weathered_', 'oxidized_'].flatMap(age => [`${age}copper_chest`, `waxed_${age}copper_chest`]);
+const chestNames = new Set(['chest', 'trapped_chest', ...copperChests]);
 const shulkerColors = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray',
   'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'];
-const lidNames = new Set(['chest', 'trapped_chest', 'ender_chest', 'shulker_box', ...shulkerColors.map(color => `${color}_shulker_box`)]);
+const lidNames = new Set([...chestNames, 'ender_chest', 'shulker_box', ...shulkerColors.map(color => `${color}_shulker_box`)]);
 
 // The caller emits returned tuples only after complete frame hydration.
 export function installBlockEvents(bot: Bot, instrumentsRegistry: Record<number, Instrument>) {

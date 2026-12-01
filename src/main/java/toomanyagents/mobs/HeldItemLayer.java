@@ -2,18 +2,35 @@ package toomanyagents.mobs;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Comparator;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.model.AgeableListModel;
 import net.minecraft.client.model.ArmedModel;
 import net.minecraft.client.model.EntityModel;
-import net.minecraft.client.model.HierarchicalModel;
-import net.minecraft.client.model.IllagerModel;
+import net.minecraft.client.model.monster.illager.IllagerModel;
 import net.minecraft.client.model.geom.ModelPart;
+//? if >=26.3 {
+import com.google.common.reflect.TypeToken;
+import java.util.HashSet;
+import java.util.Set;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
+import net.minecraft.client.renderer.entity.state.IllagerRenderState;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.context.ContextKey;
+import net.minecraft.world.entity.EntityType;
+import net.neoforged.neoforge.client.renderstate.RegisterRenderStateModifiersEvent;
+//?} else {
+/*import java.lang.reflect.Method;
+import net.minecraft.client.model.AgeableListModel;
+import net.minecraft.client.model.HierarchicalModel;
 import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.neoforged.fml.util.ObfuscationReflectionHelper;
+*///?}
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.CrossedArmsItemLayer;
@@ -23,10 +40,9 @@ import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.animal.Panda;
-import net.minecraft.world.entity.monster.AbstractIllager;
+import net.minecraft.world.entity.animal.panda.Panda;
+import net.minecraft.world.entity.monster.illager.AbstractIllager;
 import net.minecraft.world.item.ItemDisplayContext;
-import net.neoforged.fml.util.ObfuscationReflectionHelper;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
@@ -37,30 +53,50 @@ import org.joml.Vector3f;
  * A mob with a head carries the item in its mouth as a fox does; one without has it float at its side.
  * Items shrink to suit a small head and are never drawn larger than a player would hold them.
  */
-final class HeldItemLayer<T extends LivingEntity, M extends EntityModel<T>> extends RenderLayer<T, M> {
+//? if >=26.3 {
+final class HeldItemLayer<S extends LivingEntityRenderState, M extends EntityModel<? super S>> extends RenderLayer<S, M> {
+    /** What a mob carries this frame, gathered with its render state: the item, and how far through a swing it is. */
+    private record Held(ItemStackRenderState item, float swing) {}
+    private static final ContextKey<Held> HELD = new ContextKey<>(Identifier.fromNamespaceAndPath("too_many_agents", "held_item"));
+    // The mobs whose held item one of these layers draws, and those given vanilla's hand layer.
+    private static final Set<EntityType<?>> CARRIED = new HashSet<>(), HANDS = new HashSet<>();
+//?} else {
+/*final class HeldItemLayer<T extends LivingEntity, M extends EntityModel<T>> extends RenderLayer<T, M> {
     // Vanilla keeps a quadruped's head behind this protected method; overriding classes stop it being widened.
     private static final Method HEAD_PARTS = ObfuscationReflectionHelper.findMethod(AgeableListModel.class, "headParts");
+    private final ItemInHandRenderer items;
+*///?}
     // A fox's head, which vanilla's mouth-held item is sized for.
     private static final float FOX_HEAD = 8;
 
-    private final ItemInHandRenderer items;
     private final String part;
     private final boolean mouth;
     private final float handSize;
     private final float reach;
 
     /** Carries the item in the mouth of the part named head. */
-    HeldItemLayer(RenderLayerParent<T, M> parent, ItemInHandRenderer items) {
+    //? if >=26.3 {
+    HeldItemLayer(RenderLayerParent<S, M> parent) {
+        this(parent, "head", 0, 0);
+    }
+    //?} else {
+    /*HeldItemLayer(RenderLayerParent<T, M> parent, ItemInHandRenderer items) {
         this(parent, items, "head", 0, 0);
     }
+    *///?}
 
     /**
      * Holds the item at the outer end of the named part, drawn at that size and gripped that many pixels ahead of the part,
      * so it clears a body the part sits beside. A size of zero carries it in the part's mouth.
      */
-    HeldItemLayer(RenderLayerParent<T, M> parent, ItemInHandRenderer items, String part, float handSize, float reach) {
+    //? if >=26.3 {
+    HeldItemLayer(RenderLayerParent<S, M> parent, String part, float handSize, float reach) {
+        super(parent);
+    //?} else {
+    /*HeldItemLayer(RenderLayerParent<T, M> parent, ItemInHandRenderer items, String part, float handSize, float reach) {
         super(parent);
         this.items = items;
+    *///?}
         this.part = part;
         this.mouth = handSize == 0;
         this.handSize = handSize;
@@ -69,12 +105,84 @@ final class HeldItemLayer<T extends LivingEntity, M extends EntityModel<T>> exte
 
     /** Adds the layer to every living mob whose renderer shows no held item of its own. */
     static void addWhereMissing(EntityRenderersEvent.AddLayers event) {
+        //? if >=26.3 {
+        CARRIED.clear();
+        HANDS.clear();
         for (var type : event.getEntityTypes()) {
+            if (event.getRenderer(type) instanceof LivingEntityRenderer<?, ?, ?> renderer) add(type, renderer);
+        }
+        //?} else {
+        /*for (var type : event.getEntityTypes()) {
             if (event.getRenderer(type) instanceof LivingEntityRenderer<?, ?> renderer) add(renderer, event.getContext().getItemInHandRenderer());
+        }
+        *///?}
+    }
+
+    //? if >=26.3 {
+    /** Gathers, as each mob's render state is extracted, the item a layer added here draws. */
+    static void gather(RegisterRenderStateModifiersEvent event) {
+        event.registerEntityModifier(new TypeToken<LivingEntityRenderer<LivingEntity, LivingEntityRenderState, ?>>() {}, (mob, state) -> {
+            var resolver = Minecraft.getInstance().getItemModelResolver();
+            if (HANDS.contains(mob.getType()) && state instanceof ArmedEntityRenderState armed)
+                ArmedEntityRenderState.extractArmedEntityRenderState(mob, armed, resolver, state.partialTick);
+            if (!CARRIED.contains(mob.getType())) return;
+            var stack = mob.getMainHandItem();
+            // A sitting panda holds its food in its paws already.
+            if (stack.isEmpty() || mob instanceof Panda panda && panda.isSitting()) return;
+            var item = new ItemStackRenderState();
+            resolver.updateForLiving(item, stack, ItemDisplayContext.GROUND, mob);
+            state.setRenderData(HELD, new Held(item, mob.getSwingAnimation(state.partialTick)));
+        });
+    }
+
+    private static <S extends LivingEntityRenderState, M extends EntityModel<? super S>> void add(EntityType<?> type, LivingEntityRenderer<?, S, M> renderer) {
+        // An illager shows its hands only when roused; with its arms folded the item rests in them, as a villager's does.
+        if (renderer.getModel() instanceof IllagerModel<?>) {
+            CARRIED.add(type);
+            renderer.addLayer(new RenderLayer<>(renderer) {
+                @Override
+                public void submit(PoseStack pose, SubmitNodeCollector collector, int light, S state, float yRot, float xRot) {
+                    var held = state.getRenderData(HELD);
+                    if (held == null || !(state instanceof IllagerRenderState illager) || illager.armPose != AbstractIllager.IllagerArmPose.CROSSED) return;
+                    pose.pushPose();
+                    pose.translate(0.0F, 0.4F, -0.4F);
+                    rotate(pose, Axis.XP, 180);
+                    held.item.submit(pose, collector, light, OverlayTexture.NO_OVERLAY, state.outlineColor);
+                    pose.popPose();
+                }
+            });
+            return;
+        }
+        boolean shown = renderer.layers.stream().anyMatch(layer -> layer instanceof ItemInHandLayer || layer instanceof FoxHeldItemLayer
+            || layer instanceof DolphinCarryingItemLayer || layer instanceof CrossedArmsItemLayer || layer instanceof HeldItemLayer);
+        // A renderer of ours may have added this layer itself.
+        if (renderer.layers.stream().anyMatch(layer -> layer instanceof HeldItemLayer)) CARRIED.add(type);
+        if (shown) return;
+        // A mob with arms holds things in its hand, once its state can carry them.
+        if (renderer.getModel() instanceof ArmedModel && renderer.createRenderState() instanceof ArmedEntityRenderState) {
+            HANDS.add(type);
+            addHand(renderer);
+        } else {
+            CARRIED.add(type);
+            renderer.addLayer(new HeldItemLayer<>(renderer));
         }
     }
 
-    private static <T extends LivingEntity, M extends EntityModel<T>> void add(LivingEntityRenderer<T, M> renderer, ItemInHandRenderer items) {
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void addHand(LivingEntityRenderer renderer) {
+        renderer.addLayer(new ItemInHandLayer(renderer));
+    }
+
+    @Override
+    public void submit(PoseStack pose, SubmitNodeCollector collector, int light, S state, float headYaw, float headPitch) {
+        var held = state.getRenderData(HELD);
+        if (held == null) return;
+        toomanyagents.ui.ContainedDraw.run(pose, "drawing a held item", () -> draw(pose, state.ageInTicks, headYaw, headPitch,
+            state.boundingBoxWidth, state.boundingBoxHeight, held.swing, held.item.usesBlockLight(),
+            () -> held.item.submit(pose, collector, light, OverlayTexture.NO_OVERLAY, state.outlineColor)));
+    }
+    //?} else {
+    /*private static <T extends LivingEntity, M extends EntityModel<T>> void add(LivingEntityRenderer<T, M> renderer, ItemInHandRenderer items) {
         // An illager shows its hands only when roused; with its arms folded the item rests in them, as a villager's does.
         if (renderer.getModel() instanceof IllagerModel<?>) {
             renderer.addLayer(new CrossedArmsItemLayer<>(renderer, items) {
@@ -103,15 +211,24 @@ final class HeldItemLayer<T extends LivingEntity, M extends EntityModel<T>> exte
     @Override
     public void render(PoseStack pose, MultiBufferSource buffers, int light, T mob, float walk, float walkAmount, float partialTick,
                        float age, float headYaw, float headPitch) {
-        toomanyagents.ui.ContainedDraw.run(pose, "drawing a held item", () -> draw(pose, buffers, light, mob, partialTick, age, headYaw, headPitch));
+        toomanyagents.ui.ContainedDraw.run(pose, "drawing a held item", () -> {
+            var stack = mob.getMainHandItem();
+            // A sitting panda holds its food in its paws already.
+            if (stack.isEmpty() || mob instanceof Panda panda && panda.isSitting()) return;
+            boolean block = Minecraft.getInstance().getItemRenderer().getModel(stack, mob.level(), mob, 0).isGui3d();
+            draw(pose, age, headYaw, headPitch, mob.getBbWidth(), mob.getBbHeight(), mob.getAttackAnim(partialTick), block,
+                () -> items.renderItem(mob, stack, ItemDisplayContext.GROUND, false, pose, buffers, light));
+        });
     }
+    *///?}
 
-    private void draw(PoseStack pose, MultiBufferSource buffers, int light, T mob, float partialTick, float age, float headYaw, float headPitch) {
-        var stack = mob.getMainHandItem();
-        // A sitting panda holds its food in its paws already.
-        if (stack.isEmpty() || mob instanceof Panda panda && panda.isSitting()) return;
+    /**
+     * Places the item for a mob width by height blocks, attack of the way through a swing, and draws it with item. A block
+     * is held differently from a flat item.
+     */
+    private void draw(PoseStack pose, float age, float headYaw, float headPitch, float width, float height, float attack, boolean block, Runnable item) {
         // The vanilla arm swing: fast out, slow back.
-        float back = 1 - mob.getAttackAnim(partialTick);
+        float back = 1 - attack;
         float swing = Mth.sin((1 - back * back * back * back) * Mth.PI);
 
         pose.pushPose();
@@ -121,16 +238,16 @@ final class HeldItemLayer<T extends LivingEntity, M extends EntityModel<T>> exte
         boolean grip = false;
         if (holder == null) {
             // Beside the body at about shoulder height, bobbing gently; the swing chops it forward.
-            pose.translate(-(mob.getBbWidth() / 2 + 0.3F), 1.501F - mob.getBbHeight() * 0.6F + Mth.sin(age * 0.1F) * 0.03F, -0.1F);
-            pose.mulPose(Axis.XP.rotationDegrees(180 - swing * 70));
-            size = Mth.clamp(mob.getBbHeight(), 0.5F, 1);
+            pose.translate(-(width / 2 + 0.3F), 1.501F - height * 0.6F + Mth.sin(age * 0.1F) * 0.03F, -0.1F);
+            rotate(pose, Axis.XP, 180 - swing * 70);
+            size = Mth.clamp(height, 0.5F, 1);
         } else {
             if (mouth) {
                 // At the mouth and level with where the mob looks, however its snout is tilted; the swing dips it as a peck.
                 pose.translate(holder.mouth.x, holder.mouth.y, holder.mouth.z);
-                pose.mulPose(Axis.YP.rotationDegrees(headYaw));
-                pose.mulPose(Axis.XP.rotationDegrees(headPitch));
-                pose.mulPose(Axis.XP.rotationDegrees(90 + swing * 50));
+                rotate(pose, Axis.YP, headYaw);
+                rotate(pose, Axis.XP, headPitch);
+                rotate(pose, Axis.XP, 90 + swing * 50);
                 bite = true;
             } else {
                 var box = holder.main.cube;
@@ -138,9 +255,9 @@ final class HeldItemLayer<T extends LivingEntity, M extends EntityModel<T>> exte
                 pose.last().normal().set(holder.main.normal);
                 // Held as a player holds a tool: handle in the claw, pointing straight ahead and up; the swing chops it forward.
                 pose.translate(box.minX / 16, (box.minY + box.maxY) / 32, (box.minZ - reach) / 16);
-                pose.mulPose(Axis.XP.rotationDegrees(180 - swing * 70));
-                pose.mulPose(Axis.YP.rotationDegrees(-90));
-                pose.mulPose(Axis.ZP.rotationDegrees(-20));
+                rotate(pose, Axis.XP, 180 - swing * 70);
+                rotate(pose, Axis.YP, -90);
+                rotate(pose, Axis.ZP, -20);
                 grip = true;
             }
             size = mouth ? Mth.clamp(holder.width / FOX_HEAD, 0.5F, 1) : handSize;
@@ -149,7 +266,6 @@ final class HeldItemLayer<T extends LivingEntity, M extends EntityModel<T>> exte
         float drawn = pose.last().pose().getColumn(0, new Vector3f()).length();
         size = Math.min(size, 1 / drawn);
         pose.scale(size, size, size);
-        boolean block = Minecraft.getInstance().getItemRenderer().getModel(stack, mob.level(), mob, 0).isGui3d();
         if (grip && block) {
             // A block rests on the claw, clear of the body.
             pose.translate(0.1F, -0.1F, 0);
@@ -161,16 +277,27 @@ final class HeldItemLayer<T extends LivingEntity, M extends EntityModel<T>> exte
         } else if (bite) {
             // Item art runs from the handle at the lower left to the head at the upper right: the handle's end sits just
             // inside the mouth, with the ground pose's own lift taken back out.
-            pose.mulPose(Axis.ZP.rotationDegrees(-135));
+            rotate(pose, Axis.ZP, -135);
             pose.translate(0.13F, 0.01F, 0);
         }
-        items.renderItem(mob, stack, ItemDisplayContext.GROUND, false, pose, buffers, light);
+        item.run();
         pose.popPose();
+    }
+
+    private static void rotate(PoseStack pose, Axis axis, float degrees) {
+        //? if >=26.3 {
+        pose.rotateDegrees(axis, degrees);
+        //?} else
+        //pose.mulPose(axis.rotationDegrees(degrees));
     }
 
     /** Where the holding part is drawn this frame and the box it fills, or null if the model has no such part. */
     private Holder holder(PoseStack pose) {
-        ModelPart from;
+        //? if >=26.3 {
+        ModelPart from = getParentModel().root();
+        String within = "/" + part;
+        //?} else {
+        /*ModelPart from;
         String within;
         if (getParentModel() instanceof HierarchicalModel<?> model) {
             from = model.root();
@@ -187,6 +314,7 @@ final class HeldItemLayer<T extends LivingEntity, M extends EntityModel<T>> exte
         } else {
             return null;
         }
+        *///?}
         // Model space faces -z with y down.
         var model = new Matrix4f(pose.last().pose()).invert();
         var boxes = new ArrayList<Box>();

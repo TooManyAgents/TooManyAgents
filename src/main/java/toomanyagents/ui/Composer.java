@@ -1,5 +1,6 @@
 package toomanyagents.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
@@ -11,10 +12,9 @@ import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
-import org.lwjgl.glfw.GLFW;
 import toomanyagents.BodySettings;
 import toomanyagents.TooManyAgentsClientSettings;
 
@@ -58,7 +58,7 @@ final class Composer {
 
         Control(String letter, int key, String title) { this.letter = letter; this.key = key; this.title = title; }
         /** A control with no key: clicked only, with no badge. */
-        Control(String title) { this("", GLFW.GLFW_KEY_UNKNOWN, title); }
+        Control(String title) { this("", InputConstants.UNKNOWN.getValue(), title); }
         boolean keyed() { return !letter.isEmpty(); }
         Control label(Supplier<String> value) { label = value; return this; }
         Control tip(Supplier<String> value) { tip = value; return this; }
@@ -196,9 +196,9 @@ final class Composer {
         this.rename = rename;
         this.behaviors = behaviors;
         this.behaviorsChanged = behaviorsChanged;
-        name = new Control("N", GLFW.GLFW_KEY_N, "Name").action(this::editName);
-        behavior = new Control("V", GLFW.GLFW_KEY_V, "Behaviors").action(this::toggleBehaviors);
-        mode = new Control("C", GLFW.GLFW_KEY_C, "Game mode").shown(() -> behaviors.get().world && !behaviors.get().station)
+        name = new Control("N", InputConstants.KEY_N, "Name").action(this::editName);
+        behavior = new Control("V", InputConstants.KEY_V, "Behaviors").action(this::toggleBehaviors);
+        mode = new Control("C", InputConstants.KEY_C, "Game mode").shown(() -> behaviors.get().world && !behaviors.get().station)
             .label(() -> BodySettings.mode(behaviors.get().mode).label)
             .options(() -> {
                 var cap = toomanyagents.TooManyAgentsClient.modeCap();
@@ -409,7 +409,7 @@ final class Composer {
     }
 
     private boolean command(int key, int scanCode, int modifiers, Runnable submit) {
-        boolean enter = key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER;
+        boolean enter = key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER;
         if (keys()) {
             var control = control(key);
             if (control.isPresent()) { press(control.get()); return true; }
@@ -418,8 +418,8 @@ final class Composer {
         if ((open != null || behaviorsOpen) && modifier(key)) return true;
         if (editingName) {
             if (enter) commitName(true);
-            else if (key == GLFW.GLFW_KEY_ESCAPE) commitName(false);
-            else if (key == GLFW.GLFW_KEY_BACKSPACE && !nameDraft.isEmpty()) {
+            else if (key == InputConstants.KEY_ESCAPE) commitName(false);
+            else if (key == InputConstants.KEY_BACKSPACE && !nameDraft.isEmpty()) {
                 nameDraft = freshName ? "" : nameDraft.substring(0, nameDraft.length() - 1);
                 freshName = false;
             }
@@ -430,17 +430,17 @@ final class Composer {
         if (open != null && open.options.get().isEmpty()) open = null;
         if (open != null) {
             boolean search = searchable(open);
-            if (search && key == GLFW.GLFW_KEY_BACKSPACE && !filter.isEmpty()) refilter(filter.substring(0, filter.length() - 1));
-            else if (search && key == GLFW.GLFW_KEY_ESCAPE && !filter.isEmpty()) refilter("");
-            else if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) pick(numbered(key - GLFW.GLFW_KEY_1));
-            else if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
-                highlight = Math.max(0, nextChoice(visible(), highlight, key == GLFW.GLFW_KEY_DOWN ? 1 : -1));
+            if (search && key == InputConstants.KEY_BACKSPACE && !filter.isEmpty()) refilter(filter.substring(0, filter.length() - 1));
+            else if (search && key == InputConstants.KEY_ESCAPE && !filter.isEmpty()) refilter("");
+            else if (key >= InputConstants.KEY_1 && key <= InputConstants.KEY_9) pick(numbered(key - InputConstants.KEY_1));
+            else if (key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN) {
+                highlight = Math.max(0, nextChoice(visible(), highlight, key == InputConstants.KEY_DOWN ? 1 : -1));
                 // A heading above the first choice stays in view.
                 int top = highlight > 0 && !visible().get(highlight - 1).choice() ? highlight - 1 : highlight;
                 scroll = Math.clamp(scroll, Math.max(0, highlight - visibleRows(open) + 1), top);
             }
             else if (enter) pick(highlight);
-            else if (key == GLFW.GLFW_KEY_ESCAPE) open = null;
+            else if (key == InputConstants.KEY_ESCAPE) open = null;
             else if (search) skipChar = false;
             // Typing anything else puts the list away and goes to the message; a held key that isn't a setting does nothing.
             else if (!keys()) { open = null; return type(key, scanCode, modifiers, submit); }
@@ -448,15 +448,15 @@ final class Composer {
         }
         if (behaviorsOpen) {
             var actions = columnActions();
-            if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT) {
-                column = Math.clamp(column + (key == GLFW.GLFW_KEY_RIGHT ? 1 : -1), 0, columns() - 1);
+            if (key == InputConstants.KEY_LEFT || key == InputConstants.KEY_RIGHT) {
+                column = Math.clamp(column + (key == InputConstants.KEY_RIGHT ? 1 : -1), 0, columns() - 1);
                 row = Math.max(0, index(columnActions(), current(column)));
             }
-            else if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) row = Math.floorMod(row + (key == GLFW.GLFW_KEY_DOWN ? 1 : -1), actions.length);
-            else if (enter || key == GLFW.GLFW_KEY_SPACE) setBehavior(column, row);
-            else if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) setBehavior(column, key - GLFW.GLFW_KEY_1);
-            else if (key == GLFW.GLFW_KEY_D) behaviors.get().makeDefault();
-            else if (key == GLFW.GLFW_KEY_ESCAPE) behaviorsOpen = false;
+            else if (key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN) row = Math.floorMod(row + (key == InputConstants.KEY_DOWN ? 1 : -1), actions.length);
+            else if (enter || key == InputConstants.KEY_SPACE) setBehavior(column, row);
+            else if (key >= InputConstants.KEY_1 && key <= InputConstants.KEY_9) setBehavior(column, key - InputConstants.KEY_1);
+            else if (key == InputConstants.KEY_D) behaviors.get().makeDefault();
+            else if (key == InputConstants.KEY_ESCAPE) behaviorsOpen = false;
             else if (!keys()) { behaviorsOpen = false; return type(key, scanCode, modifiers, submit); }
             return true;
         }
@@ -464,14 +464,15 @@ final class Composer {
     }
 
     private static boolean modifier(int key) {
-        return key >= GLFW.GLFW_KEY_LEFT_SHIFT && key <= GLFW.GLFW_KEY_RIGHT_SUPER || key == GLFW.GLFW_KEY_CAPS_LOCK;
+        return key == InputConstants.KEY_LSHIFT || key == InputConstants.KEY_RSHIFT || key == InputConstants.KEY_LCONTROL || key == InputConstants.KEY_RCONTROL
+            || key == InputConstants.KEY_LALT || key == InputConstants.KEY_RALT || key == Keys.KEY_LSUPER || key == Keys.KEY_RSUPER || key == InputConstants.KEY_CAPSLOCK;
     }
 
     /** A key for the message: Enter sends, Shift+Enter adds a line, and Esc is the host's. */
     private boolean type(int key, int scanCode, int modifiers, Runnable submit) {
-        boolean enter = key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER;
-        if (key == GLFW.GLFW_KEY_ESCAPE) return false;
-        if (enter && (modifiers & GLFW.GLFW_MOD_SHIFT) != 0) input.insertText("\n");
+        boolean enter = key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER;
+        if (key == InputConstants.KEY_ESCAPE) return false;
+        if (enter && (modifiers & Keys.MOD_SHIFT) != 0) input.insertText("\n");
         else if (enter) submit.run();
         else { skipChar = false; input.keyPressed(key, scanCode, modifiers); }
         return true;
@@ -508,7 +509,7 @@ final class Composer {
 
     /** Clicks land on the composer's own parts; anything else closes an open list and returns false. */
     boolean mouseClicked(double x, double y, int button) {
-        if (button != 0) return false;
+        if (button != InputConstants.MOUSE_BUTTON_LEFT) return false;
         for (int i = hits.size() - 1; i >= 0; i--) {
             var hit = hits.get(i);
             if (hit.contains(x, y)) { hit.action().run(); return true; }
@@ -537,7 +538,7 @@ final class Composer {
      * own height; send names what Enter does, or is blank to show stop instead, and status wraps above everything. Open lists draw later, in
      * renderPopups, so they cover the host's details too.
      */
-    void render(GuiGraphics graphics, int x0, int x1, int bottom, String prompt, String send, boolean sendReady,
+    void render(GuiGraphicsExtractor graphics, int x0, int x1, int bottom, String prompt, String send, boolean sendReady,
                 String status, boolean error, int mouseX, int mouseY, float partial) {
         hits.clear();
         int chipsY = bottom - ROW - 2, extra = settingsExtraHeight(x1 - x0);
@@ -561,9 +562,9 @@ final class Composer {
             String typeKey = this.typeKey.get();
             if (typeKey != null && !focused()) x += badgeAnyway(graphics, typeKey, x, barY0 + 5) + 4;
             var chat = input.font();
-            graphics.drawString(chat, chat.plainSubstrByWidth(prompt, sendX - 8 - x), x, barY0 + 6, DIM, false);
+            graphics.text(chat, chat.plainSubstrByWidth(prompt, sendX - 8 - x), x, barY0 + 6, DIM, false);
         }
-        if (focused() || !input.getValue().isEmpty()) input.render(graphics, mouseX, mouseY, partial);
+        if (focused() || !input.getValue().isEmpty()) input./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics, mouseX, mouseY, partial);
         hits.add(new Hit(textX - 2, barY0, sendX - 4, barY1, this::close, null));
         if (!send.isEmpty()) {
             if (sendReady) {
@@ -571,7 +572,7 @@ final class Composer {
                 hits.add(new Hit(sendX - 3, barY1 - 17, x1 - 3, barY1 - 5, this.send, null));
             }
             KeyBadge.draw(graphics, ENTER, sendX, barY1 - 15);
-            graphics.drawString(font, send, sendX + KeyBadge.width(ENTER) + 3, barY1 - 14, sendReady ? MUTED : DIM, false);
+            graphics.text(font, send, sendX + KeyBadge.width(ENTER) + 3, barY1 - 14, sendReady ? MUTED : DIM, false);
         } else if (stopping) {
             if (usable(stop)) {
                 if (within(mouseX, mouseY, sendX - 3, barY1 - 17, x1 - 3, barY1 - 5)) graphics.fill(sendX - 3, barY1 - 17, x1 - 3, barY1 - 5, 0x70000000);
@@ -579,7 +580,7 @@ final class Composer {
             }
             int x = sendX;
             if (usable(stop)) x += badge(graphics, stop.letter, x, barY1 - 15) + 3;
-            graphics.drawString(font, stop.label.get(), x, barY1 - 14, usable(stop) ? MUTED : DIM, false);
+            graphics.text(font, stop.label.get(), x, barY1 - 14, usable(stop) ? MUTED : DIM, false);
         }
 
         int identityX1 = x1 - 3;
@@ -599,7 +600,7 @@ final class Composer {
         for (int i = 0; i < shown.size(); i++) x = chip(graphics, shown.get(i), x + lead(shown, i), chipsY, mouseX, mouseY);
 
         var lines = statusLines(status, x1 - x0);
-        for (int i = 0; i < lines.size(); i++) graphics.drawString(font, lines.get(i), x0 + 2, identityY - 12 * (lines.size() - i), error ? ERROR : MUTED, true);
+        for (int i = 0; i < lines.size(); i++) graphics.text(font, lines.get(i), x0 + 2, identityY - 12 * (lines.size() - i), error ? ERROR : MUTED, true);
     }
 
     /** The status, wrapped to the composer's width, above everything else. */
@@ -613,7 +614,7 @@ final class Composer {
     private int popupX0, popupX1;
 
     /** The open list or behaviors panel, over everything else. widest is how far right a details list may reach. */
-    void renderPopups(GuiGraphics graphics, int widest, int mouseX, int mouseY) {
+    void renderPopups(GuiGraphicsExtractor graphics, int widest, int mouseX, int mouseY) {
         if (open != null) list(graphics, open, widest, mouseX, mouseY);
         if (behaviorsOpen) behaviorPanel(graphics, widest, mouseX, mouseY);
         if (open == null && !behaviorsOpen) {
@@ -621,11 +622,11 @@ final class Composer {
             if (focused() && !busy()) hits.stream().filter(hit -> hit.control() != null && keyable(hit.control()) && hit.contains(mouseX, mouseY)).findFirst()
                 .ifPresent(hit -> KeyBadge.tooltip(graphics, tipName(hit.control()), hit.control().letter, mouseX, mouseY, widest, screenBottom + 2));
             hits.stream().filter(hit -> hit.control() != null && !hit.control().tip.get().isEmpty() && hit.contains(mouseX, mouseY)).findFirst()
-                .ifPresent(hit -> graphics.renderTooltip(font, Component.literal(hit.control().tip.get()), mouseX, mouseY));
+                .ifPresent(hit -> graphics.setTooltipForNextFrame(font, Component.literal(hit.control().tip.get()), mouseX, mouseY));
             return;
         }
         // Anything the host draws later can't fall through the open panel.
-        graphics.flush();
+        Draw.flush(graphics);
     }
 
     /** A control's name in its tooltip, left out where the chip already says it. */
@@ -646,7 +647,7 @@ final class Composer {
      * Who the agent is, as rows between x and x1 from y: [N] name, [B] face and mob, [V] behaviors, [C] game mode, then Archive and Undo.
      * Only rows wholly between clipTop and clipBottom take clicks. Returns where the rows end.
      */
-    int details(GuiGraphics graphics, int x, int y, int x1, int clipTop, int clipBottom, int mouseX, int mouseY) {
+    int details(GuiGraphicsExtractor graphics, int x, int y, int x1, int clipTop, int clipBottom, int mouseX, int mouseY) {
         detailsX1 = x1;
         // Keys sit in a gutter, shown while the agent key is held.
         int at = x + KeyBadge.width("W") + 5;
@@ -656,15 +657,15 @@ final class Composer {
             int boxW = Math.min(x1 - at + 2, Math.max(font.width(nameDraft), 30) + 6);
             graphics.fill(at - 2, y - 1, at - 2 + boxW, y + 10, 0xFF000000);
             if (freshName) graphics.fill(at - 1, y, at + font.width(nameDraft), y + 9, 0xFF4A4A4A);
-            graphics.renderOutline(at - 2, y - 1, boxW, 11, 0x90FFFFFF);
-            graphics.drawString(font, nameDraft, at, y + 1, WHITE, false);
-            if (System.currentTimeMillis() / 500 % 2 == 0) graphics.drawString(font, "_", at + font.width(nameDraft), y + 1, WHITE, false);
-        } else graphics.drawString(font, Draw.ellipsis(nameValue.get(), x1 - at), at, y + 1, WHITE, false);
+            graphics.outline(at - 2, y - 1, boxW, 11, 0x90FFFFFF);
+            graphics.text(font, nameDraft, at, y + 1, WHITE, false);
+            if (System.currentTimeMillis() / 500 % 2 == 0) graphics.text(font, "_", at + font.width(nameDraft), y + 1, WHITE, false);
+        } else graphics.text(font, Draw.ellipsis(nameValue.get(), x1 - at), at, y + 1, WHITE, false);
         y = next;
         // B: a text-sized face and the mob's name.
         next = detailRow(graphics, mob, 10, x, y, x1, open == mob, clipTop, clipBottom, mouseX, mouseY);
         AgentPortraits.render(graphics, mob.markValue.get(), at, y, 10);
-        graphics.drawString(font, Draw.ellipsis(mobLabel(mob.markValue.get()), x1 - at - 14), at + 14, y + 1, SOFT, false);
+        graphics.text(font, Draw.ellipsis(mobLabel(mob.markValue.get()), x1 - at - 14), at + 14, y + 1, SOFT, false);
         y = next;
         // V: each state beside what the body does in it. A station's agent follows its station, shown with its environment.
         if (!behaviors.get().station) {
@@ -673,15 +674,15 @@ final class Composer {
             int labels = rows.stream().mapToInt(row -> row[0].isEmpty() ? 0 : font.width(row[0]) + 8).max().orElse(0);
             for (int i = 0; i < rows.size(); i++) {
                 int rowY = y + 1 + i * 12;
-                graphics.drawString(font, rows.get(i)[0], at, rowY, DIM, false);
-                graphics.drawString(font, Draw.ellipsis(rows.get(i)[1], x1 - at - labels), at + labels, rowY, SOFT, false);
+                graphics.text(font, rows.get(i)[0], at, rowY, DIM, false);
+                graphics.text(font, Draw.ellipsis(rows.get(i)[1], x1 - at - labels), at + labels, rowY, SOFT, false);
             }
             y = next;
         }
         // C: a world agent's game mode.
         if (mode.shown.getAsBoolean()) {
             next = detailRow(graphics, mode, 10, x, y, x1, open == mode, clipTop, clipBottom, mouseX, mouseY);
-            graphics.drawString(font, Draw.ellipsis(mode.label.get(), x1 - at), at, y + 1, SOFT, false);
+            graphics.text(font, Draw.ellipsis(mode.label.get(), x1 - at), at, y + 1, SOFT, false);
             y = next;
         }
         y = clickedRow(graphics, archive, InventoryAgentSidebar.ARCHIVE, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
@@ -689,7 +690,7 @@ final class Composer {
     }
 
     /** A row that's clicked only, so its gutter shows an icon instead of a key. Its label's lines wrap, so a warning can follow it. */
-    private int clickedRow(GuiGraphics graphics, Control control, String[] icon, int x, int y, int x1, int at,
+    private int clickedRow(GuiGraphicsExtractor graphics, Control control, String[] icon, int x, int y, int x1, int at,
                            int clipTop, int clipBottom, int mouseX, int mouseY) {
         if (!control.shown.getAsBoolean()) return y;
         var lines = new ArrayList<FormattedCharSequence>();
@@ -698,7 +699,7 @@ final class Composer {
         int color = usable(control) ? control.color.getAsInt() : DIM;
         // Icons are drawn seven pixels wide.
         Draw.pattern(graphics, icon, x + 1, y + 1, 7F / icon[0].length(), color);
-        for (int i = 0; i < lines.size(); i++) graphics.drawString(font, lines.get(i), at, y + 1 + i * 12, color, false);
+        for (int i = 0; i < lines.size(); i++) graphics.text(font, lines.get(i), at, y + 1 + i * 12, color, false);
         return next;
     }
 
@@ -710,7 +711,7 @@ final class Composer {
     }
 
     /** A details row's key, hover and click; height is its content's. Returns where the next row starts. */
-    private int detailRow(GuiGraphics graphics, Control control, int height, int x, int y, int x1, boolean active,
+    private int detailRow(GuiGraphicsExtractor graphics, Control control, int height, int x, int y, int x1, boolean active,
                           int clipTop, int clipBottom, int mouseX, int mouseY) {
         int y0 = y - 3, y1 = y + height + 2;
         boolean editable = usable(control) && !(control == behavior && behaviors.get().station);
@@ -723,7 +724,7 @@ final class Composer {
     }
 
     /** For hosts without details: [B] face  [N] name  [V] behaviors  [C] game mode on one line above the message. */
-    private void identityLine(GuiGraphics graphics, int x, int y, int x1, int mouseX, int mouseY) {
+    private void identityLine(GuiGraphicsExtractor graphics, int x, int y, int x1, int mouseX, int mouseY) {
         int key = 3;
         // B: the face.
         int w = KeyBadge.width("B") + key + 10;
@@ -746,10 +747,10 @@ final class Composer {
             int boxW = Math.max(font.width(nameDraft), 30) + 6;
             graphics.fill(at - 2, y - 1, at - 2 + boxW, y + 10, 0xFF000000);
             if (freshName) graphics.fill(at - 1, y, at + font.width(nameDraft), y + 9, 0xFF4A4A4A);
-            graphics.renderOutline(at - 2, y - 1, boxW, 11, 0x90FFFFFF);
-            graphics.drawString(font, nameDraft, at, y + 1, WHITE, false);
-            if (System.currentTimeMillis() / 500 % 2 == 0) graphics.drawString(font, "_", at + font.width(nameDraft), y + 1, WHITE, false);
-        } else graphics.drawString(font, shownName, at, y + 1, WHITE, true);
+            graphics.outline(at - 2, y - 1, boxW, 11, 0x90FFFFFF);
+            graphics.text(font, nameDraft, at, y + 1, WHITE, false);
+            if (System.currentTimeMillis() / 500 % 2 == 0) graphics.text(font, "_", at + font.width(nameDraft), y + 1, WHITE, false);
+        } else graphics.text(font, shownName, at, y + 1, WHITE, true);
         x += w + 8;
         // V: behaviors, as a sentence.
         var b = behaviors.get();
@@ -765,7 +766,7 @@ final class Composer {
         at = x;
         if (editable) at += badge(graphics, "V", at, y - 1) + key;
         behaviorX = at;
-        graphics.drawString(font, summary, at, y + 1, MUTED, true);
+        graphics.text(font, summary, at, y + 1, MUTED, true);
         // C: a world agent's game mode.
         if (mode.shown.getAsBoolean()) chip(graphics, mode, x + w + 10 + modeLead, y, mouseX, mouseY);
     }
@@ -777,13 +778,13 @@ final class Composer {
     }
 
     /** A key's badge, drawn only while the agent key is held; its space is kept either way, so nothing moves. */
-    private int badge(GuiGraphics graphics, String key, int x, int y) {
+    private int badge(GuiGraphicsExtractor graphics, String key, int x, int y) {
         if (keysShown()) KeyBadge.draw(graphics, key, x, y);
         return KeyBadge.width(key);
     }
 
     /** The same for a key that brings the keyboard here, which acts while this composer doesn't have it. */
-    private int badgeAnyway(GuiGraphics graphics, String key, int x, int y) {
+    private int badgeAnyway(GuiGraphicsExtractor graphics, String key, int x, int y) {
         if (keys()) KeyBadge.draw(graphics, key, x, y);
         return KeyBadge.width(key);
     }
@@ -823,7 +824,7 @@ final class Composer {
         return rowWidth(shown(left)) + between(right) + rowWidth(right) > width - 4 - font.lineHeight - 6 ? ROW + 3 : 0;
     }
 
-    private int chip(GuiGraphics graphics, Control control, int x, int y, int mouseX, int mouseY) {
+    private int chip(GuiGraphicsExtractor graphics, Control control, int x, int y, int mouseX, int mouseY) {
         int width = chipWidth(control), x1 = x + width;
         boolean usable = usable(control);
         if (usable) {
@@ -848,7 +849,7 @@ final class Composer {
             at += 9;
         }
         if (control.mark == Mark.PROVIDER && ProviderIcon.hasOwn(control.markValue.get())) ProviderIcon.render(graphics, control.markValue.get(), at, y + 1);
-        else graphics.drawString(font, control.label.get(), at, y + 1, usable || control.locked.getAsBoolean() ? color : DIM, true);
+        else graphics.text(font, control.label.get(), at, y + 1, usable || control.locked.getAsBoolean() ? color : DIM, true);
         if (control == corner) Draw.pattern(graphics, UP, x1 - UP.length, y + 1, 1, usable ? color : DIM);
         return x1;
     }
@@ -865,7 +866,7 @@ final class Composer {
         return Math.max(3, (bottom - top - 8) / ROW);
     }
 
-    private void list(GuiGraphics graphics, Control control, int widest, int mouseX, int mouseY) {
+    private void list(GuiGraphicsExtractor graphics, Control control, int widest, int mouseX, int mouseY) {
         var all = control.options.get();
         if (all.isEmpty()) return;
         var options = visible();
@@ -884,20 +885,20 @@ final class Composer {
         int y0 = drop.map(hit -> Math.min(hit.y1() + 1, screenBottom - height)).orElse(identityY - 2 - height);
         int x1 = x0 + width, y1 = y0 + height;
         hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 200);
+        graphics.pose().pushMatrix();
+        Draw.lift(graphics, 200);
         // A list covers text, the transcript's or the details', so it needs a solid ground to read.
         graphics.fill(x0, y0, x1, y1, 0xFF101010);
         panel(graphics, x0, y0, x1, y1, EDGE);
         int y = y0 + 3;
         if (header) {
-            graphics.drawString(font, control.title, x0 + 6, y + 2, MUTED, false);
+            graphics.text(font, control.title, x0 + 6, y + 2, MUTED, false);
             int at = x0 + 6 + font.width(control.title) + 8;
-            if (filter.isEmpty()) graphics.drawString(font, "type to filter", at, y + 2, DIM, false);
-            else graphics.drawString(font, filter + "_", at, y + 2, WHITE, false);
+            if (filter.isEmpty()) graphics.text(font, "type to filter", at, y + 2, DIM, false);
+            else graphics.text(font, filter + "_", at, y + 2, WHITE, false);
             y += ROW;
         }
-        if (options.isEmpty()) graphics.drawString(font, "No matches", x0 + 6 + KeyBadge.width("9") + 5, y + 2, DIM, false);
+        if (options.isEmpty()) graphics.text(font, "No matches", x0 + 6 + KeyBadge.width("9") + 5, y + 2, DIM, false);
         int number = 0;
         for (int i = 0; i < rows; i++) {
             int index = scroll + i;
@@ -907,22 +908,22 @@ final class Composer {
             if (!option.choice()) {
                 hits.add(new Hit(x0 + 2, rowY, x1 - 2, rowY + ROW, NOTHING, null));
                 if (option.row() == Row.DISABLED) {
-                    graphics.drawString(font, font.plainSubstrByWidth(option.label(), x1 - x0 - 24), x0 + 6 + KeyBadge.width("9") + 5, rowY + 2, DIM, false);
-                    if (option.current()) graphics.drawString(font, "✔", x1 - 6 - font.width("✔"), rowY + 2, DIM, false);
+                    graphics.text(font, font.plainSubstrByWidth(option.label(), x1 - x0 - 24), x0 + 6 + KeyBadge.width("9") + 5, rowY + 2, DIM, false);
+                    if (option.current()) graphics.text(font, "✔", x1 - 6 - font.width("✔"), rowY + 2, DIM, false);
                     if (within(mouseX, mouseY, x0 + 2, rowY, x1 - 2, rowY + ROW)) reason = option.note();
                     continue;
                 }
                 if (option.row() == Row.NOTE) {
-                    graphics.drawString(font, font.plainSubstrByWidth(option.label(), x1 - x0 - 12), x0 + 6 + KeyBadge.width("9") + 5, rowY + 2, DIM, false);
+                    graphics.text(font, font.plainSubstrByWidth(option.label(), x1 - x0 - 12), x0 + 6 + KeyBadge.width("9") + 5, rowY + 2, DIM, false);
                     continue;
                 }
                 // A machine-style heading: a status dot, its name, and a quiet note at the right.
                 int dotX = x0 + 7, dotY = rowY + 4;
                 if (option.color() != 0) graphics.fill(dotX, dotY, dotX + 4, dotY + 4, option.color());
-                else graphics.renderOutline(dotX, dotY, 4, 4, MUTED);
+                else graphics.outline(dotX, dotY, 4, 4, MUTED);
                 int noteWidth = option.note().isEmpty() ? 0 : font.width(option.note()) + 6;
-                graphics.drawString(font, font.plainSubstrByWidth(option.label(), x1 - x0 - 24 - noteWidth), dotX + 8, rowY + 2, MUTED, false);
-                if (noteWidth > 0) graphics.drawString(font, option.note(), x1 - 6 - font.width(option.note()), rowY + 2, DIM, false);
+                graphics.text(font, font.plainSubstrByWidth(option.label(), x1 - x0 - 24 - noteWidth), dotX + 8, rowY + 2, MUTED, false);
+                if (noteWidth > 0) graphics.text(font, option.note(), x1 - 6 - font.width(option.note()), rowY + 2, DIM, false);
                 continue;
             }
             // The mouse takes the highlight only when it moves, so a resting cursor doesn't fight the arrow keys.
@@ -940,20 +941,20 @@ final class Composer {
             }
             int end = x1 - 6;
             int room = end - at - font.width("✔") - 6 - (option.isDefault() ? font.width("default") + 6 : 0);
-            graphics.drawString(font, font.plainSubstrByWidth(option.label(), room), at, rowY + 2, WHITE, false);
-            if (option.current()) graphics.drawString(font, "✔", end - font.width("✔"), rowY + 2, WHITE, false);
-            if (option.isDefault()) graphics.drawString(font, "default", end - font.width("✔") - 6 - font.width("default"), rowY + 2, DIM, false);
+            graphics.text(font, font.plainSubstrByWidth(option.label(), room), at, rowY + 2, WHITE, false);
+            if (option.current()) graphics.text(font, "✔", end - font.width("✔"), rowY + 2, WHITE, false);
+            if (option.isDefault()) graphics.text(font, "default", end - font.width("✔") - 6 - font.width("default"), rowY + 2, DIM, false);
         }
         if (options.size() > rows) {
             // A thin bar shows where the visible rows sit in a longer list.
             int track = rows * ROW, thumb = Math.max(6, track * rows / options.size()), top = y + (track - thumb) * scroll / Math.max(1, options.size() - rows);
             graphics.fill(x1 - 3, top, x1 - 2, top + thumb, 0x80FFFFFF);
         }
-        graphics.pose().popPose();
-        if (reason != null && !reason.isEmpty()) graphics.renderTooltip(font, Component.literal(reason), mouseX, mouseY);
+        graphics.pose().popMatrix();
+        if (reason != null && !reason.isEmpty()) graphics.setTooltipForNextFrame(font, Component.literal(reason), mouseX, mouseY);
     }
 
-    private void behaviorPanel(GuiGraphics graphics, int widest, int mouseX, int mouseY) {
+    private void behaviorPanel(GuiGraphicsExtractor graphics, int widest, int mouseX, int mouseY) {
         var b = behaviors.get();
         int columns = columns(), rows = 0, labelWidth = 0;
         for (int c = 0; c < columns; c++) {
@@ -972,14 +973,14 @@ final class Composer {
         if (inline) { x0 = Math.max(popupX0, Math.min(behaviorX - 6, popupX1 - width)); y0 = identityY - 2 - height; }
         int x1 = x0 + width, y1 = y0 + height;
         hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 200);
+        graphics.pose().pushMatrix();
+        Draw.lift(graphics, 200);
         if (!inline) graphics.fill(x0, y0, x1, y1, 0xFF101010);
         panel(graphics, x0, y0, x1, y1, EDGE);
         for (int c = 0; c < columns; c++) {
             int x = x0 + 6 + c * colW;
             String title = b.world ? "Behavior" : STATES[c][1];
-            graphics.drawString(font, title, x, y0 + 5, c == column ? WHITE : MUTED, false);
+            graphics.text(font, title, x, y0 + 5, c == column ? WHITE : MUTED, false);
             var actions = columnActions();
             for (int r = 0; r < actions.length; r++) {
                 int rowY = y0 + 3 + ROW + r * ROW;
@@ -991,24 +992,24 @@ final class Composer {
                 int at = x;
                 if (c == column) { KeyBadge.draw(graphics, String.valueOf(r + 1), at, rowY + 1); }
                 at += KeyBadge.width("9") + 4;
-                graphics.drawString(font, actions[r][1], at, rowY + 2, chosen ? WHITE : MUTED, false);
-                if (chosen) graphics.drawString(font, "✔", x + colW - 18, rowY + 2, WHITE, false);
+                graphics.text(font, actions[r][1], at, rowY + 2, chosen ? WHITE : MUTED, false);
+                if (chosen) graphics.text(font, "✔", x + colW - 18, rowY + 2, WHITE, false);
             }
         }
         int fy = y1 - ROW - 2;
         graphics.fill(x0 + 4, fy - 3, x1 - 4, fy - 2, 0x20FFFFFF);
-        if (b.defaulted()) graphics.drawString(font, "These are your defaults", x0 + 6, fy + 2, DIM, false);
+        if (b.defaulted()) graphics.text(font, "These are your defaults", x0 + 6, fy + 2, DIM, false);
         else {
             int at = x0 + 6 + KeyBadge.draw(graphics, "D", x0 + 6, fy + 1) + 4;
-            graphics.drawString(font, "Make these my defaults", at, fy + 2, MUTED, false);
+            graphics.text(font, "Make these my defaults", at, fy + 2, MUTED, false);
             hits.add(new Hit(x0 + 3, fy, at + font.width("Make these my defaults") + 3, fy + 11, b::makeDefault, null));
         }
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
-    static void panel(GuiGraphics graphics, int x0, int y0, int x1, int y1, int edge) {
+    static void panel(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, int edge) {
         graphics.fill(x0, y0, x1, y1, PANEL);
-        graphics.renderOutline(x0, y0, x1 - x0, y1 - y0, edge);
+        graphics.outline(x0, y0, x1 - x0, y1 - y0, edge);
     }
 
     static boolean within(int x, int y, int x0, int y0, int x1, int y1) { return x >= x0 && x < x1 && y >= y0 && y < y1; }

@@ -10,6 +10,7 @@ import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
 import net.neoforged.neoforge.event.entity.living.MobDespawnEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
+import toomanyagents.Compat;
 
 /**
  * Our own agent bodies. They are ordinary registered mobs, found by the body list the same way as any other mod's.
@@ -21,17 +22,17 @@ public final class Mobs {
 
     public static final DeferredHolder<EntityType<?>, EntityType<Clawd>> CLAWD = TYPES.register("clawd",
         () -> EntityType.Builder.of(Clawd::new, MobCategory.CREATURE).sized(0.75F, 0.6875F).eyeHeight(0.5F)
-            .build("too_many_agents:clawd"));
+            .build(Compat.entityId("clawd")));
     public static final DeferredHolder<EntityType<?>, EntityType<Claude>> CLAUDE = TYPES.register("claude",
         // Its spark reaches about half a block over its head, so its nametag sits above that, as Small Claude's sits over its own.
         () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.6F, 1.9F).eyeHeight(1.65F).nameTagOffset(2.15F)
-            .build("too_many_agents:claude"));
+            .build(Compat.entityId("claude")));
     public static final DeferredHolder<EntityType<?>, EntityType<Claude>> SMALL_CLAUDE = TYPES.register("small_claude",
         () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.4F, 1.1F).eyeHeight(0.85F)
-            .build("too_many_agents:small_claude"));
+            .build(Compat.entityId("small_claude")));
     public static final DeferredHolder<EntityType<?>, EntityType<Codex>> CODEX = TYPES.register("codex",
         () -> EntityType.Builder.of(Codex::new, MobCategory.CREATURE).sized(0.8F, 1.6F).eyeHeight(1.15F)
-            .build("too_many_agents:codex"));
+            .build(Compat.entityId("codex")));
 
     private Mobs() {}
 

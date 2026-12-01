@@ -1,6 +1,7 @@
 package toomanyagents.wards;
 
-import com.mojang.serialization.MapCodec;
+//? if <26.3
+//import com.mojang.serialization.MapCodec;
 import java.util.Map;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -35,7 +36,8 @@ import net.minecraft.world.phys.shapes.VoxelShape;
  * Its area lives in Wards from when it appears, however it was placed, until it goes, and keeps whether the block is on.
  */
 public final class GuardianWardBlock extends TransparentBlock {
-    private static final MapCodec<GuardianWardBlock> CODEC = simpleCodec(GuardianWardBlock::new);
+    //? if <26.3
+    //private static final MapCodec<GuardianWardBlock> CODEC = simpleCodec(GuardianWardBlock::new);
     public static final BooleanProperty ACTIVE = BooleanProperty.create("active");
     public static final BooleanProperty PRESSED = BooleanProperty.create("pressed");
     // The axis its buttons face along. Its two ends look alike, so an axis is all a direction needs.
@@ -54,7 +56,8 @@ public final class GuardianWardBlock extends TransparentBlock {
         registerDefaultState(stateDefinition.any().setValue(ACTIVE, false).setValue(PRESSED, false).setValue(AXIS, Direction.Axis.Z));
     }
 
-    @Override protected MapCodec<GuardianWardBlock> codec() { return CODEC; }
+    //? if <26.3
+    //@Override protected MapCodec<GuardianWardBlock> codec() { return CODEC; }
 
     @Override protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) { builder.add(ACTIVE, PRESSED, AXIS); }
 
@@ -85,7 +88,7 @@ public final class GuardianWardBlock extends TransparentBlock {
 
     @Override protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
         if (state.getValue(PRESSED) || !onButton(state, pos, hit)) return InteractionResult.PASS;
-        if (level.isClientSide) return InteractionResult.SUCCESS;
+        if (level.isClientSide()) return InteractionResult.SUCCESS;
         // Refused while an agent acts.
         if (!level.setBlock(pos, state.cycle(ACTIVE).setValue(PRESSED, true), UPDATE_ALL)) return InteractionResult.FAIL;
         level.scheduleTick(pos, this, PRESS_TICKS);
@@ -111,7 +114,9 @@ public final class GuardianWardBlock extends TransparentBlock {
         level.playSound(null, pos, SoundEvents.STONE_BUTTON_CLICK_OFF, SoundSource.BLOCKS);
     }
 
-    @Override protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moved) {
+    // From 1.21.5 the chunk tells Wards of every change (BlockChangesMixin), as these callbacks can be skipped.
+    //? if <1.21.5 {
+    /*@Override protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moved) {
         super.onPlace(state, level, pos, old, moved);
         if (!(level instanceof ServerLevel server)) return;
         if (old.is(this)) Wards.get(server.getServer()).switched(server, pos, state.getValue(ACTIVE));
@@ -122,8 +127,11 @@ public final class GuardianWardBlock extends TransparentBlock {
         if (level instanceof ServerLevel server && !replacement.is(this)) Wards.get(server.getServer()).removed(server, pos);
         super.onRemove(state, level, pos, replacement, moved);
     }
+    *///?}
 
     @Override protected boolean hasAnalogOutputSignal(BlockState state) { return true; }
 
-    @Override protected int getAnalogOutputSignal(BlockState state, Level level, BlockPos pos) { return state.getValue(ACTIVE) ? 15 : 0; }
+    @Override protected int getAnalogOutputSignal(BlockState state, Level level, BlockPos pos /*? if >=1.21.9 {*/, Direction direction /*?}*/) {
+        return state.getValue(ACTIVE) ? 15 : 0;
+    }
 }

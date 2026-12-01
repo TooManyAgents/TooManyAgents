@@ -11,7 +11,13 @@ import net.minecraft.client.gui.font.FontOption;
 import net.minecraft.client.gui.font.FontSet;
 import net.minecraft.client.gui.font.providers.TrueTypeGlyphProviderDefinition;
 import net.minecraft.network.chat.Style;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+//? if >=26.3 {
+import net.minecraft.client.gui.GlyphSource;
+import net.minecraft.client.gui.font.GlyphStitcher;
+import net.minecraft.client.gui.font.glyphs.EffectGlyph;
+import net.minecraft.network.chat.FontDescription;
+//?}
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
@@ -25,7 +31,11 @@ final class ChatFont {
     private static final float TRACKING = 0.1F;
     // A touch over Minecraft's 7-unit capitals; Inter at the 9-unit line height draws noticeably smaller than Minecraft's font.
     private static final float SIZE = 10F;
-    private static final ResourceLocation CODE = id("code"), CODE_BOLD = id("code_bold"), BOLD = id("inter_bold");
+    private static final Identifier CODE = id("code"), CODE_BOLD = id("code_bold"), BOLD = id("inter_bold");
+    //? if >=26.3 {
+    private static final Identifier DEFAULT = FontDescription.DEFAULT.id();
+    //?} else
+    //private static final Identifier DEFAULT = Style.DEFAULT_FONT;
     private static final Font[] fonts = new Font[SCALES + 1];
     private static final Loaded[] loaded = new Loaded[SCALES + 1];
 
@@ -37,7 +47,7 @@ final class ChatFont {
         for (int other = 1; other <= SCALES; other++) if (other < s || other > s + HEADINGS || !enabled()) release(other);
         if (!enabled()) return Minecraft.getInstance().font;
         // Glyphs resolve through this lookup on every draw, so a released or reloaded scale just loads again.
-        if (fonts[s] == null) fonts[s] = new Font(font -> fontSet(s, font), false);
+        if (fonts[s] == null) fonts[s] = create(s);
         return fonts[s];
     }
 
@@ -52,15 +62,40 @@ final class ChatFont {
     static Font larger(int scale, int steps) {
         int s = Math.clamp(scale + steps, 1, SCALES);
         if (!enabled()) return Minecraft.getInstance().font;
-        if (fonts[s] == null) fonts[s] = new Font(font -> fontSet(s, font), false);
+        if (fonts[s] == null) fonts[s] = create(s);
         return fonts[s];
     }
 
     /** Minecraft fakes bold by drawing twice a pixel apart, which smears Inter; it has a real bold. */
-    static Style bold(Font font, Style style) { return modern(font) ? style.withFont(BOLD) : style.withBold(true); }
+    static Style bold(Font font, Style style) { return modern(font) ? style.withFont(font(BOLD)) : style.withBold(true); }
 
     /** Inline code in bold text, such as a heading, stays bold. */
-    static Style code(Style style) { return style.withFont(BOLD.equals(style.getFont()) ? CODE_BOLD : CODE); }
+    static Style code(Style style) { return style.withFont(font(font(BOLD).equals(style.getFont()) ? CODE_BOLD : CODE)); }
+
+    //? if >=26.3 {
+    private static FontDescription font(Identifier id) { return new FontDescription.Resource(id); }
+
+    private static Font create(int s) {
+        return new Font(new Font.Provider() {
+            @Override public GlyphSource glyphs(FontDescription font) {
+                var ours = font instanceof FontDescription.Resource resource ? ours(s, resource.id()) : null;
+                return ours != null ? ours.source(false) : Minecraft.getInstance().font.getGlyphSource(font);
+            }
+
+            // Underlines and strikethroughs, drawn with the default font's white glyph as Minecraft's font draws them.
+            @Override public EffectGlyph effect() { return ours(s, DEFAULT).whiteGlyph(); }
+        });
+    }
+    //?} else {
+    /*private static Identifier font(Identifier id) { return id; }
+
+    private static Font create(int s) {
+        return new Font(font -> {
+            var ours = ours(s, font);
+            return ours != null ? ours : Minecraft.getInstance().font.getFontSet(font);
+        }, false);
+    }
+    *///?}
 
     /** Minecraft's hard one-pixel shadow suits its pixel font but blurs Inter. */
     static boolean shadow(Font font) { return !modern(font); }
@@ -72,14 +107,15 @@ final class ChatFont {
         return false;
     }
 
-    private static FontSet fontSet(int s, ResourceLocation font) {
+    /** Our glyphs for this font at scale s, or null for a font of Minecraft's own. */
+    private static FontSet ours(int s, Identifier font) {
         var minecraft = Minecraft.getInstance();
-        var fallback = minecraft.font.getFontSet(Style.DEFAULT_FONT);
+        var fallback = /*? if >=26.3 {*/minecraft.fontManager.getFontSetRaw(DEFAULT)/*?} else {*//*minecraft.font.getFontSet(DEFAULT)*//*?}*/;
         // A resource reload replaces Minecraft's fonts, whose glyphs ours fall back to.
         if (loaded[s] != null && loaded[s].fallback != fallback) release(s);
         if (loaded[s] == null) loaded[s] = new Loaded(s, fallback);
-        return font.equals(Style.DEFAULT_FONT) ? loaded[s].text : font.equals(BOLD) ? loaded[s].bold
-            : font.equals(CODE) ? loaded[s].code : font.equals(CODE_BOLD) ? loaded[s].codeBold : minecraft.font.getFontSet(font);
+        return font.equals(DEFAULT) ? loaded[s].text : font.equals(BOLD) ? loaded[s].bold
+            : font.equals(CODE) ? loaded[s].code : font.equals(CODE_BOLD) ? loaded[s].codeBold : null;
     }
 
     private static void release(int s) {
@@ -115,7 +151,7 @@ final class ChatFont {
                 com.mojang.logging.LogUtils.getLogger().warn("Could not load the {} chat font", name, failure);
             }
             all.addAll(fallback.allProviders);
-            var set = new FontSet(minecraft.getTextureManager(), id(name + "_" + scale));
+            var set = new FontSet(/*? if >=26.3 {*/new GlyphStitcher(minecraft.getTextureManager(), id(name + "_" + scale))/*?} else {*//*minecraft.getTextureManager(), id(name + "_" + scale)*//*?}*/);
             set.reload(all, options());
             sets.add(set);
             return set;
@@ -136,5 +172,5 @@ final class ChatFont {
         return result;
     }
 
-    private static ResourceLocation id(String path) { return ResourceLocation.fromNamespaceAndPath("too_many_agents", path); }
+    private static Identifier id(String path) { return Identifier.fromNamespaceAndPath("too_many_agents", path); }
 }

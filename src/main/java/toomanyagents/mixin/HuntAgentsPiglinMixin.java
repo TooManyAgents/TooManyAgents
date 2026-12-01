@@ -23,7 +23,7 @@ abstract class HuntAgentsPiglinMixin {
         var memory = original.call(brain, type);
         if (type == MemoryModuleType.NEAREST_VISIBLE_ATTACKABLE_PLAYER) return AgentRules.hunt(mob, memory, agent -> true);
         if (type == MemoryModuleType.NEAREST_TARGETABLE_PLAYER_NOT_WEARING_GOLD)
-            return AgentRules.hunt(mob, memory, agent -> !PiglinAi.isWearingGold(agent));
+            return AgentRules.hunt(mob, memory, agent -> !PiglinAi./*? if >=26.3 {*/ isWearingSafeArmor /*?} else {*/ /*isWearingGold*//*?}*/(agent));
         return memory;
     }
 }

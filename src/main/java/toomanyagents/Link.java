@@ -14,7 +14,7 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.common.NeoForge;
@@ -67,7 +67,7 @@ public final class Link {
     private static final int MAX_DEPTH = 64;
 
     record Part(long message, int index, boolean last, byte[] data) implements CustomPacketPayload {
-        static final Type<Part> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath("too_many_agents", "link"));
+        static final Type<Part> TYPE = new Type<>(Identifier.fromNamespaceAndPath("too_many_agents", "link"));
         static final StreamCodec<RegistryFriendlyByteBuf, Part> CODEC = StreamCodec.composite(
                 ByteBufCodecs.VAR_LONG, Part::message,
                 ByteBufCodecs.VAR_INT, Part::index,
@@ -128,7 +128,10 @@ public final class Link {
         modBus.addListener((RegisterPayloadHandlersEvent event) -> event.registrar(version)
                 .optional()
                 .executesOn(HandlerThread.NETWORK)
-                .playBidirectional(Part.TYPE, Part.CODEC, Link::receive));
+                //? if >=26.3 {
+                .playBidirectional(Part.TYPE, Part.CODEC, Link::receive, Link::receive));
+                //?} else
+                //.playBidirectional(Part.TYPE, Part.CODEC, Link::receive));
         Contained.listen(PlayerEvent.PlayerLoggedOutEvent.class, event -> {
             serverPartials.remove(event.getEntity().getUUID());
             queues.remove(event.getEntity().getUUID());
@@ -313,7 +316,7 @@ public final class Link {
         if (!(value instanceof JsonObject row)) return null;
         var body = new Body(JsonState.string(row, "entityUuid"), JsonState.string(row, "world"), JsonState.string(row, "dimension"));
         // The server thread parses these; a malformed one must stop here.
-        if (body.world() == null || body.dimension() == null || ResourceLocation.tryParse(body.dimension()) == null) throw new IllegalArgumentException("invalid_body");
+        if (body.world() == null || body.dimension() == null || Identifier.tryParse(body.dimension()) == null) throw new IllegalArgumentException("invalid_body");
         UUID.fromString(body.entityUuid());
         return body;
     }

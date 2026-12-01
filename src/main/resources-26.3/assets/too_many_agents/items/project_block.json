@@ -1,0 +1,7 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "too_many_agents:item/project_block",
+    "tints": [{"type": "minecraft:constant", "value": -12828859}]
+  }
+}

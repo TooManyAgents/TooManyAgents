@@ -29,84 +29,18 @@ final class ScriptRegistryData {
             var descriptors = RegistryDataLoader.SYNCHRONIZED_REGISTRIES.stream()
                 .filter(data -> data.key().equals(key)).toList();
             if (descriptors.size() != 1)
-                throw new IllegalStateException("script_registry_codec_missing_or_ambiguous: " + key.location());
+                throw new IllegalStateException("script_registry_codec_missing_or_ambiguous: " + key.identifier());
             result.add(encode(level, descriptors.getFirst(), ops, budget));
         }
         return result;
     }
 
-    /**
-     * Blocks beyond vanilla's with their native state IDs, properties and per-state collision boxes. Guests decode a state as
-     * minStateId plus a mixed-radix index over the properties, last property fastest, so check that it holds.
-     */
-    static JsonArray ownBlocks(ServerLevel level) {
-        var result = new JsonArray();
-        // Ours, and other mods' such as those KubeJS scripts add. One that can't be described is left out: scripts see unknown blocks there.
-        for (var block : net.minecraft.core.registries.BuiltInRegistries.BLOCK) {
-            var key = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block);
-            if (key.getNamespace().equals("minecraft")) continue;
-            try { result.add(ownBlock(level, block)); }
-            catch (RuntimeException | LinkageError | StackOverflowError failure) {
-                if (SKIPPED.add(key)) LOG.warn("Scripts can't see the block {}: {}", key, PackChecks.message(failure));
-            }
-        }
-        return result;
-    }
-
-    private static final java.util.Set<net.minecraft.resources.ResourceLocation> SKIPPED = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
-
-    private static JsonObject ownBlock(ServerLevel level, net.minecraft.world.level.block.Block block) {
-        var properties = block.getStateDefinition().getProperties();
-        var states = new JsonArray();
-        for (var property : properties) {
-            var descriptor = new JsonObject();
-            descriptor.addProperty("name", property.getName());
-            descriptor.addProperty("num_values", property.getPossibleValues().size());
-            if (property instanceof net.minecraft.world.level.block.state.properties.BooleanProperty) {
-                descriptor.addProperty("type", "bool");
-            } else {
-                descriptor.addProperty("type", "enum");
-                var values = new JsonArray();
-                for (var value : property.getPossibleValues()) values.add(valueName(property, value));
-                descriptor.add("values", values);
-            }
-            states.add(descriptor);
-        }
-        var possible = block.getStateDefinition().getPossibleStates();
-        int min = net.minecraft.world.level.block.Block.getId(possible.getFirst());
-        var shapes = new JsonArray[possible.size()];
-        for (var state : possible) {
-            int index = 0;
-            for (var property : properties)
-                index = index * property.getPossibleValues().size() + java.util.List.copyOf(property.getPossibleValues()).indexOf(state.getValue(property));
-            if (net.minecraft.world.level.block.Block.getId(state) != min + index)
-                throw new IllegalStateException("block_state_ids_not_contiguous: " + state);
-            var boxes = new JsonArray();
-            for (var box : state.getCollisionShape(net.minecraft.world.level.EmptyBlockGetter.INSTANCE, net.minecraft.core.BlockPos.ZERO).toAabbs()) {
-                var row = new JsonArray();
-                for (double value : new double[] {box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ}) row.add(value);
-                boxes.add(row);
-            }
-            shapes[index] = boxes;
-        }
-        return JsonState.object("id",net.minecraft.core.registries.BuiltInRegistries.BLOCK.getId(block),
-            "name",net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block).toString(),
-            "displayName",block.getName().getString(),
-            "minStateId",min, "maxStateId",min + possible.size() - 1,
-            "defaultState",net.minecraft.world.level.block.Block.getId(block.defaultBlockState()),
-            "states",states, "shapes",java.util.List.of(shapes),
-            "hardness",block.defaultBlockState().getDestroySpeed(level,net.minecraft.core.BlockPos.ZERO));
-    }
-
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static String valueName(net.minecraft.world.level.block.state.properties.Property property, Object value) {
-        return property.getName((Comparable) value);
-    }
-
     private static <T> JsonObject encode(ServerLevel level, RegistryDataLoader.RegistryData<T> data,
                                          DynamicOps<Tag> ops, Budget budget) {
-        var registry = level.registryAccess().registryOrThrow(data.key());
+        //? if >=1.21.2 {
+        var registry = level.registryAccess().lookupOrThrow(data.key());
+        //?} else
+        //var registry = level.registryAccess().registryOrThrow(data.key());
         if (registry.size() > MAX_ENTRIES - budget.entries)
             throw new IllegalStateException("script_registry_entry_limit");
         budget.entries += registry.size();
@@ -114,7 +48,7 @@ final class ScriptRegistryData {
         for (int id = 0; id < registry.size(); id++) {
             var value = registry.byId(id);
             if (value == null || registry.getId(value) != id || registry.getKey(value) == null)
-                throw new IllegalStateException("script_registry_id_hole: " + data.key().location() + "/" + id);
+                throw new IllegalStateException("script_registry_id_hole: " + data.key().identifier() + "/" + id);
             var key = registry.getKey(value);
             var tag = data.elementCodec().encodeStart(ops, value).getOrThrow(error ->
                 new IllegalStateException("script_registry_encode_failed: " + key + ": " + error));
@@ -132,7 +66,7 @@ final class ScriptRegistryData {
             entries.add(entry);
         }
         var result = new JsonObject();
-        result.addProperty("id", data.key().location().toString());
+        result.addProperty("id", data.key().identifier().toString());
         result.add("entries", entries);
         return result;
     }
@@ -145,7 +79,7 @@ final class ScriptRegistryData {
             if (depth > MAX_DEPTH) throw new IllegalStateException("script_registry_nbt_depth_limit");
             countNodes(1);
             if (tag instanceof CompoundTag compound) {
-                for (var key : compound.getAllKeys()) visit(compound.get(key), depth + 1);
+                for (var key : Nbt.keys(compound)) visit(compound.get(key), depth + 1);
             } else if (tag instanceof ListTag list) {
                 for (var child : list) visit(child, depth + 1);
             } else if (tag instanceof ByteArrayTag array) countNodes(array.size());

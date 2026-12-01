@@ -1,7 +1,8 @@
 package toomanyagents.mobs;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.client.model.HumanoidArmorModel;
+//? if <26.3
+//import net.minecraft.client.model.HumanoidArmorModel;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelLayerLocation;
 import net.minecraft.client.model.geom.ModelLayers;
@@ -10,11 +11,16 @@ import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.model.geom.builders.CubeDeformation;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
-import net.minecraft.client.renderer.RenderType;
+//? if >=26.3 {
+import net.minecraft.client.renderer.entity.ArmorModelSet;
+import net.minecraft.client.renderer.entity.state.HumanoidRenderState;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+//?} else
+//import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.HumanoidArm;
 
 /**
@@ -23,23 +29,48 @@ import net.minecraft.world.entity.HumanoidArm;
  * rather than a shrunken adult. Both keep the vanilla humanoid skeleton, so walking, arm swings and held items work as they do for
  * players.
  */
-final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Model> {
+//? if >=26.3 {
+final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderState, ClaudeRenderer.Model> {
+//?} else
+//final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Model> {
     static final ModelLayerLocation LAYER = new ModelLayerLocation(
-        ResourceLocation.fromNamespaceAndPath("too_many_agents", "claude"), "main");
+        Identifier.fromNamespaceAndPath("too_many_agents", "claude"), "main");
     static final ModelLayerLocation BABY_LAYER = new ModelLayerLocation(
-        ResourceLocation.fromNamespaceAndPath("too_many_agents", "small_claude"), "main");
-    private final ResourceLocation texture;
+        Identifier.fromNamespaceAndPath("too_many_agents", "small_claude"), "main");
+    private final Identifier texture;
 
     ClaudeRenderer(EntityRendererProvider.Context context, boolean baby) {
         super(context, new Model(context.bakeLayer(baby ? BABY_LAYER : LAYER), baby), baby ? 0.3F : 0.45F);
-        texture = ResourceLocation.fromNamespaceAndPath("too_many_agents",
+        texture = Identifier.fromNamespaceAndPath("too_many_agents",
             baby ? "textures/entity/small_claude.png" : "textures/entity/claude.png");
-        addLayer(new HumanoidArmorLayer<>(this, new HumanoidArmorModel<>(context.bakeLayer(ModelLayers.PLAYER_INNER_ARMOR)),
+        //? if >=26.3 {
+        addLayer(new HumanoidArmorLayer<>(this, ArmorModelSet.bake(ModelLayers.PLAYER_ARMOR, context.getModelSet(), part -> new FittedArmor(part, baby)),
+            context.getEquipmentRenderer()));
+        //?} else {
+        /*addLayer(new HumanoidArmorLayer<>(this, new HumanoidArmorModel<>(context.bakeLayer(ModelLayers.PLAYER_INNER_ARMOR)),
             new HumanoidArmorModel<>(context.bakeLayer(ModelLayers.PLAYER_OUTER_ARMOR)), context.getModelManager()));
+        *///?}
+    }
+
+    //? if >=26.3 {
+    @Override
+    public HumanoidRenderState createRenderState() {
+        return new HumanoidRenderState();
     }
 
     @Override
-    public ResourceLocation getTextureLocation(Claude claude) {
+    public Identifier getTextureLocation(HumanoidRenderState claude) {
+        return texture;
+    }
+
+    // Scaled like a player model.
+    @Override
+    protected void scale(HumanoidRenderState claude, PoseStack pose) {
+        pose.scale(0.9375F, 0.9375F, 0.9375F);
+    }
+    //?} else {
+    /*@Override
+    public Identifier getTextureLocation(Claude claude) {
         return texture;
     }
 
@@ -48,6 +79,7 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Mo
     protected void scale(Claude claude, PoseStack pose, float partialTick) {
         pose.scale(0.9375F, 0.9375F, 0.9375F);
     }
+    *///?}
 
     static LayerDefinition layer() {
         var mesh = HumanoidModel.createMesh(CubeDeformation.NONE, 0);
@@ -63,7 +95,10 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Mo
         // back faces to keep them from flickering against each other.
         head.addOrReplaceChild("halo", CubeListBuilder.create()
             .texOffs(64, 0).addBox(-13, -13, 0, 26, 26, 0), PartPose.offset(0, -4.5F, -3.55F));
-        root.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
+        //? if >=26.3 {
+        head.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
+        //?} else
+        //root.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
         root.addOrReplaceChild("body", CubeListBuilder.create()
             .texOffs(0, 24).addBox(-4, 0, -2, 8, 12, 4), PartPose.ZERO);
         root.addOrReplaceChild("right_arm", CubeListBuilder.create()
@@ -77,7 +112,8 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Mo
         return LayerDefinition.create(mesh, 128, 64);
     }
 
-    // The baby has a 7px head and an 18px spark on a 6px body, with short arms and legs; it stands 18px tall.
+    // The baby has a 7px head and an 18px spark on a 6px body, with short arms and legs; it stands 18px tall. Its joints
+    // rest where a player's do, as the humanoid animation places them, and placeBaby moves them onto its body.
     static LayerDefinition babyLayer() {
         var mesh = HumanoidModel.createMesh(CubeDeformation.NONE, 0);
         var root = mesh.getRoot();
@@ -88,71 +124,111 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Mo
             .texOffs(28, 8).addBox(-2.5F, -1, -3.5F, 5, 1, 1), PartPose.ZERO);
         head.addOrReplaceChild("halo", CubeListBuilder.create()
             .texOffs(0, 14).addBox(-9, -9, 0, 18, 18, 0), PartPose.offset(0, -3.5F, -2.55F));
-        root.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
+        //? if >=26.3 {
+        head.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
+        //?} else
+        //root.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
         root.addOrReplaceChild("body", CubeListBuilder.create()
             .texOffs(0, 34).addBox(-3, 0, -1.5F, 6, 6, 3), PartPose.ZERO);
         root.addOrReplaceChild("right_arm", CubeListBuilder.create()
-            .texOffs(20, 34).addBox(-1, -1, -1, 2, 6, 2), PartPose.ZERO);
+            .texOffs(20, 34).addBox(-1, -1, -1, 2, 6, 2), PartPose.offset(-5, 2, 0));
         root.addOrReplaceChild("left_arm", CubeListBuilder.create()
-            .texOffs(20, 34).mirror().addBox(-1, -1, -1, 2, 6, 2), PartPose.ZERO);
+            .texOffs(20, 34).mirror().addBox(-1, -1, -1, 2, 6, 2), PartPose.offset(5, 2, 0));
         root.addOrReplaceChild("right_leg", CubeListBuilder.create()
-            .texOffs(30, 34).addBox(-1.5F, 0, -1.5F, 3, 5, 3), PartPose.offset(-1.5F, 0, 0));
+            .texOffs(30, 34).addBox(-1.5F, 0, -1.5F, 3, 5, 3), PartPose.offset(-1.5F, 12, 0));
         root.addOrReplaceChild("left_leg", CubeListBuilder.create()
-            .texOffs(30, 34).mirror().addBox(-1.5F, 0, -1.5F, 3, 5, 3), PartPose.offset(1.5F, 0, 0));
+            .texOffs(30, 34).mirror().addBox(-1.5F, 0, -1.5F, 3, 5, 3), PartPose.offset(1.5F, 12, 0));
         return LayerDefinition.create(mesh, 64, 64);
     }
 
-    static final class Model extends HumanoidModel<Claude> {
+    /** The humanoid animation places the joints for a player-sized body; this moves them onto the baby's. */
+    private static void placeBaby(HumanoidModel<?> model) {
+        model.head.y += 13;
+        model.body.y += 13;
+        model.rightArm.y += 12;
+        model.leftArm.y += 12;
+        model.rightLeg.y += 7;
+        model.leftLeg.y += 7;
+        model.rightArm.x *= 0.8F;
+        model.rightArm.z *= 0.8F;
+        model.leftArm.x *= 0.8F;
+        model.leftArm.z *= 0.8F;
+    }
+
+    // Armour is shaped for a player's 8px head, 8x12x4 body and 4x12x4 limbs; each piece is scaled to fit this model's.
+    private static void fitArmor(HumanoidModel<?> armor, boolean baby) {
+        if (baby) {
+            scale(armor.head, 0.875F, 0.875F);
+            scale(armor.body, 0.75F, 0.5F);
+            scale(armor.rightArm, 0.5F, 0.5F);
+            scale(armor.leftArm, 0.5F, 0.5F);
+            scale(armor.rightLeg, 0.75F, 5 / 12F);
+            scale(armor.leftLeg, 0.75F, 5 / 12F);
+        } else scale(armor.head, 1.125F, 1.125F);
+    }
+
+    private static void scale(ModelPart part, float across, float tall) {
+        part.xScale = part.zScale = across;
+        part.yScale = tall;
+    }
+
+    //? if >=26.3 {
+    static final class Model extends HumanoidModel<HumanoidRenderState> {
+    //?} else
+    //static final class Model extends HumanoidModel<Claude> {
         private final boolean baby;
 
         Model(ModelPart root, boolean baby) {
-            super(root, RenderType::entityCutout);
+            super(root, /*? if >=26.3 {*/RenderTypes::entityCutoutCull/*?} else {*//*RenderType::entityCutout*//*?}*/);
+            this.baby = baby;
+        }
+
+        //? if >=26.3 {
+        @Override
+        public void setupAnim(HumanoidRenderState claude) {
+            super.setupAnim(claude);
+            if (baby) placeBaby(this);
+        }
+        //?} else {
+        /*@Override
+        public void setupAnim(Claude claude, float walk, float walkAmount, float age, float headYaw, float headPitch) {
+            super.setupAnim(claude, walk, walkAmount, age, headYaw, headPitch);
+            if (baby) placeBaby(this);
+        }
+
+        // The armour takes this model's pose, scaled to fit it.
+        @Override
+        public void copyPropertiesTo(HumanoidModel<Claude> armor) {
+            super.copyPropertiesTo(armor);
+            fitArmor(armor, baby);
+            armor.hat.copyFrom(armor.head);
+        }
+        *///?}
+
+        // Held items are placed for a player's 10px reach to the hand; at half size they sit in the baby's 5px one.
+        @Override
+        public void translateToHand(/*? if >=26.3 {*/HumanoidRenderState claude, /*?}*/HumanoidArm arm, PoseStack pose) {
+            super.translateToHand(/*? if >=26.3 {*/claude, /*?}*/arm, pose);
+            if (baby) pose.scale(0.5F, 0.5F, 0.5F);
+        }
+    }
+
+    //? if >=26.3 {
+    /** Armour posed as the model it is worn on, then scaled to fit it. */
+    static final class FittedArmor extends HumanoidModel<HumanoidRenderState> {
+        private final boolean baby;
+
+        FittedArmor(ModelPart root, boolean baby) {
+            super(root);
             this.baby = baby;
         }
 
         @Override
-        public void setupAnim(Claude claude, float walk, float walkAmount, float age, float headYaw, float headPitch) {
-            super.setupAnim(claude, walk, walkAmount, age, headYaw, headPitch);
-            if (baby) {
-                // The humanoid animation places the joints for a player-sized body; move them onto the baby's.
-                head.y += 13;
-                body.y += 13;
-                rightArm.y += 12;
-                leftArm.y += 12;
-                rightLeg.y += 7;
-                leftLeg.y += 7;
-                rightArm.x *= 0.8F;
-                rightArm.z *= 0.8F;
-                leftArm.x *= 0.8F;
-                leftArm.z *= 0.8F;
-            }
-        }
-
-        // Armour is shaped for a player's 8px head, 8x12x4 body and 4x12x4 limbs; each piece is scaled to fit this model's.
-        @Override
-        public void copyPropertiesTo(HumanoidModel<Claude> armor) {
-            super.copyPropertiesTo(armor);
-            if (baby) {
-                scale(armor.head, 0.875F, 0.875F);
-                scale(armor.body, 0.75F, 0.5F);
-                scale(armor.rightArm, 0.5F, 0.5F);
-                scale(armor.leftArm, 0.5F, 0.5F);
-                scale(armor.rightLeg, 0.75F, 5 / 12F);
-                scale(armor.leftLeg, 0.75F, 5 / 12F);
-            } else scale(armor.head, 1.125F, 1.125F);
-            armor.hat.copyFrom(armor.head);
-        }
-
-        private static void scale(ModelPart part, float across, float tall) {
-            part.xScale = part.zScale = across;
-            part.yScale = tall;
-        }
-
-        // Held items are placed for a player's 10px reach to the hand; at half size they sit in the baby's 5px one.
-        @Override
-        public void translateToHand(HumanoidArm arm, PoseStack pose) {
-            super.translateToHand(arm, pose);
-            if (baby) pose.scale(0.5F, 0.5F, 0.5F);
+        public void setupAnim(HumanoidRenderState claude) {
+            super.setupAnim(claude);
+            if (baby) placeBaby(this);
+            fitArmor(this, baby);
         }
     }
+    //?}
 }

@@ -5,13 +5,14 @@ const clock = ms => `${Math.floor(ms / 3_600_000)}:${String(Math.floor(ms / 60_0
 // The script's own doing (its CPU or memory limit, a broken sandbox), as opposed to something outside ending it.
 const sandboxed = error => Object.assign(error instanceof Error ? error : new Error(String(error)), { sandbox: true });
 
-// A worker with the library already loaded, waiting for the next context. Each context still takes a worker of its
-// own that nothing ran in before; the spare only moves loading the library ahead of the script that needs it.
-let spare;
+// For each game's tables, a worker with the library and those tables already loaded, waiting for the next context.
+// Each context still takes a worker of its own that nothing ran in before; a spare only moves loading ahead of the
+// script that needs it. One per connected game, the last four.
+const spares = new Map();
 
-function startWorker(library, workerUrl) {
+function startWorker(library, data, workerUrl) {
   const worker = new Worker(workerUrl, {
-    workerData: { library },
+    workerData: { library, data },
     resourceLimits: { maxOldGenerationSizeMb: 128, stackSizeMb: 4 },
   });
   const started = { worker, library, workerUrl: String(workerUrl), exited: false };
@@ -30,33 +31,40 @@ function startWorker(library, workerUrl) {
   return started;
 }
 
-function takeWorker(library, workerUrl) {
-  let taken = spare;
+function takeWorker(library, data, workerUrl) {
+  let taken = spares.get(data);
+  spares.delete(data);
   if (!taken || taken.exited || taken.library !== library || taken.workerUrl !== String(workerUrl)) {
     if (taken) void taken.worker.terminate();
-    taken = startWorker(library, workerUrl);
+    taken = startWorker(library, data, workerUrl);
   }
   taken.worker.ref();
   // An idle spare doesn't keep the process alive.
-  spare = startWorker(library, workerUrl);
+  const spare = startWorker(library, data, workerUrl);
   spare.worker.unref();
+  spares.set(data, spare);
+  if (spares.size > 4) {
+    const [oldest, worker] = spares.entries().next().value;
+    void worker.worker.terminate();
+    spares.delete(oldest);
+  }
   return taken;
 }
 
-/** Ends the spare worker, when the plugin stops. */
+/** Ends the spare workers, when the plugin stops. */
 export function closeSpare() {
-  void spare?.worker.terminate();
-  spare = undefined;
+  for (const spare of spares.values()) void spare.worker.terminate();
+  spares.clear();
 }
 
 // This boundary accepts only JSON. The worker has no bridge credentials, and
 // the caller must validate every operation against the current body/session.
 // A context runs one script. library is trusted code every context loads first; bootstrap then sets this one up from initial.
 export async function openContext({
-  library = '', bootstrap = '', onRequest, onUpdates, onCadence, pause, cpuSliceMs = 1000, initial = null,
+  library = '', data = '{}', bootstrap = '', onRequest, onUpdates, onCadence, pause, cpuSliceMs = 1000, initial = null,
   workerUrl = new URL('./worker.mjs', import.meta.url),
 }) {
-  if (typeof library !== 'string' || typeof bootstrap !== 'string' || typeof onRequest !== 'function' ||
+  if (typeof library !== 'string' || typeof data !== 'string' || typeof bootstrap !== 'string' || typeof onRequest !== 'function' ||
       (onUpdates !== undefined && typeof onUpdates !== 'function'))
     throw new Error('Invalid script runner configuration');
   if (!Number.isSafeInteger(cpuSliceMs) || cpuSliceMs < 1 || cpuSliceMs > 1000) throw new Error('Invalid cpuSliceMs');
@@ -75,7 +83,7 @@ export async function openContext({
   const opened = new Promise((resolve, reject) => { settleReady = error => error ? reject(error) : resolve(); });
   let settleClosed;
   const ended = new Promise(resolve => { settleClosed = resolve; });
-  const { worker, loaded } = takeWorker(library, workerUrl);
+  const { worker, loaded } = takeWorker(library, data, workerUrl);
   try { await loaded; }
   catch (error) { void worker.terminate(); throw error; }
 

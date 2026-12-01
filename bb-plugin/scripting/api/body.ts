@@ -40,7 +40,7 @@ export interface BodyAPI {
     matching: string | number | (string | number)[] | ((block: SearchBlock) => boolean);   // block names or ids
     /** true loads each match's blockEntity; a function filters with it loaded */
     useExtraInfo?: boolean | ((block: Block) => boolean);
-    maxDistance?: number;            // default 16, at most 64
+    maxDistance?: number;            // default 16; only loaded blocks are searched, and the loaded part can be at most 64 each way
     count?: number;                  // default 1
     point?: Vec3;                    // default: your position
   }): Vec3[];
@@ -79,6 +79,7 @@ export interface BodyAPI {
   rainState: number | null;
   /** 0-1 */
   thunderState: number | null;
+  /** the game's Minecraft version, e.g. '1.21.1' or '26.3' */
   version: string;
   /** names by this world's numeric id, for ids found in item components, e.g. nativeRegistries['minecraft:enchantment'][id]; not the ids in registry */
   nativeRegistries: Record<string, string[]>;
@@ -132,8 +133,9 @@ export interface Registry {
   items: Record<number, { id: number; name: string; displayName: string; stackSize: number }>;
   attributesByName: Record<string, unknown>;
   biomesByName: Record<string, { id: number; name: string }>;
-  /** by the id in entity.effects */
+  /** by the id in entity.effects; named as minecraft-data names them, e.g. 'Speed', where entity.effects say 'speed' */
   effects: Record<number, { id: number; name: string }>;
+  /** e.g. effectsByName.FireResistance */
   effectsByName: Record<string, { id: number; name: string }>;
   enchantmentsByName: Record<string, { id: number; name: string; maxLevel: number }>;
   entitiesByName: Record<string, { id: number; name: string; type: string }>;

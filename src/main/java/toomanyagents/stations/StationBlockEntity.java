@@ -19,6 +19,12 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import toomanyagents.Nbt;
+//? if >=1.21.6 {
+import net.minecraft.core.component.DataComponentGetter;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
+//?}
 
 /** A placed station's record. Its settings travel with the item; id, occupant and owner stay with the placed block. */
 public final class StationBlockEntity extends BlockEntity {
@@ -89,7 +95,7 @@ public final class StationBlockEntity extends BlockEntity {
         if (changed) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
     }
 
-    String dimension() { return level.dimension().location().toString(); }
+    String dimension() { return level.dimension().identifier().toString(); }
     MinecraftServer server() { return level.getServer(); }
     private StationIndex index() { return StationIndex.get(server()); }
 
@@ -98,24 +104,50 @@ public final class StationBlockEntity extends BlockEntity {
         if (level instanceof ServerLevel) index().added(this);
     }
 
-    @Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
+    //? if >=1.21.6 {
+    @Override protected void loadAdditional(ValueInput input) {
+        super.loadAdditional(input);
+        load(Nbt.read(input));
+    }
+
+    @Override protected void saveAdditional(ValueOutput output) {
+        super.saveAdditional(output);
+        var tag = new CompoundTag();
+        save(tag);
+        Nbt.write(output, tag);
+    }
+    //?} else {
+    /*@Override protected void loadAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.loadAdditional(tag, registries);
-        newer = toomanyagents.TooManyAgents.newer(tag) ? tag.copy() : null;
-        projectColor = tag.getString("projectColor");
-        station = Station.CODEC.parse(NbtOps.INSTANCE, tag.get("station")).result().orElse(Station.BLANK);
-        owner = tag.hasUUID("owner") ? tag.getUUID("owner") : null;
+        load(tag);
     }
 
     @Override protected void saveAdditional(CompoundTag tag, HolderLookup.Provider registries) {
         super.saveAdditional(tag, registries);
+        save(tag);
+    }
+    *///?}
+
+    private void load(CompoundTag tag) {
+        newer = toomanyagents.TooManyAgents.newer(tag) ? tag.copy() : null;
+        projectColor = Nbt.string(tag, "projectColor");
+        station = Station.CODEC.parse(NbtOps.INSTANCE, tag.get("station")).result().orElse(Station.BLANK);
+        owner = Nbt.uuid(tag, "owner");
+    }
+
+    private void save(CompoundTag tag) {
         if (newer != null) { tag.merge(newer); return; }
         Station.CODEC.encodeStart(NbtOps.INSTANCE, station).ifSuccess(value -> tag.put("station", value));
-        if (owner != null) tag.putUUID("owner", owner);
+        if (owner != null) Nbt.putUuid(tag, "owner", owner);
         tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
     }
 
     // A placed item brings its settings; the id and occupant come from the index once the block joins the level.
-    @Override protected void applyImplicitComponents(DataComponentInput input) {
+    //? if >=1.21.5 {
+    @Override protected void applyImplicitComponents(DataComponentGetter input) {
+    //?} else {
+    /*@Override protected void applyImplicitComponents(DataComponentInput input) {
+    *///?}
         // Whose they are, the index records as it is placed (StationBlock.setPlacedBy). Read here, so the block doesn't
         // keep it among its leftover components, which a pick would copy.
         input.get(Stations.STATION_OWNER.get());
@@ -145,11 +177,17 @@ public final class StationBlockEntity extends BlockEntity {
         if (owner != null) stack.set(Stations.STATION_OWNER.get(), owner);
     }
 
-    /** Server: the block is gone, so the index forgets it. */
-    void removed() { index().removed(this); }
+    /**
+     * Server: the block is gone, however it went, commands and structures too, so the index forgets it. Unloading isn't
+     * removal. StationBlock calls this on 1.21.1, the chunk on 26.3 (BlockChangesMixin).
+     */
+    public void removed() { index().removed(this); }
 
     // Neither travels in an item or a creative pick: whoever places one owns the new station.
-    @Override public void removeComponentsFromTag(CompoundTag tag) { tag.remove("station"); tag.remove("owner"); }
+    //? if >=1.21.6 {
+    @Override public void removeComponentsFromTag(ValueOutput output) { output.discard("station"); output.discard("owner"); }
+    //?} else
+    //@Override public void removeComponentsFromTag(CompoundTag tag) { tag.remove("station"); tag.remove("owner"); }
 
     /** Every client gets only what every player sees; its owner's client reads the rest from the world info. */
     @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
@@ -159,7 +197,18 @@ public final class StationBlockEntity extends BlockEntity {
         return tag;
     }
 
-    @Override public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider registries) {
+    //? if >=1.21.6 {
+    @Override public void handleUpdateTag(ValueInput input) {
+        super.handleUpdateTag(input);
+        redraw();
+    }
+
+    @Override public void onDataPacket(Connection connection, ValueInput input) {
+        super.onDataPacket(connection, input);
+        redraw();
+    }
+    //?} else {
+    /*@Override public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider registries) {
         super.handleUpdateTag(tag, registries);
         redraw();
     }
@@ -168,6 +217,7 @@ public final class StationBlockEntity extends BlockEntity {
         super.onDataPacket(connection, packet, registries);
         redraw();
     }
+    *///?}
 
     private void redraw() {
         if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), Block.UPDATE_IMMEDIATE);

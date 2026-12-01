@@ -8,12 +8,11 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderType;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.resources.model.ModelBakery;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
+import net.minecraft.client.renderer.rendertype.RenderType;
+//? if >=26.3
+import net.minecraft.util.ARGB;
 
 /**
  * A screen's stone body on the 16-per-block pixel grid: the bezel and its sides, the recesses of the page and the
@@ -25,12 +24,13 @@ final class ScreenBezel {
     private static final double PX = ScreenEntity.PX;
     /** The page glass, the bezel's front, a raised key's face and the wall behind. */
     static final double GLASS = 0, FRONT = -PX, BACK = PX;
-    private static final int LIGHT = LightTexture.FULL_BRIGHT;
+    /** Full bright. */
+    private static final int LIGHT = 0xF000F0;
     /** Baked directional shading, as vanilla shades block faces. */
     private static final float FACING = 0.8F, UP = 1.0F, DOWN = 0.5F, SIDE = 0.6F;
     private static final float CHIN = 0.94F, KEY_FACE = 1.32F;
 
-    private static final ResourceLocation STONE = ResourceLocation.fromNamespaceAndPath("too_many_agents", "screen/bezel");
+    private static final Identifier STONE = Identifier.fromNamespaceAndPath("too_many_agents", "screen/bezel");
     /** Each crack texel's strength, 0 to 1, from the 16x16 tile that veins glow through. */
     private static final float[] CRACK = new float[256];
     private static boolean loaded;
@@ -81,40 +81,39 @@ final class ScreenBezel {
         };
     }
 
-    static void draw(PoseStack pose, MultiBufferSource buffers, ScreenView view, int light, int tint) {
+    static void draw(PoseStack pose, ScreenRenderer.Canvas canvas, ScreenView view, int light, int tint) {
         load();
-        var p = pose.last();
-        var stone = buffers.getBuffer(RenderType.text(STONE));
         int w = view.blocksWide * 16, h = view.blocksHigh * 16, ledge = h - view.chinPixels;
         double bandTop = ledge + 1, bandBottom = h - 1, pageRight = column(view.pageWidth);
         var regions = front(view);
-        for (var r : regions) face(stone, p, r[0], r[1], r[2], r[3], FRONT, gray(r[4] * FACING), light);
-        // The outer sides and back.
-        wall(stone, p, 0, 0, w, 0, FRONT, BACK, gray(UP), light);
-        wall(stone, p, 0, h, w, h, FRONT, BACK, gray(DOWN), light);
-        wall(stone, p, 0, 0, 0, h, FRONT, BACK, gray(SIDE), light);
-        wall(stone, p, w, 0, w, h, FRONT, BACK, gray(SIDE), light);
-        face(stone, p, w, 0, 0, h, BACK, gray(DOWN), light);
-        // The page's recess, then the address's, whose walls light while it's typed in.
-        recess(stone, p, 1, 1, pageRight, ledge, GLASS, 1, light);
         var address = ScreenView.Part.ADDRESS;
-        recess(stone, p, column(view.start(address)), bandTop, column(view.end(address)), bandBottom, FRONT + view.relief,
-            ScreenInput.fieldText(view, address) != null ? 1.6F : 1, light);
-        for (var part : KEYS) key(stone, p, view, part, icon(view, part).strokes, light);
+        float addressLight = ScreenInput.fieldText(view, address) != null ? 1.6F : 1;
+        canvas.quads(pose, ScreenRenderer.textType(STONE), (p, stone) -> {
+            for (var r : regions) face(stone, p, r[0], r[1], r[2], r[3], FRONT, gray(r[4] * FACING), light);
+            // The outer sides and back.
+            wall(stone, p, 0, 0, w, 0, FRONT, BACK, gray(UP), light);
+            wall(stone, p, 0, h, w, h, FRONT, BACK, gray(DOWN), light);
+            wall(stone, p, 0, 0, 0, h, FRONT, BACK, gray(SIDE), light);
+            wall(stone, p, w, 0, w, h, FRONT, BACK, gray(SIDE), light);
+            face(stone, p, w, 0, 0, h, BACK, gray(DOWN), light);
+            // The page's recess, then the address's, whose walls light while it's typed in.
+            recess(stone, p, 1, 1, pageRight, ledge, GLASS, 1, light);
+            recess(stone, p, column(view.start(address)), bandTop, column(view.end(address)), bandBottom, FRONT + view.relief, addressLight, light);
+            for (var part : KEYS) key(stone, p, view, part, icon(view, part).strokes, light);
+        });
         // The Color key's frame holds the pen's color.
         var color = ScreenView.Part.COLOR;
         if (enabled(view, color)) {
             double inset = (view.end(color) - view.start(color)) * 2 / 9;
-            ScreenRenderer.rect(buffers, p.pose(), view.start(color) + inset, view.top(color) + inset, view.end(color) - inset,
+            ScreenRenderer.rect(canvas, pose, view.start(color) + inset, view.top(color) + inset, view.end(color) - inset,
                 view.bottom(color) - inset, keyZ(view, color) - 0.001, 0xFF000000 | ScreenDrawing.pen());
         }
 
         // The veins glow while the screen takes your input: a little while pointed at, further while typed into.
         boolean typing = ScreenInput.typing(view);
-        if (typing || ScreenInput.pointing(view) && !ScreenInput.sneaking()) veins(buffers, p, view, typing, tint);
+        if (typing || ScreenInput.pointing(view) && !ScreenInput.sneaking()) veins(canvas, pose, view, typing, tint);
         int stage = view.screen == null ? -1 : ScreenMining.stage(view.screen);
-        if (stage >= 0) {
-            var crack = buffers.getBuffer(RenderType.crumbling(ModelBakery.BREAKING_LOCATIONS.get(stage)));
+        if (stage >= 0) canvas.overlay(pose, crumbling(stage), (p, crack) -> {
             // The glass cracks too: the bezel alone is too thin to show it.
             for (var r : regions) face(crack, p, r[0], r[1], r[2], r[3], FRONT, -1, light);
             face(crack, p, 1, 1, pageRight, ledge, GLASS, -1, light);
@@ -122,7 +121,15 @@ final class ScreenBezel {
             wall(crack, p, 0, h, w, h, FRONT, BACK, -1, light);
             wall(crack, p, 0, 0, 0, h, FRONT, BACK, -1, light);
             wall(crack, p, w, 0, w, h, FRONT, BACK, -1, light);
-        }
+        });
+    }
+
+    /** Vanilla's block-breaking overlay at a stage from 0 to 9. */
+    private static RenderType crumbling(int stage) {
+        //? if >=26.3 {
+        return (Minecraft.getInstance().gameRenderer.useImprovedTransparency() ? ModelBakery.DESTROY_TYPES_OIT : ModelBakery.DESTROY_TYPES).get(stage);
+        //?} else
+        //return RenderType.crumbling(ModelBakery.BREAKING_LOCATIONS.get(stage));
     }
 
     /** What a control says while pointed at, in the world and in the screen's GUI. Nothing for the fields, or a key that does nothing. */
@@ -257,7 +264,7 @@ final class ScreenBezel {
     /** A view's cached vein masks, rebuilt when its size or field layout changes. */
     static final class Veins {
         private final String layout;
-        private final ResourceLocation[] ids = new ResourceLocation[2];
+        private final Identifier[] ids = new Identifier[2];
 
         private Veins(String layout) { this.layout = layout; }
 
@@ -269,7 +276,7 @@ final class ScreenBezel {
     private static int nextVeins;
 
     /** Light from inside the stone glows through its cracks at the corners, reaching further when locked. Full-bright. */
-    private static void veins(MultiBufferSource buffers, PoseStack.Pose p, ScreenView view, boolean locked, int tint) {
+    private static void veins(ScreenRenderer.Canvas canvas, PoseStack pose, ScreenView view, boolean locked, int tint) {
         int w = view.blocksWide * 16, h = view.blocksHigh * 16, ledge = h - view.chinPixels;
         double addressLeft = column(view.start(ScreenView.Part.ADDRESS)), addressRight = column(view.end(ScreenView.Part.ADDRESS)), pageRight = column(view.pageWidth);
         String layout = w + "x" + h + ":" + view.chinPixels + ":" + addressLeft + "-" + addressRight + ":" + pageRight;
@@ -292,13 +299,16 @@ final class ScreenBezel {
             for (int r = 0; r < h; r++)
                 for (int c = 0; c < w; c++) {
                     int gray = Math.round((0.75F + 0.25F * CRACK[(r % 16) * 16 + c % 16]) * 255), a = Math.round(alpha[r * w + c] * 255);
-                    image.setPixelRGBA(c, r, a << 24 | gray << 16 | gray << 8 | gray);
+                    image.setPixelABGR(c, r, a << 24 | gray << 16 | gray << 8 | gray);
                 }
-            var id = ResourceLocation.fromNamespaceAndPath("too_many_agents", "screen/veins_" + nextVeins++);
-            Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
+            var id = Identifier.fromNamespaceAndPath("too_many_agents", "screen/veins_" + nextVeins++);
+            ScreenRenderer.register(id, image);
             view.veins.ids[state] = id;
         }
-        var out = buffers.getBuffer(RenderType.text(view.veins.ids[state]));
+        canvas.overlay(pose, ScreenRenderer.textType(view.veins.ids[state]), (p, out) -> glow(out, p, w, h, ledge, pageRight, tint));
+    }
+
+    private static void glow(VertexConsumer out, PoseStack.Pose p, int w, int h, int ledge, double pageRight, int tint) {
         int color = 0xFF000000 | tint, fade = 0xFFFFFF & tint;
         // The front, just over the stone; glass and field holes are clear in the mask.
         double e = 0.01, z = FRONT - 0.0004;
@@ -436,28 +446,43 @@ final class ScreenBezel {
         var stone = read("bezel_16");
         for (int y = 0; y < stone.getHeight(); y++)
             for (int x = 0; x < stone.getWidth(); x++) {
-                int pixel = stone.getPixelRGBA(x, y), doubled = 0xFF000000;
+                int pixel = abgr(stone, x, y), doubled = 0xFF000000;
                 for (int shift = 0; shift < 24; shift += 8) doubled |= Math.min(255, (pixel >>> shift & 0xFF) * 2) << shift;
-                stone.setPixelRGBA(x, y, doubled);
+                stone.setPixelABGR(x, y, doubled);
             }
-        Minecraft.getInstance().getTextureManager().register(STONE, new DynamicTexture(stone));
+        ScreenRenderer.register(STONE, stone);
         // Sampled to 16x16, so a resource pack's crack can be any size.
         try (var crack = read("crack_16")) {
             for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++)
-                CRACK[y * 16 + x] = (crack.getPixelRGBA(x * crack.getWidth() / 16, y * crack.getHeight() / 16) & 0xFF) / 255F;
+                CRACK[y * 16 + x] = (abgr(crack, x * crack.getWidth() / 16, y * crack.getHeight() / 16) & 0xFF) / 255F;
         }
+    }
+
+    /** A pixel as its bytes lie in memory: red lowest. */
+    private static int abgr(NativeImage image, int x, int y) {
+        //? if >=26.3 {
+        return ARGB.toABGR(image.getPixel(x, y));
+        //?} else
+        //return image.getPixelRGBA(x, y);
+    }
+
+    private static NativeImage read(java.io.InputStream in) throws IOException {
+        //? if >=26.3 {
+        return NativeImage.read(in);
+        //?} else
+        //return NativeImage.read(NativeImage.Format.RGBA, in);
     }
 
     /** A resource pack's texture, or the mod's own when the pack's isn't an image. */
     private static NativeImage read(String name) {
         String path = "textures/screen/" + name + ".png";
-        try (var in = Minecraft.getInstance().getResourceManager().open(ResourceLocation.fromNamespaceAndPath("too_many_agents", path))) {
-            return NativeImage.read(NativeImage.Format.RGBA, in);
+        try (var in = Minecraft.getInstance().getResourceManager().open(Identifier.fromNamespaceAndPath("too_many_agents", path))) {
+            return read(in);
         } catch (IOException | RuntimeException unreadable) {
             LOG.warn("Using the mod's own screen texture {}, since a resource pack's can't be read", name, unreadable);
         }
         try (var in = ScreenBezel.class.getResourceAsStream("/assets/too_many_agents/" + path)) {
-            return NativeImage.read(NativeImage.Format.RGBA, in);
+            return read(in);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

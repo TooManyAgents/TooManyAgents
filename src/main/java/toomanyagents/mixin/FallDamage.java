@@ -8,5 +8,5 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 @Mixin(LivingEntity.class)
 public interface FallDamage {
     @Invoker("calculateFallDamage")
-    int tooManyAgents$fallDamage(float distance, float multiplier);
+    int tooManyAgents$fallDamage(/*? if >=26.3 {*/ double /*?} else {*/ /*float*//*?}*/ distance, float multiplier);
 }

@@ -1,0 +1,6 @@
+{
+  "model": {
+    "type": "too_many_agents:summoning_bow",
+    "model": "too_many_agents:item/summoning_bow"
+  }
+}

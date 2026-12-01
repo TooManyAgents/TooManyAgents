@@ -25,8 +25,12 @@ public final class StarterAgents {
     // These work as well, but are only picked when chosen.
     private static final List<String> MORE_MOBS = List.of(
         "minecraft:husk", "minecraft:drowned", "minecraft:zombie_villager", "minecraft:stray", "minecraft:bogged",
+        //? if >=1.21.11
+        "minecraft:parched",
         "minecraft:piglin_brute", "minecraft:zombified_piglin", "minecraft:wandering_trader", "minecraft:witch",
         "minecraft:pillager", "minecraft:vindicator", "minecraft:evoker", "minecraft:illusioner", "minecraft:breeze",
+        //? if >=1.21.9
+        "minecraft:copper_golem",
         "minecraft:mooshroom", "minecraft:trader_llama", "minecraft:creeper", "minecraft:cave_spider");
 
     /** A mob's place in a list: the defaults, then the others that work well, then the quirky rest. */

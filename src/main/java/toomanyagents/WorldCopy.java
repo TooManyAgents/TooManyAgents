@@ -8,13 +8,9 @@ import java.util.concurrent.atomic.AtomicLongArray;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.chunk.PalettedContainer;
@@ -26,6 +22,12 @@ import toomanyagents.bluemap.util.Key;
 import toomanyagents.bluemap.world.Chunk;
 import toomanyagents.bluemap.world.LightData;
 import toomanyagents.bluemap.world.World;
+//? if <26.3 {
+/*import net.minecraft.core.registries.Registries;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+*///?}
 
 /**
  * Blocks and biomes copied on the server thread, for rays and meshing on any thread. Each section with blocks also
@@ -65,7 +67,7 @@ final class WorldCopy implements World {
      */
     @SuppressWarnings("unchecked")
     static WorldCopy of(ServerLevel level, int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ, FrustumIntersection view, Vec3 eye, GroundSight sight) {
-        var copy = new WorldCopy(level, minChunkX, minChunkZ, maxChunkX, maxChunkZ, level.getMinBuildHeight(), level.getSectionsCount());
+        var copy = new WorldCopy(level, minChunkX, minChunkZ, maxChunkX, maxChunkZ, level.getMinY(), level.getSectionsCount());
         copy.tops = new int[copy.columns.length * 16];
         Arrays.fill(copy.tops, copy.minY - 1);
         for (int cx = minChunkX; cx <= maxChunkX; cx++) for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
@@ -116,7 +118,8 @@ final class WorldCopy implements World {
         // A plan stands on y 0 and is as tall as itself, whatever the body's world allows.
         var copy = new WorldCopy(level, 0, 0, (size.getX() - 1) >> 4, (size.getZ() - 1) >> 4, 0, (size.getY() + 15) >> 4);
         var biome = level.getBiome(body);
-        var biomes = level.registryAccess().registryOrThrow(Registries.BIOME).asHolderIdMap();
+        //? if <1.21.9
+        //var biomes = level.registryAccess().registryOrThrow(Registries.BIOME).asHolderIdMap();
         var schematic = plan.schematic();
         for (int y = 0; y < schematic.sizeY; y++) for (int z = 0; z < schematic.sizeZ; z++) for (int x = 0; x < schematic.sizeX; x++) {
             var state = schematic.at(schematic.index(x, y, z));
@@ -127,8 +130,13 @@ final class WorldCopy implements World {
             int index = copy.index(pos.getX() >> 4, pos.getZ() >> 4);
             var column = copy.columns[index] != null ? copy.columns[index] : (copy.columns[index] = copy.new Column());
             if (column.states[section] == null) {
-                column.states[section] = new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, Blocks.AIR.defaultBlockState(), PalettedContainer.Strategy.SECTION_STATES);
+                //? if >=1.21.9 {
+                column.states[section] = level.palettedContainerFactory().createForBlockStates();
+                column.biomes[section] = new PalettedContainer<>(biome, level.palettedContainerFactory().biomeStrategy());
+                //?} else {
+                /*column.states[section] = new PalettedContainer<>(Block.BLOCK_STATE_REGISTRY, Blocks.AIR.defaultBlockState(), PalettedContainer.Strategy.SECTION_STATES);
                 column.biomes[section] = new PalettedContainer<>(biomes, biome, PalettedContainer.Strategy.SECTION_BIOMES);
+                *///?}
             }
             column.states[section].getAndSetUnchecked(pos.getX() & 15, pos.getY() & 15, pos.getZ() & 15, plan.placement().state(state));
         }
@@ -152,7 +160,7 @@ final class WorldCopy implements World {
     }
 
     /** Whether sight stops at a block: a full opaque cube. */
-    static boolean opaque(BlockState state) { return state.isSolidRender(EmptyBlockGetter.INSTANCE, BlockPos.ZERO); }
+    static boolean opaque(BlockState state) { return /*? if >=1.21.2 {*/ state.isSolidRender() /*?} else {*/ /*state.isSolidRender(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)*//*?}*/; }
 
     /** How far the farthest copied block reaches from a point. */
     double reach(Vec3 from) {
@@ -253,7 +261,7 @@ final class WorldCopy implements World {
             var key = holder.key();
             var biome = BIOMES.get(key);
             if (biome != null) return biome;
-            biome = data.getBiome(new Key(key.location().getNamespace(), key.location().getPath()));
+            biome = data.getBiome(new Key(key.identifier().getNamespace(), key.identifier().getPath()));
             if (biome == null) biome = toomanyagents.bluemap.world.biome.Biome.DEFAULT;
             BIOMES.putIfAbsent(key, biome);
             return biome;

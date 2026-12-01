@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,7 +11,9 @@ import { closeSpare, openContext, type ScriptContext } from './scripting/runner.
 import { environmentFolder } from './screens.js';
 import { saveImage } from './images.js';
 import { isAbsolutePath, pathStyle, relativeInside } from './paths.js';
-import { createMetadataDecoder, createItemDecoder, createItemEncoder, encodeItemTransport, decodeItemTransport } from './scripting/item-wire.mjs';
+import { encodeItemTransport, decodeItemTransport } from './scripting/item-transport.mjs';
+import { createShapes } from './scripting/protocol-shapes.mjs';
+import { flattenLoot } from './scripting/loot.mjs';
 
 // The game ends a script whose runner it stops hearing from; say what that means to the agent reading the result.
 const HEARTBEAT_LAPSED = 'Minecraft heard nothing from this script for 10 s and ended it, freeing your character. The game or its connection to BB was overloaded, '
@@ -227,12 +229,11 @@ const WAIT_MS = 4 * 60_000;
 const FAILING = 3;
 const duration = (ms: number) => ms < 90_000 ? `${Math.round(ms / 1000)} s` : ms < 5_400_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`;
 
-// Decodes a snapshot's native item and metadata wires in place.
-// Repeated equipment/menu/stream copies usually contain identical bytes.
+// Projects a snapshot's items and entity metadata, as the game writes them, into the shapes scripts see, in place.
+// Repeated equipment/menu/stream copies are usually the same stack: the game keys each by its contents.
 // Bound both entry count and retained bytes for large books or nested items.
-function snapshotDecoder(registries: unknown) {
-  const decodeItem = createItemDecoder(registries), decodeMetadata = createMetadataDecoder(registries);
-  const itemCache = new Map<string, { value: ReturnType<typeof encodeItemTransport>; bytes: number; key: string }>();
+function snapshotDecoder(shapes: ReturnType<typeof createShapes>) {
+  const itemCache = new Map<string, { value: ReturnType<typeof encodeItemTransport>; bytes: number }>();
   let itemCacheBytes = 0;
   return (snapshot: Record<string, unknown>) => {
     const hands = object(snapshot.hands), menu = object(hands.menu);
@@ -248,41 +249,38 @@ function snapshotDecoder(registries: unknown) {
       .flatMap(value => object(value).entities as unknown[]);
     const observedEntities = [snapshot.body, ...snapshot.entities as unknown[], ...eventEntities];
     if (observedEntities.length > 1024) throw new Error('Metadata observation count exceeds bounds');
-    let metadataBytes = 0;
     for (const value of observedEntities) {
       const entity = object(value);
-      const wire = entity.metadataWire;
-      if (typeof wire !== 'string') throw new Error('Missing native entity metadata wire');
-      metadataBytes += wire.length / 4 * 3 - (wire.endsWith('==') ? 2 : wire.endsWith('=') ? 1 : 0);
-      if (metadataBytes > 2 * 1024 * 1024) throw new Error('Metadata snapshot exceeds 2 MiB');
-      entity.rawMetadata = decodeMetadata(wire, entity.metadataNonDefaults);
-      delete entity.metadataWire;
+      if (!Array.isArray(entity.metadata) || !Array.isArray(entity.metadataNonDefaults)) throw new Error('Missing native entity metadata');
+      entity.rawMetadata = { values: encodeItemTransport(shapes.metadata(entity.metadata as never)), nonDefaultKeys: entity.metadataNonDefaults };
+      delete entity.metadata;
       delete entity.metadataNonDefaults;
       if (entity.equipment) entries.push(...entity.equipment as unknown[]);
       if (entity.droppedItem) entries.push(entity.droppedItem);
     }
     for (const value of entries) {
       const entry = object(value);
-      if (typeof entry.wire !== 'string') throw new Error('Native item wire is missing');
-      const wire = entry.wire;
-      let cached = itemCache.get(wire);
+      const stack = object(entry.stack);
+      if (typeof stack.key !== 'string' && stack.count !== 0) throw new Error('Native item is missing');
+      const key = typeof stack.key === 'string' ? stack.key : 'empty';
+      let cached = itemCache.get(key);
       if (!cached) {
-        const value = encodeItemTransport(decodeItem(wire));
-        const bytes = Buffer.byteLength(wire) + Buffer.byteLength(JSON.stringify(value));
-        cached = { value, bytes, key: createHash('sha256').update(wire).digest('hex') };
+        const value = encodeItemTransport(shapes.slot(stack));
+        const bytes = Buffer.byteLength(JSON.stringify(value));
+        cached = { value, bytes };
         if (bytes <= 8 * 1024 * 1024) {
           while (itemCache.size >= 128 || itemCacheBytes + bytes > 8 * 1024 * 1024) {
             const oldest = itemCache.keys().next().value!;
             itemCacheBytes -= itemCache.get(oldest)!.bytes;
             itemCache.delete(oldest);
           }
-          itemCache.set(wire, cached);
+          itemCache.set(key, cached);
           itemCacheBytes += bytes;
         }
       }
+      delete entry.stack;
       entry.item = cached.value;
-      entry.itemKey = cached.key;
-      delete entry.wire;
+      entry.itemKey = key;
     }
     // Preserve the existing native pre-pickup capture (notably Fox, which
     // empties DATA_ITEM before take). Current entity observations still win
@@ -295,7 +293,7 @@ function snapshotDecoder(registries: unknown) {
         if (entity.id !== event.cause || !entity.droppedItem) continue;
         const slot = decodeItemTransport(object(entity.droppedItem).item) as { itemCount: number };
         if (!(slot.itemCount > 0)) continue;
-        const metadata = entity.rawMetadata as ReturnType<typeof decodeMetadata>;
+        const metadata = entity.rawMetadata as { values: ReturnType<typeof encodeItemTransport>; nonDefaultKeys: number[] };
         const entries = decodeItemTransport(metadata.values) as { key: number; type: string; value: unknown }[];
         const item = entries.find(entry => entry.key === 8 && entry.type === 'item_stack');
         if (!item) throw new Error('Collected item lacks native Item metadata');
@@ -306,6 +304,20 @@ function snapshotDecoder(registries: unknown) {
     }
     return snapshot;
   };
+}
+
+// Each game's tables as the guest reads them, as JSON, by the fingerprint the game gives them: the last four.
+const gameTables = new Map<string, Promise<string>>();
+function tables(fingerprint: string, fetch: () => Promise<ObjectValue>) {
+  let known = gameTables.get(fingerprint);
+  if (!known) {
+    known = fetch().then(({ blockLoot, entityLoot, ...game }) => JSON.stringify({ ...game,
+      blockLootArray: flattenLoot(object(blockLoot), 'block'), entityLootArray: flattenLoot(object(entityLoot), 'entity') }));
+    known.catch(() => gameTables.delete(fingerprint));
+    gameTables.set(fingerprint, known);
+    if (gameTables.size > 4) gameTables.delete(gameTables.keys().next().value!);
+  }
+  return known;
 }
 
 // Most of a frame repeats the one before. Only changes cross into the sandbox:
@@ -352,6 +364,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     failures: number; shown: number; failing: number;
     // Its agent was woken once because it kept failing.
     toldFailing?: boolean;
+    // Resolves once its context is open; a look waits for that.
+    opened: Promise<void>;
     // Its report, once it has ended and given the body back. Never rejects.
     done: Promise<Report>;
     report?: Report;
@@ -492,12 +506,18 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     }, { once: true }));
     try {
       const { rootDir, library } = await (sandbox ??= loadSandbox());
+      toolSignal.throwIfAborted();
       // If begin loses its reply, release is still attempted once for this ID.
       began = true;
-      // An idle script isn't the turn's own work, so the game doesn't hold the body for the turn.
-      const initial = await call('begin', { timeoutMs, idle }, AbortSignal.any([signal, toolSignal]));
-      const encodeItem = createItemEncoder(initial.itemRegistries);
-      const decoded = snapshotDecoder(initial.itemRegistries);
+      // An idle script isn't the turn's own work, so the game doesn't hold the body for the turn. A stop meanwhile waits
+      // for begin's reply: a begin cut short could still take the body after the end that follows it.
+      const initial = await call('begin', { timeoutMs, idle }, signal);
+      toolSignal.throwIfAborted();
+      initial.version = live.minecraft.version;
+      const data = await tables(String(initial.gameData), () => call('gameData', {}, signal));
+      toolSignal.throwIfAborted();
+      const shapes = createShapes(initial.itemRegistries as Parameters<typeof createShapes>[0]);
+      const decoded = snapshotDecoder(shapes);
       const prepareSnapshot = (snapshot: Record<string, unknown>) => { observeAction(object(snapshot.action)); return decoded(snapshot); };
       prepareSnapshot(initial);
       const changes = frameChanges();
@@ -547,10 +567,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       };
       const startAction = async (request: Record<string, unknown>, requestSignal: AbortSignal) => {
         if (request.type === 'creative_slot') {
-          // Guest values are data only; registry remapping/encoding stays trusted.
+          // Guest values are data only: the stack goes back as the game gave it, or from the few components a script sets.
           try {
             const { item, ...rest } = request;
-            request = { ...rest, wire: encodeItem(decodeItemTransport(item)) };
+            request = { ...rest, stack: shapes.stack(decodeItemTransport(item)) };
           } catch (error) {
             throw Object.assign(new Error(`Invalid creative item: ${describe(error)}`), { code: 'minecraft_action_rejected_before_start' });
           }
@@ -725,6 +745,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       runner = await openContext({
         initial,
         library,
+        data,
         bootstrap: `const { bot, Vec3, Item, ChatMessage, MessageBuilder, fs, update, drainControls, cadence, arrived } = MinecraftBot.createBot(JSON.parse(__mcInitial));
           function __mcUpdate(payload) { update(JSON.parse(payload), true); }
           function __mcCadence() { return __mcJson.stringify(cadence()); }
@@ -961,7 +982,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const key = `${live.worldSessionId}:${agentId}`, state = idleScripts.get(key);
     idleScripts.delete(key);
     await state?.opening;
+    // The reply comes once the old one has let go of the body.
     state?.context?.close(handover('Idle script set again'));
+    await state?.context?.released;
     return file
       ? `Your idle script is now ${file}${saved ? `, saved at ${saved}` : ''}. It runs whenever you aren't working in a turn, from the top each time, starting when this turn ends; `
         + `when it returns or throws you're woken with the result. Call this tool with nothing to stop it.`
@@ -999,6 +1022,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   ): Promise<PluginAgentToolResult> {
     const input = object(args);
     const key = `${live.worldSessionId}:${agentId}`;
+    // A look at a script or idle script that is still starting waits for it to start, or end.
+    const starting = running(key);
+    if (typeof input.look === 'string' && starting && !starting.context) await Promise.race([starting.opened, starting.done]);
+    if (typeof input.look === 'string' && !starting) await idleScripts.get(key)?.opening;
     // A look with no script to look beside runs as a script of its own.
     if (typeof input.look === 'string' && !running(key)?.context && !idleScripts.get(key)?.context) {
       input.code ??= input.look;
@@ -1052,12 +1079,13 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       await current.done;
       if (runs.get(key) && runs.get(key) !== current) return reply('Another script started meanwhile. Call with no code to wait for it.', true);
     }
-    const run: Run = { file: hasFile ? String(input.file) : '', agent, started: Date.now(), stop: new AbortController(), done: undefined as unknown as Promise<Report>,
-      failures: 0, shown: 0, failing: 0 };
+    let onOpen!: () => void;
+    const run: Run = { file: hasFile ? String(input.file) : '', agent, started: Date.now(), stop: new AbortController(),
+      opened: new Promise(resolve => { onOpen = resolve; }), done: undefined as unknown as Promise<Report>, failures: 0, shown: 0, failing: 0 };
     runs.set(key, run);
     acted.add(ctx.threadId);
     void cutOff(ctx.threadId);
-    run.done = runScript(run, key, live, ctx.threadId, source, imports, input.args ?? {}, deadlineMs).then(report => {
+    run.done = runScript(run, key, live, ctx.threadId, source, imports, input.args ?? {}, deadlineMs, onOpen).then(report => {
       if (!report.worldGone && !stopping.signal.aborted) void bb.storage.kv.delete(cutKey(ctx.threadId)).catch(() => undefined);
       run.report = report;
       run.context = undefined;
@@ -1170,7 +1198,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   }
 
   // Runs a script to its end and returns its report; the body is free again by then.
-  async function runScript(run: Run, key: string, live: Session, threadId: string, source: string, imports: ScriptImports, args: unknown, deadlineMs: number): Promise<Report> {
+  async function runScript(run: Run, key: string, live: Session, threadId: string, source: string, imports: ScriptImports, args: unknown,
+    deadlineMs: number, onOpen: () => void): Promise<Report> {
     const started = performance.now();
     let context: Context | undefined;
     let result: Awaited<ReturnType<ScriptContext['run']>> | undefined;
@@ -1193,6 +1222,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       context = await open(key, live, run.agent.agentId, threadId, deadlineMs, run.stop.signal);
       contexts.set(key, context);
       run.context = context;
+      onOpen();
       context.watch(status => {
         if (status !== 'failed' && status !== 'timeout') { run.failing = 0; return; }
         run.failures++;

@@ -1,5 +1,6 @@
 package toomanyagents.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
@@ -10,8 +11,7 @@ import java.util.Locale;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
-import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**
  * BB's commands, skills and @ mentions in the composer. Typing a trigger offers a list; picking from it places a
@@ -308,12 +308,12 @@ final class ComposerMentions {
     /** Arrows move, Enter or Tab picks, Escape closes; other keys type as usual. */
     boolean keyPressed(int key, ChatInput input) {
         if (!open()) return false;
-        if (key == GLFW.GLFW_KEY_ESCAPE) { dismissed = token; return true; }
-        boolean pick = key == GLFW.GLFW_KEY_TAB || key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER;
+        if (key == InputConstants.KEY_ESCAPE) { dismissed = token; return true; }
+        boolean pick = key == InputConstants.KEY_TAB || key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER;
         // Enter waits for a list that is still loading rather than sending the half-typed word.
         if (items.isEmpty()) return pick && pending();
-        if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
-            highlight = Math.floorMod(highlight + (key == GLFW.GLFW_KEY_UP ? -1 : 1), items.size());
+        if (key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN) {
+            highlight = Math.floorMod(highlight + (key == InputConstants.KEY_UP ? -1 : 1), items.size());
             follow = true;
             mouseMoved = false;
             return true;
@@ -351,7 +351,7 @@ final class ComposerMentions {
     // --- drawing
 
     /** The list rises from above the field at bottom, between x0 and x1. */
-    void render(GuiGraphics graphics, int x0, int x1, int bottom, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, int x0, int x1, int bottom, int mouseX, int mouseY) {
         rowHits.clear();
         bounds = null;
         if (!open()) return;
@@ -377,14 +377,14 @@ final class ComposerMentions {
         int width = x1 - x0, height = count * ROW + 6;
         int y0 = bottom - height, y1 = bottom;
         bounds = new int[] {x0, y0, x0 + width, y1};
-        graphics.pose().pushPose();
-        graphics.pose().translate(0, 0, 300);
+        graphics.pose().pushMatrix();
+        Draw.lift(graphics, 300);
         graphics.fill(x0, y0, x0 + width, y1, 0xFF101010);
         Composer.panel(graphics, x0, y0, x0 + width, y1, Composer.EDGE);
         int y = y0 + 3;
-        if (items.isEmpty()) graphics.drawString(font, note, x0 + 6, y + 2, Composer.DIM, false);
+        if (items.isEmpty()) graphics.text(font, note, x0 + 6, y + 2, Composer.DIM, false);
         for (int line = first; line < first + count && line < lines.size(); line++, y += ROW) {
-            if (lines.get(line) instanceof String heading) { graphics.drawString(font, heading, x0 + 6, y + 2, Composer.DIM, false); continue; }
+            if (lines.get(line) instanceof String heading) { graphics.text(font, heading, x0 + 6, y + 2, Composer.DIM, false); continue; }
             int index = (Integer) lines.get(line);
             var item = items.get(index);
             if (mouseMoved && Composer.within(mouseX, mouseY, x0 + 2, y, x0 + width - 2, y + ROW)) highlight = index;
@@ -392,12 +392,12 @@ final class ComposerMentions {
             rowHits.add(new int[] {x0 + 2, y, x0 + width - 2, y + ROW, index});
             int at = x0 + 10, room = x0 + width - 6 - at;
             String label = font.plainSubstrByWidth(item.label(), room);
-            graphics.drawString(font, label, at, y + 2, index == highlight ? Composer.WHITE : Composer.SOFT, false);
+            graphics.text(font, label, at, y + 2, index == highlight ? Composer.WHITE : Composer.SOFT, false);
             int detailX = at + font.width(label) + 6;
             if (!item.detail().isEmpty() && x0 + width - 6 - detailX > 20)
-                graphics.drawString(font, Draw.ellipsis(item.detail().replaceAll("\\s+", " "), x0 + width - 6 - detailX), detailX, y + 2, Composer.DIM, false);
+                graphics.text(font, Draw.ellipsis(item.detail().replaceAll("\\s+", " "), x0 + width - 6 - detailX), detailX, y + 2, Composer.DIM, false);
         }
-        graphics.pose().popPose();
+        graphics.pose().popMatrix();
     }
 
     private boolean pending() {

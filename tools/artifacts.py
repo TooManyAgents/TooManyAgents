@@ -1,6 +1,6 @@
-"""Checkout builds frozen into immutable artifacts, and which components differ between two of them.
+"""Checkout builds frozen into immutable artifacts, one target at a time, and which components differ between two of them.
 
-An artifact is run/dev/artifacts/<id>/: the packaged mod JAR, its launch files, the plugin
+An artifact is run/dev/artifacts/<id>/: one target's packaged mod JAR, its launch files, the plugin
 staging script and manifest.json. Running clients only reference artifact files, so later
 builds in the checkout never change what a running or restarting client uses.
 """
@@ -15,35 +15,67 @@ import re
 import shutil
 import subprocess
 import time
+import tomllib
 import uuid
 import zipfile
 
 from bbcli import build_environment
 
 ROOT = Path(__file__).resolve().parents[1]
-BUILD = ROOT / 'build'
 DEV = ROOT / 'run/dev'
 ARTIFACTS = DEV / 'artifacts'
 LIBS = DEV / 'libs'
 # Everything the JAR and its bundled plugin are built from.
-SOURCES = ['src', 'bb-plugin', 'bb-runtime', 'build.gradle', 'settings.gradle', 'gradle.properties',
-           'gradle', 'tools/build', 'tools/package-plugin', 'tools/bbruntime.py', 'tools/bbcli.py']
+SOURCES = ['src', 'bb-plugin', 'bb-runtime', 'build.gradle.kts', 'stonecutter.gradle.kts', 'stonecutter.properties.toml',
+           'settings.gradle.kts', 'gradle.properties', 'gradle', 'tools/build', 'tools/package-plugin', 'tools/bbruntime.py',
+           'tools/bbcli.py']
+# What the bundled plugin alone is built from.
+PLUGIN_SOURCES = ['bb-plugin', 'bb-runtime', 'tools/package-plugin', 'tools/bbruntime.py', 'tools/bbcli.py']
 PLUGIN_ENTRY = 'too_many_agents/bb-plugin.zip'
 CONTRACT_ENTRY = 'too_many_agents/surface/tools.json'
 KEEP = 3
+# Builds and game directories from before targets existed are this version's.
+LEGACY_TARGET = '1.21.1'
+
+
+def targets():
+    """The Minecraft versions this checkout builds, such as 1.21.1, from settings.gradle.kts."""
+    found = re.search(r'^\s*versions\(([^)]*)\)', (ROOT / 'settings.gradle.kts').read_text(), re.M)
+    return re.findall(r'"([^"]+)"', found.group(1))
+
+
+def primary_target():
+    """The target src/ is committed as written for, and new clients' default."""
+    return re.search(r'vcsVersion = "([^"]+)"', (ROOT / 'settings.gradle.kts').read_text()).group(1)
+
+
+def target(name=None):
+    name = name or primary_target()
+    if name not in targets():
+        raise ValueError(f'Unknown target {name!r}; this checkout builds {", ".join(targets())}.')
+    return name
+
+
+def properties(name):
+    """A target's section of stonecutter.properties.toml."""
+    return tomllib.loads((ROOT / 'stonecutter.properties.toml').read_text())[name]
+
+
+def build_directory(name):
+    return ROOT / 'versions' / name / 'build'
 
 
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def source_fingerprint():
-    names = subprocess.run(['git', 'ls-files', '-z', '-c', '-o', '--exclude-standard', '--', *SOURCES],
+def source_fingerprint(name, sources=SOURCES):
+    names = subprocess.run(['git', 'ls-files', '-z', '-c', '-o', '--exclude-standard', '--', *sources],
                            cwd=ROOT, capture_output=True, check=True).stdout.split(b'\0')
-    digest = hashlib.sha256()
-    for name in sorted(set(filter(None, names))):
-        path = ROOT / os.fsdecode(name)
-        digest.update(name + b'\0' + (sha256(path.read_bytes()).encode() if path.is_file() else b'-') + b'\n')
+    digest = hashlib.sha256(name.encode() + b'\n')
+    for entry in sorted(set(filter(None, names))):
+        path = ROOT / os.fsdecode(entry)
+        digest.update(entry + b'\0' + (sha256(path.read_bytes()).encode() if path.is_file() else b'-') + b'\n')
     return digest.hexdigest()
 
 
@@ -88,15 +120,15 @@ def build_lock(on_wait=None):
         yield
 
 
-def build(log_path, on_wait=None, on_ready=None):
-    """Returns the artifact for the checkout's current sources, building it if needed.
+def build(name, log_path, on_wait=None, on_ready=None):
+    """Returns the artifact for the checkout's current sources of one target, building it if needed.
 
     Builds are serialized per checkout. Sources are fingerprinted before and after; an
     artifact is only frozen if nothing changed while Gradle ran. on_ready pins the
     selected artifact in client status before pruning can acquire the lock.
     """
     with build_lock(on_wait):
-        before = source_fingerprint()
+        before = source_fingerprint(name)
         # A wiped Gradle cache leaves an artifact's dependency JARs missing; rebuild to restore them.
         reused = next((artifact for artifact in artifacts() if artifact['source'] == before and
                        all(Path(entry).exists() for entry in artifact['launch']['classpath'])), None)
@@ -106,18 +138,38 @@ def build(log_path, on_wait=None, on_ready=None):
                 on_ready(reused)
             return reused
         with open(log_path, 'w') as log:
-            done = subprocess.run([str(ROOT / 'tools/build'), 'build', 'devLaunch', '--console=plain'],
+            done = subprocess.run([str(ROOT / 'tools/build'), f':{name}:build', f':{name}:devLaunch', '--console=plain'],
                                   cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         if done.returncode != 0:
             raise RuntimeError(f'Build failed: {failure_summary(log_path)}')
-        if source_fingerprint() != before:
+        if source_fingerprint(name) != before:
             raise RuntimeError('Sources changed during the build; reload again once edits settle.')
-        artifact = freeze(json.loads((BUILD / 'dev/launch.json').read_text()), before)
+        artifact = freeze(json.loads((build_directory(name) / 'dev/launch.json').read_text()), name, before)
         with open(log_path, 'a') as log:
             log.write(f'\nFrozen artifact {artifact["id"]}\n')
         if on_ready:
             on_ready(artifact)
         return artifact
+
+
+def with_checkout_plugin(artifact, log_path, on_wait=None):
+    """The artifact with this checkout's plugin in place of its own, packaged without compiling Java, so a plugin
+    change can reach a running game while the Java doesn't build. The game reads the tool contract: it must not change."""
+    with build_lock(on_wait):
+        before = source_fingerprint('plugin', PLUGIN_SOURCES)
+        with open(log_path, 'w') as log:
+            done = subprocess.run([str(ROOT / 'tools/build'), ':packageBbRuntime', ':packageBbPlugin', '--console=plain'],
+                                  cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+        if done.returncode != 0:
+            raise RuntimeError(f'Plugin build failed: {failure_summary(log_path)}')
+        if source_fingerprint('plugin', PLUGIN_SOURCES) != before:
+            raise RuntimeError('Plugin sources changed during the build; reload again once edits settle.')
+        bundle = (ROOT / 'build/bb-plugin.zip').read_bytes()
+    with zipfile.ZipFile(io.BytesIO(bundle)) as archive:
+        contract = archive.read('surface/tools.json')
+    if sha256(contract) != artifact['components']['contract']:
+        raise RuntimeError('The tool contract (bb-plugin/surface/tools.json) changed, and the game reads it: reload without --plugin.')
+    return {**artifact, 'components': {**artifact['components'], 'plugin': sha256(bundle)}, 'pluginBundle': bundle}
 
 
 def failure_summary(log_path):
@@ -141,24 +193,26 @@ def _freeze_jar(path):
     return target
 
 
-BUILD_PATH = re.compile(re.escape(str(BUILD)) + r'/[^\s"\':=,;]+')
+def _build_path(build):
+    return re.compile(re.escape(str(build)) + r'/[^\s"\':=,;]+')
 
 
-def _build_files(launch):
-    """Files under build/ the launch reads, directly or through other launch files."""
+def _build_files(launch, build):
+    """Files under the target's build/ the launch reads, directly or through other launch files."""
     pending = [launch['vmArgsFile'], launch['programArgsFile'],
-               *(entry for entry in launch['classpath'] if Path(entry).is_relative_to(BUILD))]
+               *(entry for entry in launch['classpath'] if Path(entry).is_relative_to(build))]
     found = set()
     while pending:
         path = pending.pop()
         if path not in found:
             found.add(path)
             if not path.endswith('.jar'):
-                pending += BUILD_PATH.findall(Path(path).read_text())
+                pending += _build_path(build).findall(Path(path).read_text())
     return {path: sha256(Path(path).read_bytes()) for path in sorted(found)}
 
 
-def freeze(launch, source):
+def freeze(launch, name, source):
+    build = build_directory(name)
     jar_bytes = Path(launch['jar']).read_bytes()
     with zipfile.ZipFile(launch['jar']) as archive:
         entries = {info.filename: archive.read(info) for info in archive.infolist() if not info.is_dir()}
@@ -166,28 +220,28 @@ def freeze(launch, source):
         raise RuntimeError('The built JAR has no bundled plugin or tool contract.')
     for entry in launch['classpath'] + launch['server']['classpath']:
         path = Path(entry)
-        if path.is_relative_to(BUILD) and path.suffix != '.jar' or \
-                path.is_relative_to(ROOT) and not path.is_relative_to(BUILD) and not path.is_relative_to(ROOT / '.gradle-user'):
+        if path.is_relative_to(build) and path.suffix != '.jar' or \
+                path.is_relative_to(ROOT) and not path.is_relative_to(build) and not path.is_relative_to(ROOT / '.gradle-user'):
             raise RuntimeError(f'Unexpected checkout file on the packaged classpath: {path}')
 
     # Fingerprints use content and stable original paths, never the artifact's own paths.
-    files = _build_files(launch)
+    files = _build_files(launch, build)
     game = hashlib.sha256()
-    for name in sorted(entries):
-        if name != PLUGIN_ENTRY:
-            game.update(name.encode() + b'\0' + sha256(entries[name]).encode() + b'\n')
+    for entry in sorted(entries):
+        if entry != PLUGIN_ENTRY:
+            game.update(entry.encode() + b'\0' + sha256(entries[entry]).encode() + b'\n')
     game.update(json.dumps([launch['java'], launch['mainClass'], launch['classpath'], files], sort_keys=True).encode())
     components = {'game': game.hexdigest(), 'plugin': sha256(entries[PLUGIN_ENTRY]),
                   'contract': sha256(entries[CONTRACT_ENTRY])}
     # The development server's launch is part of the artifact but not of what clients compare.
     server = sha256(json.dumps([launch['server']['mainClass'], launch['server']['classpath'],
-                                _build_files(launch['server'])], sort_keys=True).encode())
+                                _build_files(launch['server'], build)], sort_keys=True).encode())
     artifact_id = sha256((sha256(jar_bytes) + components['game'] + server).encode())[:12]
     final = ARTIFACTS / artifact_id
     if (final / 'manifest.json').is_file():
         return load(artifact_id)
 
-    # Gradle rewrites build/ in place. Point the launch at copies inside the artifact instead.
+    # Gradle rewrites the target's build/ in place. Point the launch at copies inside the artifact instead.
     pending = ARTIFACTS / f'.tmp-{uuid.uuid4().hex}'
     (pending / 'launch').mkdir(parents=True)
     copies = {}
@@ -196,10 +250,10 @@ def freeze(launch, source):
         if original.endswith('.jar'):
             return str(_freeze_jar(Path(original)))
         if original not in copies:
-            name = Path(original).name
-            copies[original] = str(final / 'launch' / name)
-            text = BUILD_PATH.sub(lambda match: frozen(match.group(0)), Path(original).read_text())
-            (pending / 'launch' / name).write_text(text)
+            file_name = Path(original).name
+            copies[original] = str(final / 'launch' / file_name)
+            text = _build_path(build).sub(lambda match: frozen(match.group(0)), Path(original).read_text())
+            (pending / 'launch' / file_name).write_text(text)
         return copies[original]
 
     jar_name = Path(launch['jar']).name
@@ -207,11 +261,11 @@ def freeze(launch, source):
     shutil.copyfile(ROOT / 'bb-plugin/stage-development.mjs', pending / 'stage-development.mjs')
     def run(description):
         return {'java': launch['java'], 'mainClass': description['mainClass'],
-                'classpath': [frozen(entry) if Path(entry).is_relative_to(BUILD) else entry for entry in description['classpath']],
+                'classpath': [frozen(entry) if Path(entry).is_relative_to(build) else entry for entry in description['classpath']],
                 'vmArgsFile': frozen(description['vmArgsFile']), 'programArgsFile': frozen(description['programArgsFile'])}
 
     manifest = {
-        'id': artifact_id, 'version': launch['version'], 'builtAt': int(time.time() * 1000), 'source': source,
+        'id': artifact_id, 'target': name, 'version': launch['version'], 'builtAt': int(time.time() * 1000), 'source': source,
         'jar': jar_name, 'components': components, 'launch': run(launch), 'server': run(launch['server']),
     }
     (pending / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
@@ -224,6 +278,8 @@ def freeze(launch, source):
 
 
 def plugin_bundle(artifact):
+    if 'pluginBundle' in artifact:
+        return artifact['pluginBundle']
     with zipfile.ZipFile(Path(artifact['dir']) / artifact['jar']) as archive:
         return archive.read(PLUGIN_ENTRY)
 
@@ -262,7 +318,7 @@ def stage_plugin(artifact, directory, plugin_id, client_id):
 
 
 def prune(in_use):
-    """Removes artifacts no client uses, keeping the newest few, then unreferenced frozen JARs.
+    """Removes artifacts no client uses, keeping the newest few per target, then unreferenced frozen JARs.
 
     `in_use` is called under the build lock, so no freeze or client pin can race the deletion.
     """
@@ -272,7 +328,9 @@ def prune(in_use):
 
 def _prune(keep_ids):
     known = artifacts()
-    keep = set(keep_ids) | {artifact['id'] for artifact in known[:KEEP]}
+    keep = set(keep_ids)
+    for name in {artifact.get('target', LEGACY_TARGET) for artifact in known}:
+        keep |= {artifact['id'] for artifact in [artifact for artifact in known if artifact.get('target', LEGACY_TARGET) == name][:KEEP]}
     for artifact in known:
         if artifact['id'] not in keep:
             shutil.rmtree(artifact['dir'], ignore_errors=True)

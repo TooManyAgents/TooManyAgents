@@ -29,14 +29,17 @@ public final class Screens {
     public static final DeferredItem<Item> ITEM = ITEMS.registerItem("screen", properties -> new Item(properties) {
         @Override public InteractionResult useOn(UseOnContext context) {
             if (context.getHand() != InteractionHand.MAIN_HAND) return InteractionResult.PASS;
-            if (context.getLevel().isClientSide) ScreenPlacement.start(context.getClickedPos(), context.getClickedFace());
+            if (context.getLevel().isClientSide()) ScreenPlacement.start(context.getClickedPos(), context.getClickedFace());
             else if (context.getPlayer() instanceof ServerPlayer player && ScreenServer.refused(player)) return InteractionResult.FAIL;
-            return InteractionResult.sidedSuccess(context.getLevel().isClientSide);
+            //? if >=26.3 {
+            return InteractionResult.SUCCESS;
+            //?} else
+            //return InteractionResult.sidedSuccess(context.getLevel().isClientSide());
         }
     });
     public static final DeferredHolder<EntityType<?>, EntityType<ScreenEntity>> ENTITY = ENTITIES.register("screen",
         () -> EntityType.Builder.<ScreenEntity>of(ScreenEntity::new, MobCategory.MISC).sized(0.5F, 0.5F)
-            .clientTrackingRange(10).updateInterval(Integer.MAX_VALUE).build("too_many_agents:screen"));
+            .clientTrackingRange(10).updateInterval(Integer.MAX_VALUE).build(toomanyagents.Compat.entityId("screen")));
 
     private Screens() {}
 

@@ -7,7 +7,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.goal.TemptGoal;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.Level;
+//? if <26.3
+//import net.minecraft.world.level.Level;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import toomanyagents.AgentPresence;
@@ -16,10 +17,13 @@ import toomanyagents.AgentPresence;
 @Mixin(TemptGoal.class)
 abstract class AgentTemptsMixin {
     @WrapOperation(method = "canUse", at = @At(value = "INVOKE",
-        target = "Lnet/minecraft/world/level/Level;getNearestPlayer(Lnet/minecraft/world/entity/ai/targeting/TargetingConditions;Lnet/minecraft/world/entity/LivingEntity;)Lnet/minecraft/world/entity/player/Player;"))
-    private Player orAgent(Level level, TargetingConditions conditions, LivingEntity mob, Operation<Player> original) {
+        //? if >=26.3 {
+        target = "Lnet/minecraft/server/level/ServerLevel;getNearestPlayer(Lnet/minecraft/world/entity/ai/targeting/TargetingConditions;Lnet/minecraft/world/entity/LivingEntity;)Lnet/minecraft/world/entity/player/Player;"))
+        //?} else
+        //target = "Lnet/minecraft/world/level/Level;getNearestPlayer(Lnet/minecraft/world/entity/ai/targeting/TargetingConditions;Lnet/minecraft/world/entity/LivingEntity;)Lnet/minecraft/world/entity/player/Player;"))
+    private Player orAgent(/*? if >=26.3 {*/ ServerLevel /*?} else {*/ /*Level*//*?}*/ level, TargetingConditions conditions, LivingEntity mob, Operation<Player> original) {
         var player = original.call(level, conditions, mob);
         if (!(level instanceof ServerLevel server)) return player;
-        return AgentPresence.nearest(server, player, mob.getX(), mob.getY(), mob.getZ(), body -> conditions.test(mob, body));
+        return AgentPresence.nearest(server, player, mob.getX(), mob.getY(), mob.getZ(), body -> conditions.test(/*? if >=26.3 {*/ server, /*?}*/ mob, body));
     }
 }

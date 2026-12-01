@@ -2,17 +2,17 @@ package toomanyagents.ui;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Inventory;
 import java.util.concurrent.CompletableFuture;
 import toomanyagents.AgentInventoryMenu;
 
 /** A chest-style transfer view of the full agent inventory and player storage, on its own. */
 public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInventoryMenu> {
-    private static final ResourceLocation BACKGROUND = ResourceLocation.withDefaultNamespace("textures/gui/container/generic_54.png");
+    private static final Identifier BACKGROUND = Identifier.withDefaultNamespace("textures/gui/container/generic_54.png");
     // Where the next screen to open goes back to. The world opens the screen, so the request leaves this for it.
     private static Runnable nextBack;
     private static CompletableFuture<Void> pending;
@@ -21,9 +21,13 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
     private int previousHeight;
 
     public AgentInventoryScreen(AgentInventoryMenu menu, Inventory inventory, Component title) {
-        super(menu, inventory, title);
+        //? if >=26.1 {
+        super(menu, inventory, title, 176, AgentInventoryMenu.PLAYER_Y + 96);
+        //?} else {
+        /*super(menu, inventory, title);
         imageWidth = 176;
         imageHeight = AgentInventoryMenu.PLAYER_Y + 96;
+        *///?}
         back = nextBack;
     }
 
@@ -52,38 +56,50 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
     private int playerInventoryLeft() { return leftPos + AgentInventoryMenu.PLAYER_X; }
     private int playerInventoryTop() { return topPos + AgentInventoryMenu.PLAYER_Y; }
 
-    @Override public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    // Under the carried item, which the screen draws after its contents.
+    //? if >=26.1 {
+    @Override public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractContents(graphics, mouseX, mouseY, partialTick);
+    //?} else {
+    /*@Override public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         renderTransparentBackground(graphics);
         super.render(graphics, mouseX, mouseY, partialTick);
+    *///?}
         renderVitals(graphics);
-        if (scrollable()) graphics.drawCenteredString(font, "Scroll to view both inventories", leftPos + imageWidth / 2,
-            height - 9, 0xAEB6B5);
-        renderTooltip(graphics, mouseX, mouseY);
+        if (scrollable()) graphics.centeredText(font, "Scroll to view both inventories", leftPos + imageWidth / 2,
+            height - 9, 0xFFAEB6B5);
+        //? if <26.1
+        //renderTooltip(graphics, mouseX, mouseY);
     }
 
-    @Override public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    //? if >=26.1 {
+    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        super.extractBackground(graphics, mouseX, mouseY, partialTick);
+    //?} else {
+    /*@Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         renderBg(graphics, partialTick, mouseX, mouseY);
     }
 
-    @Override protected void renderBg(GuiGraphics graphics, float partialTick, int mouseX, int mouseY) {
-        graphics.blit(BACKGROUND, leftPos, topPos, 0, 0, imageWidth, AgentInventoryMenu.PLAYER_Y);
-        graphics.blit(BACKGROUND, leftPos, playerInventoryTop(), 0, 126, imageWidth, 96);
+    @Override protected void renderBg(GuiGraphicsExtractor graphics, float partialTick, int mouseX, int mouseY) {
+    *///?}
+        Draw.blit(graphics, BACKGROUND, leftPos, topPos, imageWidth, AgentInventoryMenu.PLAYER_Y, 0, 0, imageWidth, AgentInventoryMenu.PLAYER_Y, 256, 256, -1);
+        Draw.blit(graphics, BACKGROUND, leftPos, playerInventoryTop(), imageWidth, 96, 0, 126, imageWidth, 96, 256, 256, -1);
         // The last agent row contains equipment, not four extra storage slots.
         graphics.fill(leftPos + 97, topPos + 89, leftPos + 169, topPos + 107, 0xFFC6C6C6);
     }
 
-    @Override protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        graphics.drawString(font, font.plainSubstrByWidth(title.getString(), imageWidth - 16), 8, 6, 0x404040, false);
-        graphics.drawString(font, playerInventoryTitle, 8, AgentInventoryMenu.PLAYER_Y + 3, 0x404040, false);
+    @Override protected void /*? if >=26.1 {*/extractLabels/*?} else {*//*renderLabels*//*?}*/(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        graphics.text(font, font.plainSubstrByWidth(title.getString(), imageWidth - 16), 8, 6, 0xFF404040, false);
+        graphics.text(font, playerInventoryTitle, 8, AgentInventoryMenu.PLAYER_Y + 3, 0xFF404040, false);
     }
 
-    private static final ResourceLocation HEART_CONTAINER = ResourceLocation.withDefaultNamespace("hud/heart/container"),
-        HEART_FULL = ResourceLocation.withDefaultNamespace("hud/heart/full"), HEART_HALF = ResourceLocation.withDefaultNamespace("hud/heart/half"),
-        FOOD_EMPTY = ResourceLocation.withDefaultNamespace("hud/food_empty"), FOOD_FULL = ResourceLocation.withDefaultNamespace("hud/food_full"),
-        FOOD_HALF = ResourceLocation.withDefaultNamespace("hud/food_half");
+    private static final Identifier HEART_CONTAINER = Identifier.withDefaultNamespace("hud/heart/container"),
+        HEART_FULL = Identifier.withDefaultNamespace("hud/heart/full"), HEART_HALF = Identifier.withDefaultNamespace("hud/heart/half"),
+        FOOD_EMPTY = Identifier.withDefaultNamespace("hud/food_empty"), FOOD_FULL = Identifier.withDefaultNamespace("hud/food_full"),
+        FOOD_HALF = Identifier.withDefaultNamespace("hud/food_half");
 
     /** A mortal body's hearts and hunger above the panel, laid out as the HUD lays out the player's above the hotbar. */
-    private void renderVitals(GuiGraphics graphics) {
+    private void renderVitals(GuiGraphicsExtractor graphics) {
         int health = menu.vitals.get(0), max = menu.vitals.get(1), food = menu.vitals.get(2);
         if (max <= 0) return;
         int bottom = topPos - 10, hearts = (max + 1) / 2, rows = (hearts + 9) / 10;
@@ -91,15 +107,15 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
         int rowHeight = rows == 1 ? 10 : Math.max(1, Math.min(10 - (rows - 2), bottom / (rows - 1)));
         for (int i = hearts - 1; i >= 0; i--) {
             int x = leftPos + i % 10 * 8, y = bottom - i / 10 * rowHeight;
-            graphics.blitSprite(HEART_CONTAINER, x, y, 9, 9);
-            if (i * 2 + 1 < health) graphics.blitSprite(HEART_FULL, x, y, 9, 9);
-            else if (i * 2 + 1 == health) graphics.blitSprite(HEART_HALF, x, y, 9, 9);
+            Draw.sprite(graphics, HEART_CONTAINER, x, y, 9, 9, -1);
+            if (i * 2 + 1 < health) Draw.sprite(graphics, HEART_FULL, x, y, 9, 9, -1);
+            else if (i * 2 + 1 == health) Draw.sprite(graphics, HEART_HALF, x, y, 9, 9, -1);
         }
         for (int i = 0; i < 10; i++) {
             int x = leftPos + imageWidth - i * 8 - 9;
-            graphics.blitSprite(FOOD_EMPTY, x, bottom, 9, 9);
-            if (i * 2 + 1 < food) graphics.blitSprite(FOOD_FULL, x, bottom, 9, 9);
-            else if (i * 2 + 1 == food) graphics.blitSprite(FOOD_HALF, x, bottom, 9, 9);
+            Draw.sprite(graphics, FOOD_EMPTY, x, bottom, 9, 9, -1);
+            if (i * 2 + 1 < food) Draw.sprite(graphics, FOOD_FULL, x, bottom, 9, 9, -1);
+            else if (i * 2 + 1 == food) Draw.sprite(graphics, FOOD_HALF, x, bottom, 9, 9, -1);
         }
     }
 

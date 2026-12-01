@@ -2,7 +2,8 @@ package toomanyagents.ui;
 
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
+//? if <1.21.6
+//import com.mojang.blaze3d.systems.RenderSystem;
 import java.io.ByteArrayInputStream;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -12,9 +13,9 @@ import java.util.function.IntSupplier;
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.texture.DynamicTexture;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /** Screen-owned image cache. Decode off-thread; upload and release on Minecraft's render thread. */
 final class ChatImages implements AutoCloseable {
@@ -23,10 +24,10 @@ final class ChatImages implements AutoCloseable {
     });
     // Loads in flight across every chat, freed as each completes so a dropped upload task can't hold its slot.
     private static final java.util.concurrent.atomic.AtomicInteger pending = new java.util.concurrent.atomic.AtomicInteger();
-    private static int liveTextures;
+    private static int liveTextures, uploads;
     private static long liveBytes;
     static final class Image {
-        ResourceLocation texture;
+        Identifier texture;
         String error = "";
         int width, height;
         boolean loading = true;
@@ -85,9 +86,10 @@ final class ChatImages implements AutoCloseable {
                 var nativeImage = new NativeImage(pixels.width(), pixels.height(), false);
                 try {
                     for (int y = 0; y < pixels.height(); y++) for (int x = 0; x < pixels.width(); x++)
-                        nativeImage.setPixelRGBA(x, y, pixels.rgba()[y * pixels.width() + x]);
-                    var texture = new DynamicTexture(nativeImage);
-                    target.texture = Minecraft.getInstance().getTextureManager().register("bb_chat", texture);
+                        nativeImage.setPixelABGR(x, y, pixels.rgba()[y * pixels.width() + x]);
+                    var texture = new DynamicTexture(/*? if >=1.21.5 {*/() -> "Chat image", /*?}*/nativeImage);
+                    target.texture = Identifier.fromNamespaceAndPath("too_many_agents", "chat_image_" + ++uploads);
+                    Minecraft.getInstance().getTextureManager().register(target.texture, texture);
                     target.width = pixels.width(); target.height = pixels.height();
                     int density = Math.max(1, pixels.density());
                     dimensions.put(key, new Size(target.width / density, target.height / density));
@@ -137,22 +139,25 @@ final class ChatImages implements AutoCloseable {
         layoutVersion++;
     }
 
-    static void draw(GuiGraphics graphics, Image image, int x, int y, int width, int height) {
+    static void draw(GuiGraphicsExtractor graphics, Image image, int x, int y, int width, int height) {
         double scale = Math.min((double)width / image.width, (double)height / image.height);
         int w = Math.max(1, (int)(image.width * scale)), h = Math.max(1, (int)(image.height * scale));
-        // Blit doesn't blend by default; without it, translucent texels draw at full strength.
+        //? if <1.21.6 {
+        /*// Blit doesn't blend by default; without it, translucent texels draw at full strength.
         RenderSystem.enableBlend();
-        graphics.blit(image.texture, x + (width-w)/2, y + (height-h)/2, w, h, 0, 0,
-            image.width, image.height, image.width, image.height);
-        RenderSystem.disableBlend();
+        *///?}
+        Draw.blit(graphics, image.texture, x + (width-w)/2, y + (height-h)/2, w, h, 0, 0,
+            image.width, image.height, image.width, image.height, -1);
+        //? if <1.21.6
+        //RenderSystem.disableBlend();
     }
 
     /** Squishes nearly square images to fill a square; letterboxes the rest on black. */
-    static void thumbnail(GuiGraphics graphics, Image image, int x, int y, int size) {
+    static void thumbnail(GuiGraphicsExtractor graphics, Image image, int x, int y, int size) {
         double ratio = (double)Math.max(image.width, image.height) / Math.min(image.width, image.height);
         graphics.fill(x, y, x + size, y + size, 0xFF000000);
         if (ratio > 1.25) { draw(graphics, image, x, y, size, size); return; }
-        graphics.blit(image.texture, x, y, size, size, 0, 0, image.width, image.height, image.width, image.height);
+        Draw.blit(graphics, image.texture, x, y, size, size, 0, 0, image.width, image.height, image.width, image.height, -1);
     }
 
     /** Why an image isn't shown: its own reason, or the plugin's, or BB's, which say what failed. */

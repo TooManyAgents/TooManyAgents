@@ -212,7 +212,7 @@ export function createWindowFactory () {
   windows['minecraft:shulker_box'] = { inventory: { start: 27, end: 62 }, slots: 63, craft: -1 }
   windows['minecraft:smithing'] = { inventory: { start: 4, end: 39 }, slots: 40, craft: 3 }
   windows['minecraft:smoker'] = { inventory: { start: 3, end: 38 }, slots: 39, craft: 2 }
-  windows['minecraft:cartography'] = { inventory: { start: 3, end: 38 }, slots: 39, craft: 2 }
+  windows['minecraft:cartography_table'] = { inventory: { start: 3, end: 38 }, slots: 39, craft: 2 }
   windows['minecraft:stonecutter'] = { inventory: { start: 2, end: 37 }, slots: 38, craft: 1 }
 
   // A menu this table doesn't list, such as a mod's, is a container followed by the player inventory.

@@ -486,7 +486,7 @@ final class FlightRoute {
         var shape = shapes.get(key);
         if (shape != null) return shape;
         var pos = new BlockPos(x, y, z);
-        if (y < level.getMinBuildHeight() || y >= level.getMaxBuildHeight() || !level.hasChunkAt(pos)) shape = Shapes.block();
+        if (y < level.getMinY() || y >= level.getMinY() + level.getHeight() || !level.hasChunkAt(pos)) shape = Shapes.block();
         else {
             var state = level.getBlockState(pos);
             shape = avoided(state) ? Shapes.block() : state.getCollisionShape(level, pos, context);
@@ -705,7 +705,7 @@ final class FlightRoute {
     }
 
     private Cells load(int sx, int sy, int sz) {
-        if (sy < level.getMinSection() || sy >= level.getMaxSection()) return SOLID;
+        if (sy < level.getMinSectionY() || sy >= level.getMinSectionY() + level.getSectionsCount()) return SOLID;
         var chunk = level.getChunkSource().getChunkNow(sx, sz);
         if (chunk == null) return SOLID;
         var section = chunk.getSection(level.getSectionIndexFromSectionY(sy));

@@ -72,7 +72,7 @@ public final class ScreenChoices {
     }
 
     private static Double distance(net.minecraft.world.entity.player.Player player, ScreenIndex.Entry entry) {
-        return player != null && player.level().dimension().location().toString().equals(entry.dimension())
+        return player != null && player.level().dimension().identifier().toString().equals(entry.dimension())
             ? player.position().distanceTo(ScreenTools.panel(entry).getCenter()) : null;
     }
 

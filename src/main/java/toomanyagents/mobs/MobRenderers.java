@@ -15,6 +15,8 @@ public final class MobRenderers {
             event.registerLayerDefinition(CodexRenderer.LAYER, CodexRenderer::layer);
         });
         modBus.addListener((EntityRenderersEvent.AddLayers event) -> HeldItemLayer.addWhereMissing(event));
+        //? if >=26.3
+        modBus.addListener((net.neoforged.neoforge.client.renderstate.RegisterRenderStateModifiersEvent event) -> HeldItemLayer.gather(event));
         modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
             event.registerEntityRenderer(Mobs.CLAWD.get(), ClawdRenderer::new);
             event.registerEntityRenderer(Mobs.CLAUDE.get(), context -> new ClaudeRenderer(context, false));

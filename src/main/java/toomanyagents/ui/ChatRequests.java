@@ -1,5 +1,6 @@
 package toomanyagents.ui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
@@ -8,10 +9,9 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
-import org.lwjgl.glfw.GLFW;
 
 /**
  * Approvals and questions waiting on the player, docked above the composer like BB's prompt stack. The oldest is
@@ -164,7 +164,7 @@ final class ChatRequests {
 
     // --- drawing
 
-    void render(GuiGraphics graphics, int x0, int x1, int y, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor graphics, int x0, int x1, int y, int mouseX, int mouseY) {
         hits.clear();
         if (pending.isEmpty() || font == null) return;
         var request = open();
@@ -180,17 +180,17 @@ final class ChatRequests {
         }
     }
 
-    private void renderOpen(GuiGraphics graphics, AgentRequest request, int x0, int x1, int y, int mouseX, int mouseY) {
+    private void renderOpen(GuiGraphicsExtractor graphics, AgentRequest request, int x0, int x1, int y, int mouseX, int mouseY) {
         boolean editable = editable(request), works = editable && keys.getAsBoolean() && !focused(), live = works && Composer.keys();
         y += 4;
-        graphics.drawString(font, request.heading(), x0 + PAD, y + 2, Composer.MUTED, false);
+        graphics.text(font, request.heading(), x0 + PAD, y + 2, Composer.MUTED, false);
         if (pending.size() > 1) {
             String count = (pending.size() - 1) + " more";
-            graphics.drawString(font, count, x1 - PAD - font.width(count), y + 2, Composer.DIM, false);
+            graphics.text(font, count, x1 - PAD - font.width(count), y + 2, Composer.DIM, false);
         }
         y += ROW;
-        for (var line : body(request)) { graphics.drawString(font, line, x0 + PAD, y + 2, Composer.WHITE, false); y += ROW; }
-        if (request.note() != null) { graphics.drawString(font, request.note(), x0 + PAD, y + 2, Composer.DIM, false); y += ROW; }
+        for (var line : body(request)) { graphics.text(font, line, x0 + PAD, y + 2, Composer.WHITE, false); y += ROW; }
+        if (request.note() != null) { graphics.text(font, request.note(), x0 + PAD, y + 2, Composer.DIM, false); y += ROW; }
         y += 4;
         var choices = request.choices();
         for (int i = 0; i < choices.size(); i++) {
@@ -202,23 +202,23 @@ final class ChatRequests {
                 if (works && i < 9) tip = number;
             }
             if (i < 9 && live) KeyBadge.draw(graphics, number, x0 + PAD, y + 1);
-            else if (i < 9) graphics.drawString(font, number, x0 + PAD + (KeyBadge.width("9") - font.width(number)) / 2, y + 2, Composer.DIM, false);
+            else if (i < 9) graphics.text(font, number, x0 + PAD + (KeyBadge.width("9") - font.width(number)) / 2, y + 2, Composer.DIM, false);
             int label = x0 + labelX();
-            graphics.drawString(font, font.plainSubstrByWidth(choice.label(), x1 - label - PAD - 12), label, y + 2, editable ? Composer.WHITE : Composer.DIM, false);
-            if (choice.checked()) graphics.drawString(font, "✔", x1 - PAD - font.width("✔"), y + 2, Composer.WHITE, false);
+            graphics.text(font, font.plainSubstrByWidth(choice.label(), x1 - label - PAD - 12), label, y + 2, editable ? Composer.WHITE : Composer.DIM, false);
+            if (choice.checked()) graphics.text(font, "✔", x1 - PAD - font.width("✔"), y + 2, Composer.WHITE, false);
             int lineY = y + ROW;
-            for (var line : descriptionLines(choice)) { graphics.drawString(font, line, label, lineY + 2, Composer.MUTED, false); lineY += ROW; }
+            for (var line : descriptionLines(choice)) { graphics.text(font, line, label, lineY + 2, Composer.MUTED, false); lineY += ROW; }
             if (editable) hits.add(new Hit(x0 + 2, y, x1 - 2, y + height, () -> pick(request, choice)));
             y += height;
         }
         if (request.writing()) {
             y += 2;
             graphics.fill(x0 + PAD, y, x1 - PAD, y + editor.getHeight(), 0x60000000);
-            graphics.renderOutline(x0 + PAD, y, x1 - x0 - 2 * PAD, editor.getHeight(), focused ? 0x90FFFFFF : Composer.EDGE);
+            graphics.outline(x0 + PAD, y, x1 - x0 - 2 * PAD, editor.getHeight(), focused ? 0x90FFFFFF : Composer.EDGE);
             editor.setX(x0 + PAD + 2);
             editor.setY(y);
-            if (editor.getValue().isEmpty() && !focused) graphics.drawString(font, "Write an answer", x0 + PAD + 6, y + 5, Composer.DIM, false);
-            editor.render(graphics, mouseX, mouseY, 0);
+            if (editor.getValue().isEmpty() && !focused) graphics.text(font, "Write an answer", x0 + PAD + 6, y + 5, Composer.DIM, false);
+            editor./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics, mouseX, mouseY, 0);
             if (editable) hits.add(new Hit(x0 + PAD, y, x1 - PAD, y + editor.getHeight(), () -> { focused = true; editor.setFocused(true); }));
             y += editor.getHeight() + 2;
         }
@@ -232,7 +232,7 @@ final class ChatRequests {
             if (request.canGoBack()) right = key(graphics, "←", "Back", right, y + 2, editable, works, live, mouseX, mouseY, () -> back(request)) - 8;
         }
         String note = request.error() != null ? request.error() : request.sending() ? "Sending…" : "";
-        graphics.drawString(font, font.plainSubstrByWidth(note, Math.max(0, right - x0 - PAD - 4)), x0 + PAD, y + 2,
+        graphics.text(font, font.plainSubstrByWidth(note, Math.max(0, right - x0 - PAD - 4)), x0 + PAD, y + 2,
             request.error() != null ? Composer.ERROR : Composer.DIM, false);
     }
 
@@ -240,14 +240,14 @@ final class ChatRequests {
      * A label, clickable, ending at right, with its key's hint before it while the key works, and in a tooltip on hover
      * when it works with the agent key. Returns where it starts.
      */
-    private int key(GuiGraphics graphics, String key, String label, int right, int y, boolean ready, boolean works, boolean keyed, int mouseX, int mouseY, Runnable action) {
+    private int key(GuiGraphicsExtractor graphics, String key, String label, int right, int y, boolean ready, boolean works, boolean keyed, int mouseX, int mouseY, Runnable action) {
         int x = right - KeyBadge.width(key) - 3 - font.width(label);
         if (ready && Composer.within(mouseX, mouseY, x - 3, y - 2, right + 3, y + font.lineHeight + 1)) {
             graphics.fill(x - 3, y - 2, right + 3, y + font.lineHeight + 1, 0x70000000);
             if (works) tip = key;
         }
         if (keyed) KeyBadge.draw(graphics, key, x, y - 1);
-        graphics.drawString(font, label, x + KeyBadge.width(key) + 3, y, ready ? Composer.MUTED : Composer.DIM, false);
+        graphics.text(font, label, x + KeyBadge.width(key) + 3, y, ready ? Composer.MUTED : Composer.DIM, false);
         if (ready) hits.add(new Hit(x - 3, y - 2, right + 3, y + font.lineHeight + 1, action));
         return x;
     }
@@ -255,8 +255,8 @@ final class ChatRequests {
     // --- input
 
     boolean mouseClicked(double x, double y, int button) {
-        if (focused() && button == 0 && editor.isMouseOver(x, y)) return editor.mouseClicked(x, y, button);
-        for (var hit : List.copyOf(hits)) if (button == 0 && hit.contains(x, y)) { hit.action().run(); return true; }
+        if (focused() && button == InputConstants.MOUSE_BUTTON_LEFT && editor.isMouseOver(x, y)) return editor.mouseClicked(x, y, button);
+        for (var hit : List.copyOf(hits)) if (button == InputConstants.MOUSE_BUTTON_LEFT && hit.contains(x, y)) { hit.action().run(); return true; }
         blur();
         return false;
     }
@@ -272,23 +272,23 @@ final class ChatRequests {
     boolean keyPressed(int key, int scanCode, int modifiers) {
         var request = open();
         if (request == null) return false;
-        boolean enter = (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) && (modifiers & GLFW.GLFW_MOD_SHIFT) == 0;
+        boolean enter = (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) && (modifiers & Keys.MOD_SHIFT) == 0;
         if (focused()) {
-            if (key == GLFW.GLFW_KEY_ESCAPE) blur();
+            if (key == InputConstants.KEY_ESCAPE) blur();
             else if (enter) next(request);
             else editor.keyPressed(key, scanCode, modifiers);
             return true;
         }
         if (!Composer.keys() || !keys.getAsBoolean() || !editable(request)) return false;
         var choices = request.choices();
-        if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9) {
+        if (key >= InputConstants.KEY_1 && key <= InputConstants.KEY_9) {
             // Its character isn't typed: the agent key is still held when it comes.
-            if (key - GLFW.GLFW_KEY_1 < choices.size()) pick(request, choices.get(key - GLFW.GLFW_KEY_1));
+            if (key - InputConstants.KEY_1 < choices.size()) pick(request, choices.get(key - InputConstants.KEY_1));
             return true;
         }
         if (request.question() == null) return false;
         if (enter) { next(request); return true; }
-        if (key == GLFW.GLFW_KEY_LEFT && request.canGoBack()) { back(request); return true; }
+        if (key == InputConstants.KEY_LEFT && request.canGoBack()) { back(request); return true; }
         return false;
     }
 
