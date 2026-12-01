@@ -45,6 +45,8 @@ public final class AgentPresence {
     /** How far, in chunks, a player makes chunks spawn mobs, and so raises the mob cap. */
     private static final int SPAWN_CHUNKS = 8;
     private static final String SINCE_REST = "too_many_agents_since_rest";
+    /** When a level's spawning chunks haven't been counted since its bodies last moved. */
+    private static final long NEVER = Long.MIN_VALUE;
 
     /** A level's bodies, and the chunks near them, rebuilt only when one moves to another chunk. */
     private static final class Present {
@@ -52,7 +54,7 @@ public final class AgentPresence {
         final LongArrayList at = new LongArrayList();
         long[] nearFrom = new long[0];
         final LongOpenHashSet near = new LongOpenHashSet();
-        long countedAt = Long.MIN_VALUE;
+        long countedAt = NEVER;
         int spawnChunks;
     }
 
@@ -104,7 +106,7 @@ public final class AgentPresence {
                 for (int x = cx - SPAWN_CHUNKS; x <= cx + SPAWN_CHUNKS; x++)
                     for (int z = cz - SPAWN_CHUNKS; z <= cz + SPAWN_CHUNKS; z++) level.near.add(ChunkPos.pack(x, z));
             }
-            level.countedAt = Long.MIN_VALUE;
+            level.countedAt = NEVER;
         }
     }
 
@@ -175,7 +177,7 @@ public final class AgentPresence {
         var present = levels.get(level);
         if (present == null) return 0;
         long now = level.getGameTime();
-        if (now - present.countedAt < 20) return present.spawnChunks;
+        if (present.countedAt != NEVER && now - present.countedAt < 20) return present.spawnChunks;
         int count = 0;
         for (long chunk : present.near)
             if (!counted.test(chunk) && level./*? if >=26.3 {*/ canSpawnEntitiesInChunk /*?} else {*/ /*isNaturalSpawningAllowed*//*?}*/(Compat.chunk(chunk))) count++;
