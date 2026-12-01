@@ -120,7 +120,7 @@ jobs:
       - name: Start a virtual display
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb > /dev/null
+          sudo apt-get install -y -qq xvfb libegl1 > /dev/null
           Xvfb :99 -screen 0 1708x960x24 &
           echo DISPLAY=:99 >> "$GITHUB_ENV"
           # 26.3 asks for an sRGB window, which Xvfb's GLX has no visual for. Through EGL it gets one.
