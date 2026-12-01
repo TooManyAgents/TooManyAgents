@@ -7,7 +7,9 @@ import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -27,7 +29,8 @@ import toomanyagents.ui.Keys;
 
 /**
  * Whatever you hold, the crosshair is the mouse of the screen it points at: hover, click, drag and scroll go to the
- * page. Clicking into a text field starts typing mode, where keys go to the page until Esc or a click elsewhere.
+ * page, and so do keys the game doesn't use. Clicking into a text field starts typing mode, where keys go to the page
+ * until Esc or a click elsewhere.
  * Sneaking handles the screen itself: sneak-use opens it flat in a GUI of its own until Esc, where the mouse is the
  * pointer and keys go to the page, and sneak-attack mines it.
  * The bar's own fields, the screen's name and address, are edited the same way. While a screen is drawn on
@@ -57,6 +60,13 @@ public final class ScreenInput {
     private static final Set<Integer> openKeys = new HashSet<>();
     private static final Set<Integer> heldKeys = new HashSet<>();
     private static final Set<Integer> consumedKeys = new HashSet<>();
+    /** Keys pressed while pointing that went to a page, which gets their repeats and release too. */
+    private static final Map<Integer, ScreenView> pointedKeys = new HashMap<>();
+    private static final Set<Integer> MODIFIERS = Set.of(InputConstants.KEY_LSHIFT, InputConstants.KEY_RSHIFT, InputConstants.KEY_LCONTROL,
+        InputConstants.KEY_RCONTROL, InputConstants.KEY_LALT, InputConstants.KEY_RALT, Keys.KEY_LSUPER, Keys.KEY_RSUPER);
+    /** The page the player last clicked or sent a key to, and when: a field it focuses soon after starts typing. */
+    private static ScreenView gestured;
+    private static long gesturedAt;
 
     private static ScreenView typing;
     /** When the crosshair left the screen being typed on, or 0 while it's on it. */
@@ -124,6 +134,8 @@ public final class ScreenInput {
     }
 
     static void forget(ScreenView view) {
+        // The rest of a held key's presses go nowhere rather than to the game.
+        pointedKeys.entrySet().removeIf(pointed -> pointed.getValue() == view && consumedKeys.add(pointed.getKey()));
         if (opened == view) Minecraft.getInstance().gui.setScreen(null);
         closing(view);
         if (keyView == view) keyView = null;
@@ -131,6 +143,7 @@ public final class ScreenInput {
         if (hovered == view) hovered = null;
         if (pressed == view) { pressed = null; pressedPicker = pressedPen = false; pressedButtons.clear(); }
         if (clicked == view) clicked = null;
+        if (gestured == view) gestured = null;
         if (aim != null && aim.view == view) aim = null;
         if (looked != null && looked.view == view) looked = null;
     }
@@ -146,10 +159,10 @@ public final class ScreenInput {
         if (typing == view && opened != view && field == null) stopTyping(false);
     }
 
-    /** The page reports a focused field or tree. Only a click of yours starts keyboard input. */
+    /** The page reports a focused field or tree. Only a click or key of yours starts keyboard input. */
     static void editingChanged(ScreenView view, boolean editable) {
         if (opened != null) return;
-        if (editable && clicked == view && System.nanoTime() - lastClickAt < FOCUS_AFTER_CLICK_NANOS && (typing == null || typing == view)) {
+        if (editable && gestured == view && System.nanoTime() - gesturedAt < FOCUS_AFTER_CLICK_NANOS && (typing == null || typing == view)) {
             if (typing == null) KeyMapping.releaseAll();
             typing = view;
             field = null;
@@ -372,9 +385,9 @@ public final class ScreenInput {
         boolean again = clicked == view && button == lastClickButton && now - lastClickAt < DOUBLE_CLICK_NANOS
             && Math.abs(px - lastX) < 6 && Math.abs(py - lastY) < 6;
         clicks = again ? clicks + 1 : 1;
-        lastClickAt = now;
+        lastClickAt = gesturedAt = now;
         lastClickButton = button;
-        clicked = view;
+        clicked = gestured = view;
         for (var other : ScreenViews.views()) if (other != view && other.browser != null) other.browser.setFocus(false);
         view.browser.setFocus(true);
         if (typing != null && typing != view) stopTyping(false);
@@ -450,7 +463,7 @@ public final class ScreenInput {
             if (view.browser != null) view.browser.mouse(MouseEvent.MOUSE_EXITED, lastX, lastY, MouseEvent.NOBUTTON, 0, 0);
             hovered = null;
         }
-        clicked = null;
+        clicked = gestured = null;
         aim = null;
     }
 
@@ -565,6 +578,12 @@ public final class ScreenInput {
     public static boolean keyPress(int key, int scancode, int action, int mods) {
         if (key == InputConstants.KEY_ESCAPE && action == InputConstants.PRESS && typing != null && opened == null && Minecraft.getInstance().gui.screen() == null)
             ScreenTips.learn(ScreenTips.Tip.STOP_TYPING);
+        var pointedView = pointedKeys.get(key);
+        if (pointedView != null) {
+            if (action == InputConstants.RELEASE) pointedKeys.remove(key);
+            ScreenKeys.send(pointedView, key, scancode, action, mods);
+            return true;
+        }
         if (consumedKeys.contains(key)) {
             if (action == InputConstants.RELEASE) {
                 consumedKeys.remove(key);
@@ -609,13 +628,7 @@ public final class ScreenInput {
             return true;
         }
         if (ScreenPlacement.keyPress(key, action)) return true;
-        if (typing == null) {
-            // Selecting ordinary page text does not focus an editable field.
-            if (key == InputConstants.KEY_C && pointing() && aim != null
-                && aim.view.onPage(aim.x, aim.y))
-                return pageShortcut(aim.view, key, action, mods);
-            return false;
-        }
+        if (typing == null) return pointedKey(key, scancode, action, mods);
         if (Minecraft.getInstance().gui.screen() != null) {
             stopTyping(false);
             return false;
@@ -819,10 +832,10 @@ public final class ScreenInput {
 
     // Shortcuts and AWT event details.
 
-    /** Native editing commands also work on an open screen, where synthetic key events alone do not copy on macOS. */
+    /** Copying, cutting and pasting are native commands, since synthetic key events don't reach the clipboard on macOS. */
     private static boolean pageShortcut(ScreenView view, int key, int action, int mods) {
         if (view.browser == null || !shortcut(mods) || action == InputConstants.RELEASE) return false;
-        // Terminal Ctrl-C/A/Z belong to the shell. On Windows/Linux, copying and pasting use Ctrl-Shift-C/V.
+        // Terminal Ctrl-C belongs to the shell. On Windows/Linux, copying and pasting use Ctrl-Shift-C/V.
         if (TerminalPages.location(view.url) && !net.minecraft.client.input.InputQuirks.ON_OSX
                 && ((mods & Keys.MOD_SHIFT) == 0 || key != InputConstants.KEY_C && key != InputConstants.KEY_V)) return false;
         var frame = view.browser.getFocusedFrame();
@@ -832,14 +845,62 @@ public final class ScreenInput {
             case InputConstants.KEY_C -> frame.copy();
             case InputConstants.KEY_V -> frame.paste();
             case InputConstants.KEY_X -> frame.cut();
-            case InputConstants.KEY_A -> frame.selectAll();
-            case InputConstants.KEY_Z -> { if ((mods & Keys.MOD_SHIFT) != 0) frame.redo(); else frame.undo(); }
-            case InputConstants.KEY_Y -> frame.redo();
             default -> { return false; }
         }
         view.playerInput();
         consumedKeys.add(key);
         return true;
+    }
+
+    /**
+     * A key pressed while pointing at a page, not typing on it, goes to the page when the game doesn't use it: a key no
+     * control is bound to, or any shortcut while Cmd is no control. Where Ctrl is the shortcut key and sprints, a
+     * shortcut goes only on a key just our controls use, so Ctrl-W still sprints forward while Ctrl-Z undoes. Z alone
+     * and Shift-Z still talk. Escape, the function keys and anything with the debug key held stay the game's.
+     */
+    private static boolean pointedKey(int key, int scancode, int action, int mods) {
+        if (!pointing() || aim == null || !aim.view.onPage(aim.x, aim.y) || aim.view.browser == null || action != InputConstants.PRESS) return false;
+        var view = aim.view;
+        boolean shortcut = shortcut(mods), terminal = TerminalPages.location(view.url);
+        // A terminal takes keys only when typed into, since its Ctrl keys signal the shell; copying its selection is fine.
+        if (shortcut && (key == InputConstants.KEY_C || !terminal && (key == InputConstants.KEY_X || key == InputConstants.KEY_V)))
+            return pageShortcut(view, key, action, mods);
+        if (terminal || key == InputConstants.KEY_ESCAPE || ScreenKeys.function(key) || MODIFIERS.contains(key) || debugHeld()) return false;
+        if (shortcut ? shortcutKeyBound() && bound(key, false) : bound(key, true)) return false;
+        pointedKeys.put(key, view);
+        gestured = view;
+        gesturedAt = System.nanoTime();
+        ScreenKeys.send(view, key, scancode, action, mods);
+        return true;
+    }
+
+    /** The platform's shortcut key is itself a control, as Ctrl sprints off macOS. */
+    private static boolean shortcutKeyBound() {
+        return net.minecraft.client.input.InputQuirks.ON_OSX ? bound(Keys.KEY_LSUPER, true) || bound(Keys.KEY_RSUPER, true)
+            : bound(InputConstants.KEY_LCONTROL, true) || bound(InputConstants.KEY_RCONTROL, true);
+    }
+
+    /** A control active in game is bound to this key; ours count only when included. */
+    private static boolean bound(int key, boolean includeOurs) {
+        for (var mapping : Minecraft.getInstance().options.keyMappings) {
+            var bound = mapping.getKey();
+            if (bound.getType() != InputConstants.Type.KEYBOARD || bound.getValue() != key || !mapping.getKeyConflictContext().isActive()
+                || !includeOurs && mapping.getCategory().equals(Keys.CATEGORY)) continue;
+            //? if >=26.3 {
+            // The debug key's combinations act only while it's held.
+            var options = Minecraft.getInstance().options;
+            if (mapping.getCategory() == KeyMapping.Category.DEBUG && mapping != options.keyDebugModifier && mapping != options.keyDebugOverlay) continue;
+            //?}
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean debugHeld() {
+        //? if >=26.3 {
+        return Minecraft.getInstance().options.keyDebugModifier.isDown();
+        //?} else
+        //return down(InputConstants.KEY_F3);
     }
 
     static boolean shortcut(int mods) { return (mods & (net.minecraft.client.input.InputQuirks.ON_OSX ? Keys.MOD_SUPER : InputConstants.MOD_CONTROL)) != 0; }

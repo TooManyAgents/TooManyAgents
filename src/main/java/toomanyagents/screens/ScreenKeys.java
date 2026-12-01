@@ -112,8 +112,23 @@ final class ScreenKeys {
         params.addProperty("location", location == 3 ? 0 : location);
         params.addProperty("isKeypad", location == 3);
         params.addProperty("autoRepeat", action == InputConstants.REPEAT);
+        // On macOS the browser, not the page, turns a shortcut into an editing command, so a synthetic key names its own.
+        // The page sees the key first and can cancel the command, as a canvas app's undo does.
+        String command = !net.minecraft.client.input.InputQuirks.ON_OSX || action == InputConstants.RELEASE || (mods & Keys.MOD_SUPER) == 0 ? null : switch (key) {
+            case InputConstants.KEY_A -> "selectAll";
+            case InputConstants.KEY_Z -> (mods & Keys.MOD_SHIFT) != 0 ? "redo" : "undo";
+            case InputConstants.KEY_Y -> "redo";
+            default -> null;
+        };
+        if (command != null) {
+            var commands = new com.google.gson.JsonArray();
+            commands.add(command);
+            params.add("commands", commands);
+        }
         view.playerInput("Input.dispatchKeyEvent", params);
     }
+
+    static boolean function(int key) { return index(FUNCTIONS, key) >= 0; }
 
     /** The key's place in keys, or -1. */
     private static int index(int[] keys, int key) {
