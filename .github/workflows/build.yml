@@ -133,7 +133,9 @@ jobs:
 
       - name: Open the agent list
         run: |
-          tools/game --client ci ui list > /dev/null
+          # A new world on a software renderer can stall the game past a UI request's 5 seconds at first.
+          for attempt in 1 2 3; do tools/game --client ci ui list > /dev/null && opened=1 && break; sleep 5; done
+          test -n "$opened"
           sleep 2
           cp "$(tools/game --client ci ui screenshot | python3 -c 'import json, sys; print(json.load(sys.stdin)["path"])')" run/screen.png
           tools/dev stop ci
