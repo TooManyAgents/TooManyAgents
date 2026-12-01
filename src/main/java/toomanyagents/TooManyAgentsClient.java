@@ -351,14 +351,14 @@ public final class TooManyAgentsClient {
                 } else return LocalBridge.error(404, "unknown_endpoint");
             } else return LocalBridge.error(404, "unknown_endpoint");
             return new LocalBridge.Reply(200, JsonState.wire(JSON.toJsonTree(result)));
-        } catch (TimeoutException exception) {
-            return LocalBridge.error(504, "outcome_unknown_do_not_retry");
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             return LocalBridge.error(503, "interrupted_outcome_unknown");
         } catch (Exception exception) {
             Throwable cause = exception;
             while ((cause instanceof CompletionException || cause instanceof ExecutionException) && cause.getCause() != null) cause = cause.getCause();
+            // Our wait running out, or the request's own timeout.
+            if (cause instanceof TimeoutException) return LocalBridge.error(504, "outcome_unknown_do_not_retry");
             return LocalBridge.error(400, cause.getMessage() == null ? "agent_request_failed" : cause.getMessage());
         }
     }
