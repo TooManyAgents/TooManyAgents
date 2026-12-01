@@ -1550,6 +1550,16 @@ final class GameAccess {
         else event.setAmount(amount);
     }
 
+    /** A body that can't be hurt is still pushed by a hit, as a punch pushes a mob, so players can move it about. */
+    void punched(net.minecraft.world.entity.player.Player attacker, Entity target) {
+        if (!(target instanceof Mob mob) || !AgentRules.isAgent(mob) || mob.level().getServer() != server.get() || mortal(mob)) return;
+        // Once per hurt cooldown, as a hit that hurts is.
+        if (mob.damageCooldownTime > 10) return;
+        mob.damageCooldownTime = 20;
+        double x = attacker.getX() - mob.getX(), z = attacker.getZ() - mob.getZ();
+        mob.knockback(0.4, x, z /*? if >=26.3 {*/, mob.damageSources().playerAttack(attacker), 0 /*?}*/);
+    }
+
     // Damage only the body's species takes: drying out, drowning in air or rain, melting without fire.
     private static boolean speciesOnly(Mob mob, net.minecraft.world.damagesource.DamageSource source) {
         if (source.is(net.minecraft.world.damagesource.DamageTypes.DRY_OUT)) return true;

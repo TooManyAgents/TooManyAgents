@@ -132,6 +132,10 @@ public final class TooManyAgents {
         Contained.listen(net.neoforged.neoforge.event.entity.living.LivingEvent.LivingJumpEvent.class, event -> {
             if (!event.getEntity().level().isClientSide()) game.bodyJumped(event.getEntity());
         });
+        // Last, so an attack another listener cancels (the summoning bow's) doesn't push.
+        Contained.listen(net.neoforged.bus.api.EventPriority.LOWEST, false, net.neoforged.neoforge.event.entity.player.AttackEntityEvent.class, event -> {
+            if (!event.getEntity().level().isClientSide()) game.punched(event.getEntity(), event.getTarget());
+        });
         Contained.listen(net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent.class, event -> {
             if (!event.getEntity().level().isClientSide()) game.shieldBlocked(event);
         });

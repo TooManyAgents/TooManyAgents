@@ -116,6 +116,7 @@ stonecutter parameters {
         swap("26.2", "$minecraft\\.options\\.hideGui\\b(?!\\s*=[^=])", "$1.options.hideGui", "$minecraft\\.gui\\.hud\\.isHidden\\(\\)", "$1.gui.hud.isHidden()")
         renamed("26.3", "EnderMan", "Enderman")
         renamed("26.3", "RedStoneWireBlock", "RedstoneWireBlock")
+        renamed("26.3", "invulnerableTime", "damageCooldownTime")
         swap("26.3", "\\bInputConstants\\.Type\\.KEYSYM\\b", "InputConstants.Type.KEYSYM", "\\bInputConstants\\.Type\\.KEYBOARD\\b", "InputConstants.Type.KEYBOARD")
         swap("26.3", "\\.getWindow\\(\\)\\.getWindow\\(\\)", ".getWindow().getWindow()", "\\.getWindow\\(\\)\\.handle\\(\\)", ".getWindow().handle()")
         // Opening a URI or Path in the system's browser or file manager. Util is matched in either package, whichever
