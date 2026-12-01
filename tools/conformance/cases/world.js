@@ -136,6 +136,19 @@ test('registry samples agree with the game', ['bot.registry', 'Registry.blocksBy
     };
   });
 
+// A table of each shape: silk touch only, a crop by age, an ore with fortune, leaves with saplings and sticks, a rare
+// crop drop, a chance drop, a looting-scaled drop and drops only a player's kill gives.
+test('vanilla loot flattens alike on every version', ['Registry.blockLoot', 'Registry.entityLoot'],
+  { setup: [...reset, 'setblock ~2 ~ ~ minecraft:glass'] }, async t => {
+    const drops = (table, names) => Object.fromEntries(names.map(name =>
+      [name, table[name].drops.map(drop => JSON.stringify(drop)).sort().map(drop => JSON.parse(drop))]));
+    const blocks = drops(bot.registry.blockLoot, ['glass', 'wheat', 'copper_ore', 'oak_leaves', 'potatoes']);
+    const entities = drops(bot.registry.entityLoot, ['cod', 'skeleton', 'wither_skeleton', 'blaze']);
+    // Glass mined without silk touch drops nothing.
+    t.oracle(`loot spawn ~2 ~1 ~ mine ~2 ~ ~ minecraft:stick`, blocks.glass[0].silkTouch ? 0 : 1);
+    return { blocks, entities };
+  });
+
 test('a block\'s biome is the game\'s', ['Block.biome', 'Block.biome.name'], { setup: reset }, async t => {
   const { name } = bot.blockAt(at(0, -1, 0)).biome;
   t.oracle(`execute if biome ~ ~-1 ~ minecraft:${name}`);

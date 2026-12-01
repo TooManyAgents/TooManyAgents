@@ -77,9 +77,12 @@ def wait_idle(t):
 
 # A datapack's sponge loot: a sponge inside an alternatives that holds one time in four, and a pool whose only
 # entry weighs nothing. The flattened table counts the alternatives' chance and gives the weightless entry none.
+# 1.21.1 lists an entry's conditions, each named by condition; 26.3 gives it one, named by type.
 LOOT_PACK = """
+const chance = bot.version === '1.21.1' ? { conditions: [{ condition: 'minecraft:random_chance', chance: 0.25 }] }
+  : { condition: { type: 'minecraft:random_chance', chance: 0.25 } };
 const table = { pools: [
-  { rolls: 1, entries: [{ type: 'minecraft:alternatives', conditions: [{ condition: 'minecraft:random_chance', chance: 0.25 }],
+  { rolls: 1, entries: [{ type: 'minecraft:alternatives', ...chance,
     children: [{ type: 'minecraft:item', name: 'minecraft:sponge' }] }] },
   { rolls: 1, entries: [{ type: 'minecraft:item', name: 'minecraft:stick', weight: 0 }] }] };
 await fs.writeFile('conformance/packs/loot/data/minecraft/loot_table/blocks/sponge.json', JSON.stringify(table));

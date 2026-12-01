@@ -27,6 +27,7 @@ import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.RegistryLayer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BiomeTags;
 import net.minecraft.tags.BlockTags;
@@ -590,13 +591,14 @@ final class ScriptGameData {
         return "none";
     }
 
-    // Loot: each table named for its block or entity, as the game would write its JSON file.
+    // Loot: each table named for its block or entity, as the game would write its JSON file, in 1.21.1's form.
 
     private interface LootKey<T> { Object of(T value); }
 
     @SuppressWarnings("unchecked")
     private static <T> JsonObject loot(ServerLevel level, Registry<T> registry, LootKey<T> key, String folder) {
-        var ops = level.registryAccess().createSerializationContext(JsonOps.INSTANCE);
+        // Without the reloadable registries, a named predicate or item modifier is written out in full.
+        var ops = level.getServer().registries().getAccessForLoading(RegistryLayer.RELOADABLE).createSerializationContext(JsonOps.INSTANCE);
         var result = new JsonObject();
         for (var value : registry) {
             var id = registry.getKey(value);
@@ -607,9 +609,88 @@ final class ScriptGameData {
                 var loot = level.getServer().reloadableRegistries().getLootTable(table);
                 if (loot == LootTable.EMPTY) continue;
                 var json = LootTable.DIRECT_CODEC.encodeStart(ops, loot);
-                json.result().ifPresent(tree -> result.add(name(id), tree));
+                //? if >=26.3 {
+                json.result().ifPresent(tree -> result.add(name(id), oldLoot(tree.getAsJsonObject())));
+                //?} else
+                //json.result().ifPresent(tree -> result.add(name(id), tree));
             } catch (RuntimeException ignored) {}
         }
         return result;
+    }
+
+    // 26.3 gives a table, pool, entry or function one condition, all_of its terms when there are several, and one
+    // modifier, a list when there are several, each named by its type. 1.21.1, whose form the plugin reads, lists
+    // conditions and functions, named by condition and function, and calls match_block block_state_property.
+    private static JsonObject oldLoot(JsonObject value) {
+        var result = new JsonObject();
+        for (var field : value.entrySet()) {
+            var name = field.getKey();
+            switch (name) {
+                case "condition" -> result.add("conditions", oldConditions(field.getValue()));
+                case "modifier" -> result.add("functions", oldFunctions(field.getValue()));
+                case "pools", "entries", "children" -> {
+                    var list = new JsonArray();
+                    for (var each : field.getValue().getAsJsonArray()) list.add(oldLoot(each.getAsJsonObject()));
+                    result.add(name, list);
+                }
+                default -> result.add(name, field.getValue());
+            }
+        }
+        return result;
+    }
+
+    private static JsonArray oldConditions(JsonElement value) {
+        var result = new JsonArray();
+        var condition = value.getAsJsonObject();
+        if (condition.get("type").getAsString().equals("minecraft:all_of")) for (var term : listed(condition.get("terms"))) result.addAll(oldConditions(term));
+        else result.add(oldCondition(condition));
+        return result;
+    }
+
+    private static JsonObject oldCondition(JsonObject value) {
+        var result = new JsonObject();
+        var block = value.get("type").getAsString().equals("minecraft:match_block");
+        for (var field : value.entrySet()) {
+            var name = field.getKey();
+            switch (name) {
+                case "type" -> result.add("condition", block ? new JsonPrimitive("minecraft:block_state_property") : field.getValue());
+                case "term" -> result.add(name, oldCondition(field.getValue().getAsJsonObject()));
+                case "terms" -> {
+                    var list = new JsonArray();
+                    for (var term : listed(field.getValue())) list.add(oldCondition(term.getAsJsonObject()));
+                    result.add(name, list);
+                }
+                default -> result.add(block && name.equals("blocks") ? "block" : block && name.equals("state") ? "properties" : name, field.getValue());
+            }
+        }
+        return result;
+    }
+
+    // A sequence without conditions is a plain list.
+    private static JsonArray oldFunctions(JsonElement value) {
+        var result = new JsonArray();
+        if (value.isJsonArray()) {
+            for (var each : value.getAsJsonArray()) result.addAll(oldFunctions(each));
+            return result;
+        }
+        var function = new JsonObject();
+        for (var field : value.getAsJsonObject().entrySet()) {
+            switch (field.getKey()) {
+                case "type" -> function.add("function", field.getValue());
+                case "condition" -> function.add("conditions", oldConditions(field.getValue()));
+                case "functions" -> function.add("functions", oldFunctions(field.getValue()));
+                default -> function.add(field.getKey(), field.getValue());
+            }
+        }
+        result.add(function);
+        return result;
+    }
+
+    // A set of one may be written as its one value.
+    private static JsonArray listed(JsonElement value) {
+        if (value.isJsonArray()) return value.getAsJsonArray();
+        var list = new JsonArray();
+        list.add(value);
+        return list;
     }
 }
