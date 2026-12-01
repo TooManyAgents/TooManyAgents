@@ -15,7 +15,14 @@ Too Many Agents is built on top of [bb](https://github.com/get-bb/bb). The follo
 <img src="docs/providers/pi.png" width="18" alt="Pi" title="Pi">&emsp;&emsp;
 <img src="docs/providers/omp.png" width="18" alt="Oh My Pi" title="Oh My Pi">&emsp;&emsp;
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/grok-light.png"><img src="docs/providers/grok.png" width="18" alt="Grok" title="Grok"></picture>&emsp;&emsp;
-<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/hermes-light.png"><img src="docs/providers/hermes.png" width="18" alt="Hermes Agent" title="Hermes Agent"></picture>
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/hermes-light.png"><img src="docs/providers/hermes.png" width="18" alt="Hermes Agent" title="Hermes Agent"></picture>&emsp;&emsp;
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/amp-light.png"><img src="docs/providers/amp.png" width="18" alt="Amp" title="Amp"></picture>&emsp;&emsp;
+<img src="docs/providers/antigravity.png" width="18" alt="Antigravity" title="Antigravity">&emsp;&emsp;
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/devin-light.png"><img src="docs/providers/devin.png" width="18" alt="Devin" title="Devin"></picture>&emsp;&emsp;
+<img src="docs/providers/gemini.png" width="18" alt="Gemini CLI" title="Gemini CLI">&emsp;&emsp;
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/glm-light.png"><img src="docs/providers/glm.png" width="18" alt="GLM" title="GLM"></picture>&emsp;&emsp;
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/kimi-light.png"><img src="docs/providers/kimi.png" width="18" alt="Kimi" title="Kimi"></picture>&emsp;&emsp;
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/copilot-light.png"><img src="docs/providers/copilot.png" width="18" alt="GitHub Copilot" title="GitHub Copilot"></picture>
 
 
 ## Requirements
