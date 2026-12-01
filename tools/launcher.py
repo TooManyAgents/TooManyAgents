@@ -291,17 +291,20 @@ class Supervisor:
 
     # Building and installing
 
-    def build(self):
+    def build_log(self):
         builds = self.c.state_dir / 'builds'
         builds.mkdir(parents=True, exist_ok=True)
-        log = builds / f'{time.strftime("%Y%m%d-%H%M%S")}-{uuid.uuid4().hex[:6]}.log'
+        return builds / f'{time.strftime("%Y%m%d-%H%M%S")}-{uuid.uuid4().hex[:6]}.log'
+
+    def build(self):
+        log = self.build_log()
         if self.status.get('request'):
             self.request_update(state='building', log=str(log))
         self.say(f'Building this checkout for Minecraft {self.c.target}...', phase='building')
         artifact = artifacts.build(self.c.target, log,
                                    on_wait=lambda: self.say('Waiting for another build in this checkout...'),
                                    on_ready=lambda built: self.request_update(artifact=built['id']))
-        for old in sorted(builds.glob('*.log'))[:-20]:
+        for old in sorted(log.parent.glob('*.log'))[:-20]:
             old.unlink(missing_ok=True)
         return artifact
 
@@ -309,7 +312,7 @@ class Supervisor:
         """The running game's artifact with the checkout's plugin, for reload --plugin."""
         if not self.game:
             raise RuntimeError('reload --plugin needs the game running; reload without it to start it.')
-        log = self.c.state_dir / 'builds' / f'{time.strftime("%Y%m%d-%H%M%S")}-{uuid.uuid4().hex[:6]}.log'
+        log = self.build_log()
         if self.status.get('request'):
             self.request_update(state='building', log=str(log))
         self.say('Building the plugin only, keeping the game as it is...', phase='building')
@@ -863,8 +866,9 @@ def main(argv):
             sub.add_argument('--force', action='store_true', help='SIGTERM the verified game process if it will not quit')
     args = parser.parse_args(argv)
     if args.command == 'targets':
-        primary = artifacts.primary_target()
-        print('\n'.join(name + (' (primary)' if name == primary else '') for name in artifacts.targets()))
+        names, primary = artifacts.targets(), artifacts.primary_target()
+        print(json.dumps({'targets': names, 'primary': primary}, indent=2) if args.json
+              else '\n'.join(name + (' (primary)' if name == primary else '') for name in names))
         return 0
     if args.command == 'list':
         rows = [summary(client(name)) for name in clients()]
