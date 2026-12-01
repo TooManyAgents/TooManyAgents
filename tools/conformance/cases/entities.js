@@ -168,6 +168,37 @@ test('metadata of objects', ['Entity.metadata', 'Entity.getDroppedItem', 'Entity
     return facts;
   });
 
+// A block state by its id, from the block table: the last property counts fastest, and a flag's first value is true.
+const stateOf = id => {
+  const block = Object.values(bot.registry.blocksByName).find(block => block.minStateId <= id && id <= block.maxStateId);
+  const properties = {};
+  let index = id - block.minStateId;
+  for (const state of [...block.states].reverse()) {
+    const value = index % state.num_values;
+    index = Math.floor(index / state.num_values);
+    properties[state.name] = state.type === 'bool' ? String(value === 0) : state.values[value];
+  }
+  return { name: block.name, properties };
+};
+// A block state in a particle as saved: 26.3 names a default state alone, else its id and the properties that differ.
+const savedState = (name, properties) => old
+  ? `{Name:"minecraft:${name}"${Object.keys(properties).length ? `,Properties:{${Object.entries(properties).map(([k, v]) => `${k}:"${v}"`)}}` : ''}}`
+  : Object.keys(properties).length ? `{id:"minecraft:${name}",properties:{${Object.entries(properties).map(([k, v]) => `${k}:"${v}"`)}}}` : `"minecraft:${name}"`;
+const cloud = (dx, dz, type, block, properties = {}) => `summon minecraft:area_effect_cloud ~${dx} ~ ~${dz} {Tags:["conf"],Duration:6000,Radius:1f,${
+  old ? 'Particle' : 'custom_particle'}:{type:"minecraft:${type}",block_state:${savedState(block, properties)}}}`;
+
+test('a cloud of block particles names its block state', ['Entity.metadata'],
+  { setup: [...clear, cloud(3, 3, 'block', 'oak_stairs', { facing: 'east' }), cloud(-3, 3, 'falling_dust', 'sand')] }, async t => {
+    const particles = [[3, 3], [-3, 3]].map(([dx, dz]) => meta(near('area_effect_cloud', dx, dz), 'particle'));
+    const facts = particles.map(particle => ({ type: particle.type, state: stateOf(particle.data) }));
+    for (const { type, state } of facts) {
+      const defaults = stateOf(bot.registry.blocksByName[state.name].defaultState).properties;
+      const changed = Object.fromEntries(Object.entries(state.properties).filter(([k, v]) => defaults[k] !== v));
+      t.oracle(`execute if entity @e[type=minecraft:area_effect_cloud,tag=conf,nbt={${old ? 'Particle' : 'custom_particle'}:{type:"minecraft:${type}",block_state:${savedState(state.name, changed)}}}]`);
+    }
+    return facts;
+  });
+
 test('equipment, effects and attributes', ['Entity.equipment', 'Entity.heldItem', 'Entity.effects', 'Entity.effects[].id',
   'Entity.effects[].name', 'Entity.effects[].amplifier', 'Entity.effects[].duration', 'Entity.attributes'],
   { setup: [...clear, 'summon minecraft:armor_stand ~3 ~ ~ {Tags:["conf"]}',

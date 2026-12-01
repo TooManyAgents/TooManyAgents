@@ -62,7 +62,7 @@ function minecraft(value: unknown): Minecraft {
   if (!MINECRAFT_VERSIONS.some((plays) => version === plays || version.startsWith(`${plays}.`)))
     throw new ApiError("unsupported_minecraft_version",
       `This plugin plays Minecraft ${MINECRAFT_VERSIONS.join(" and ")}; this game is ${version}.`);
-  return { version, dataPack: object(game.dataPack, "minecraft.dataPack"), resourcePack: object(game.resourcePack, "minecraft.resourcePack"),
+  return { version, resourcePack: object(game.resourcePack, "minecraft.resourcePack"),
     kubejs: typeof game.kubejs === "string" ? game.kubejs : null };
 }
 

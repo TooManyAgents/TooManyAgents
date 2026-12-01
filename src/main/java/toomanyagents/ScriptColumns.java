@@ -5,6 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import io.netty.buffer.Unpooled;
+import it.unimi.dsi.fastutil.ints.Int2IntOpenHashMap;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -188,10 +190,12 @@ final class ScriptColumns {
             if (!state.getFluidState().isEmpty()) count[0] += n;
         });
         out.writeShort(count[0]);
-        var ids = new int[4096];
-        if (distinct.size() == 1) java.util.Arrays.fill(ids, Block.getId(distinct.getFirst()));
-        else for (int i = 0; i < ids.length; i++) ids[i] = Block.getId(states.get(i & 15, i >> 8, i >> 4 & 15));
-        container(out, ids, 4, 8, ceilLog2(Block.BLOCK_STATE_REGISTRY.size()));
+        if (distinct.size() == 1) single(out, Block.getId(distinct.getFirst()));
+        else {
+            var ids = new int[4096];
+            for (int i = 0; i < ids.length; i++) ids[i] = Block.getId(states.get(i & 15, i >> 8, i >> 4 & 15));
+            container(out, ids, 4, 8, ceilLog2(Block.BLOCK_STATE_REGISTRY.size()));
+        }
         var biomeIds = new int[64];
         for (int i = 0; i < biomeIds.length; i++) biomeIds[i] = biomes.getId(section.getBiomes().get(i & 3, i >> 4, i >> 2 & 3).value());
         container(out, biomeIds, 1, 3, ceilLog2(biomes.size()));
@@ -199,10 +203,10 @@ final class ScriptColumns {
 
     /** Values as a paletted container: one value alone, else a palette up to indirect bits, else global ids. Longs don't span. */
     private static void container(FriendlyByteBuf out, int[] values, int fewestBits, int indirect, int global) {
-        var palette = new ArrayList<Integer>();
-        var index = new java.util.HashMap<Integer, Integer>();
-        for (int value : values) index.computeIfAbsent(value, id -> { palette.add(id); return palette.size() - 1; });
-        if (palette.size() == 1) { out.writeByte(0); out.writeVarInt(palette.getFirst()); out.writeVarInt(0); return; }
+        var palette = new IntArrayList();
+        var index = new Int2IntOpenHashMap();
+        for (int value : values) if (!index.containsKey(value)) { index.put(value, palette.size()); palette.add(value); }
+        if (palette.size() == 1) { single(out, palette.getInt(0)); return; }
         int bits = Math.max(fewestBits, ceilLog2(palette.size()));
         boolean paletted = bits <= indirect;
         if (!paletted) bits = global;
@@ -217,6 +221,9 @@ final class ScriptColumns {
             out.writeLong(packed);
         }
     }
+
+    /** One value alone: no bits, the value, no longs. */
+    private static void single(FriendlyByteBuf out, int value) { out.writeByte(0); out.writeVarInt(value); out.writeVarInt(0); }
 
     private static int ceilLog2(int size) { return 32 - Integer.numberOfLeadingZeros(size - 1); }
 

@@ -61,6 +61,36 @@ test('creative.setInventorySlot puts items in a slot', ['bot.creative', 'bot.cre
     return { slots, slotZero, notAnItem };
   });
 
+// Text as plain strings and styled compounds, and as a 1.21.1 command writes it: JSON.
+const plainText = node => node.type === 'string' ? node.value : { text: node.value.text.value, bold: !!node.value.bold?.value };
+const json = node => `'${JSON.stringify(plainText(node))}'`;
+const snbt = node => node.type === 'string' ? JSON.stringify(node.value) : `{text:"${node.value.text.value}",bold:${!!node.value.bold?.value}}`;
+const textForm = bot.version === '1.21.1' ? json : snbt;
+
+test('a lore of plain and styled lines is set as written', ['Item.customLore', 'Item.components', 'bot.creative.setInventorySlot'],
+  { setup: [...reset, 'setblock ~2 ~ ~ minecraft:chest'] }, async t => {
+    await bot.creative.clearInventory();
+    const stick = new Item('stick', 1);
+    stick.components.push({ type: 'lore', data: [{ type: 'string', value: 'plain' },
+      { type: 'compound', value: { text: { type: 'string', value: 'bold' }, bold: { type: 'byte', value: 1 } } }] });
+    await bot.creative.setInventorySlot(36, stick);
+    const lore = bot.inventory.slots[36].customLore;
+    await bot.store(at(2, 0, 0), ['stick']);
+    t.oracle(`execute if items block ~2 ~ ~ container.* minecraft:stick[lore=[${lore.map(textForm)}]]`, 1);
+    return { lore: lore.map(plainText) };
+  });
+
+test('a book of plain and styled pages decodes', ['Item.componentMap', 'bot.openContainer', 'Window.containerItems'],
+  { setup: [...reset, 'setblock ~2 ~ ~ minecraft:chest', `item replace block ~2 ~ ~ container.0 with minecraft:written_book[written_book_content={title:"T",author:"A",pages:${
+    bot.version === '1.21.1' ? `['"plain"','{"text":"bold","bold":true}']` : '["plain",{text:"bold",bold:true}]'}}]`] }, async t => {
+    const window = await bot.openContainer(bot.blockAt(at(2, 0, 0)));
+    const [book] = window.containerItems();
+    await window.close();
+    const pages = book.componentMap.get('written_book_content').data.pages.map(page => page.content);
+    t.oracle(`execute if items block ~2 ~ ~ container.0 minecraft:written_book[written_book_content={title:"T",author:"A",pages:[${pages.map(textForm)}]}]`, 1);
+    return { pages: pages.map(plainText) };
+  });
+
 test('creative.clearInventory empties every slot', ['bot.creative.clearInventory'], { setup: [...reset, 'setblock ~2 ~ ~ minecraft:chest'] }, async t => {
   for (const [slot, name] of [[9, 'stone'], [36, 'dirt'], [45, 'torch'], [5, 'iron_helmet']]) await bot.creative.setInventorySlot(slot, new Item(name, 1));
   const before = bot.inventory.slots.filter(Boolean).length;

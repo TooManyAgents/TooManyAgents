@@ -1399,12 +1399,12 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             bb.call(object("op","session.detach","connectionId",connectionId,"worldId",loadedWorldId,"worldSessionId",session)).exceptionally(failure -> null);
         }
     }
-    /** The game this world runs in: its version, what a pack.mcmeta's "pack" says for its formats, and KubeJS's version or null. */
+    /** The game this world runs in: its version, what a resource pack's pack.mcmeta "pack" says for its format, and KubeJS's version or null. */
     private static JsonObject minecraft() {
         var version=net.minecraft.SharedConstants.getCurrentVersion();
         var kubejs=net.neoforged.fml.ModList.get().getModContainerById("kubejs").map(mod -> mod.getModInfo().getVersion().toString()).orElse(null);
         return object("version",/*? if >=1.21.6 {*/version.name()/*?} else {*//*version.getName()*//*?}*/,
-            "dataPack",packFormat(net.minecraft.server.packs.PackType.SERVER_DATA),"resourcePack",packFormat(net.minecraft.server.packs.PackType.CLIENT_RESOURCES),"kubejs",kubejs);
+            "resourcePack",packFormat(net.minecraft.server.packs.PackType.CLIENT_RESOURCES),"kubejs",kubejs);
     }
 
     private static JsonElement packFormat(net.minecraft.server.packs.PackType type) {

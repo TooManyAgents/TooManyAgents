@@ -29,16 +29,15 @@ function potentialDrops(table) {
   return drops;
 }
 
-function entryDrops(drops, entry, pool, parentType) {
+// An entry inside a group, alternatives or sequence holds only when the entries around it do too.
+function entryDrops(drops, entry, pool, parentType, outer = []) {
   const type = entry.type.includes(':') ? entry.type : `minecraft:${entry.type}`;
+  const conditions = [...outer, ...entry.conditions ?? []];
   if (type === 'minecraft:item') {
-    const rolls = pool.rolls;
-    drops.push({ item: entry.name, weight: entry.weight ?? 1, quality: entry.quality ?? 0, entryType: parentType ?? type,
-      minCount: pool.entries.length > 1 ? 0 : typeof rolls === 'object' ? rolls.min ?? rolls.value ?? 1 : rolls,
-      functions: [...entry.functions ?? [], ...pool.functions ?? []],
-      conditions: [...(entry.conditions ?? []).map(c => ({ ...c, onPool: false })), ...(pool.conditions ?? []).map(c => ({ ...c, onPool: true }))] });
+    drops.push({ item: entry.name, weight: entry.weight ?? 1, entryType: parentType ?? type,
+      functions: [...entry.functions ?? [], ...pool.functions ?? []], conditions: [...conditions, ...pool.conditions ?? []] });
   } else if (['minecraft:group', 'minecraft:alternatives', 'minecraft:sequence'].includes(type)) {
-    for (const child of entry.children) entryDrops(drops, child, pool, type);
+    for (const child of entry.children) entryDrops(drops, child, pool, type, conditions);
   }
 }
 
@@ -72,7 +71,7 @@ function dropChance(drop) {
     if (type === 'minecraft:random_chance_with_looting') chance *= condition.chance;
     if (type === 'minecraft:random_chance_with_enchanted_bonus') chance *= typeof condition.unenchanted_chance === 'number' ? condition.unenchanted_chance : 1;
   }
-  return chance * Math.floor(drop.weight) / total;
+  return total ? chance * Math.floor(drop.weight) / total : 0;
 }
 
 function blockAge(drop) {

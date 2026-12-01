@@ -149,7 +149,11 @@ final class ScriptNbt {
             case "list": {
                 var list = new ListTag();
                 var element = value.getAsJsonObject().get("type").getAsString();
-                for (var entry : value.getAsJsonObject().getAsJsonArray("value")) list.add(tag(element, entry, depth + 1));
+                // A list mixing types comes as compounds, each other value under "", as typed() writes it.
+                //? if >=1.21.5 {
+                for (var entry : value.getAsJsonObject().getAsJsonArray("value")) list.addAndUnwrap(tag(element, entry, depth + 1));
+                //?} else
+                //for (var entry : value.getAsJsonObject().getAsJsonArray("value")) list.add(tag(element, entry, depth + 1));
                 return list;
             }
             case "compound": {

@@ -297,7 +297,8 @@ export function createShapes (registries) {
     const type = bare(value.type);
     const color = rgb => Array.isArray(rgb) ? rgb.map(Math.fround) : [((rgb >> 16) & 255) / 255, ((rgb >> 8) & 255) / 255, (rgb & 255) / 255].map(Math.fround);
     let data;
-    if (['block', 'block_marker', 'falling_dust', 'dust_pillar'].includes(type)) data = blockState(value.block_state);
+    // The game sends a block particle's state by id.
+    if (value.block_state !== undefined) data = value.block_state;
     else if (type === 'dust') { const [red, green, blue] = color(value.color); data = { red, green, blue, scale: value.scale }; }
     else if (type === 'dust_color_transition') {
       const [fromRed, fromGreen, fromBlue] = color(value.from_color), [toRed, toGreen, toBlue] = color(value.to_color);
@@ -308,7 +309,6 @@ export function createShapes (registries) {
     else if (type === 'shriek') data = value.delay;
     return { type, data };
   }
-  const blockState = () => { throw new Error('Block particles in metadata are not supported'); };
 
   return { slot, stack, metadata };
 }

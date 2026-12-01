@@ -14,8 +14,10 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.Rotations;
+import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
@@ -103,7 +105,12 @@ final class ScriptMetadata {
             var registry = level.registryAccess()./*? if >=1.21.2 {*/lookupOrThrow/*?} else {*//*registryOrThrow*//*?}*/(ResourceKey.<Object>createRegistryKey(key.registry()));
             return JsonState.object("id", registry.getId(holder.value()), "name", key.identifier().toString());
         }
-        if (value instanceof ParticleOptions particle) return ScriptNbt.typed(ParticleTypes.CODEC.encodeStart(ops, particle).getOrThrow());
+        if (value instanceof ParticleOptions particle) {
+            var tag = ParticleTypes.CODEC.encodeStart(ops, particle).getOrThrow();
+            // A block particle's state by id, as block states are here.
+            if (particle instanceof BlockParticleOption block && tag instanceof CompoundTag compound) compound.putInt("block_state", Block.getId(block.getState()));
+            return ScriptNbt.typed(tag);
+        }
         if (value instanceof VillagerData villager) return ScriptNbt.typed(VillagerData.CODEC.encodeStart(ops, villager).getOrThrow());
         if (value instanceof List<?> list) {
             var result = new JsonArray();

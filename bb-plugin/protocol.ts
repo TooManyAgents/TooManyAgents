@@ -18,8 +18,7 @@ export interface Session {
 /** The game a world runs in, as it says when it attaches. */
 export interface Minecraft {
   version: string;
-  /** What a pack.mcmeta's "pack" says for this game's data and resource pack formats, e.g. { pack_format: 34 } */
-  dataPack: ObjectValue;
+  /** What a resource pack's pack.mcmeta "pack" says for this game's format, e.g. { pack_format: 34 } */
   resourcePack: ObjectValue;
   kubejs: string | null;
 }

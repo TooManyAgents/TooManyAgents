@@ -40,7 +40,7 @@ def main():
         import { intro } from './notices.ts';
         const modes = ['adventure', 'survival', 'survival_invulnerable', 'creative', 'creative_commands', 'gamemaster'];
         const rules = { agentKeepInventory: false, agentRespawnLikePlayers: false };
-        const game = { version: '26.30.30', dataPack: {}, resourcePack: { min_format: 999, max_format: [999, 99] }, kubejs: '2601.1.99-build.999' };
+        const game = { version: '26.30.30', resourcePack: { min_format: 999, max_format: [999, 99] }, kubejs: '2601.1.99-build.999' };
         console.log(Math.max(...modes.map(mode => intro({ name: 'A'.repeat(16), settings: { mode, mob: 'minecraft:glow_squid' } }, 'P'.repeat(16), rules, game).length)));
         """], cwd=PLUGIN, capture_output=True, text=True)
     if longest.returncode:
@@ -86,17 +86,12 @@ def main():
         for source in sorted(path.rglob('*')) if path.is_dir() else [path]:
             if source.is_file():
                 files[source.relative_to(PLUGIN).as_posix()] = source.read_bytes()
-    # minecraft-data (~430 MB) comes in only under prismarine-chunk, which the scripting bundle already holds the
-    # parts of it needs, and the game gives its own tables: ship none of it.
-    minecraft_data = PLUGIN / 'node_modules/minecraft-data'
     for package in packages:
         directory = Path(package)
         if directory == PLUGIN:
             continue
         for source in sorted(directory.rglob('*')):
             if not source.is_file() or 'node_modules' in source.relative_to(directory).parts:
-                continue
-            if source.is_relative_to(minecraft_data):
                 continue
             files[source.relative_to(PLUGIN).as_posix()] = source.read_bytes()
     output = ROOT / 'build/bb-plugin.zip'

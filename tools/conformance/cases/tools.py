@@ -75,6 +75,40 @@ def wait_idle(t):
     return None
 
 
+# A datapack's sponge loot: a sponge inside an alternatives that holds one time in four, and a pool whose only
+# entry weighs nothing. The flattened table counts the alternatives' chance and gives the weightless entry none.
+LOOT_PACK = """
+const table = { pools: [
+  { rolls: 1, entries: [{ type: 'minecraft:alternatives', conditions: [{ condition: 'minecraft:random_chance', chance: 0.25 }],
+    children: [{ type: 'minecraft:item', name: 'minecraft:sponge' }] }] },
+  { rolls: 1, entries: [{ type: 'minecraft:item', name: 'minecraft:stick', weight: 0 }] }] };
+await fs.writeFile('conformance/packs/loot/data/minecraft/loot_table/blocks/sponge.json', JSON.stringify(table));
+return (await bot.pack.apply('conformance/packs/loot', 'conformance-loot')).applied
+"""
+
+
+def finished(t, code):
+    """A script's reply once it has finished: a call returns while one is still running, such as a /reload."""
+    body, failed = t.call('minecraft_run', {'code': code})
+    while isinstance(body, dict) and body.get('running') and 'result' not in body and 'error' not in body:
+        body, failed = t.call('minecraft_run', {})
+    return body, failed
+
+
+def datapack_loot(t):
+    applied, _ = finished(t, LOOT_PACK)
+    try:
+        # A script after the pack sees the game's new tables.
+        body, failed = finished(t, 'return bot.registry.blockLoot.sponge.drops')
+    finally:
+        finished(t, "await bot.pack.disable('conformance-loot')")
+    assert applied['result']['value'] and not failed, (applied, body)
+    drops = body['result']['value']
+    assert [(d['item'], d['dropChance']) for d in drops] == [('sponge', 0.25), ('stick', 0)], drops
+    t.exercised('Registry.blockLoot')
+    return {'drops': drops}
+
+
 def screen_list(t):
     body, failed = t.call('screen_list', {'limit': 5})
     assert not failed, body
@@ -229,6 +263,7 @@ CASES = [
     ('replace', ['tool:minecraft_run.replace'], replace),
     ('deadline', ['tool:minecraft_run.deadline'], deadline),
     ('file and args', ['tool:minecraft_run.file', 'tool:minecraft_run.args'], file_and_args),
+    ('a datapack loot table flattens with its nested conditions', ['tool:minecraft_run.code'], datapack_loot),
     ('screen_list with no screens', ['tool:screen_list', 'tool:screen_list.limit'], screen_list),
     ('a placed screen shows a page, runs CDP, takes a screenshot, erases a drawing and closes',
      ['tool:screen_list', 'tool:screen_open', 'tool:screen_open.screen', 'tool:screen_open.kind', 'tool:screen_open.target',

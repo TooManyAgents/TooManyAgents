@@ -85,10 +85,14 @@ final class ScriptGameData {
     static JsonObject build(ServerLevel level) {
         var en = english();
         var materials = materials();
+        var stacks = new ArrayList<ItemStack>();
+        for (var item : BuiltInRegistries.ITEM) stacks.add(item.getDefaultInstance());
+        var blocks = new ArrayList<Block>();
+        for (var block : BuiltInRegistries.BLOCK) if (contiguous(block)) blocks.add(block);
         var result = new JsonObject();
-        result.add("blocksArray", blocks(level, en, materials));
-        result.add("blockCollisionShapes", shapes());
-        result.add("itemsArray", items(level, en));
+        result.add("blocksArray", blocks(level, en, materials, blocks, stacks));
+        result.add("blockCollisionShapes", shapes(blocks));
+        result.add("itemsArray", items(level, en, stacks));
         result.add("foodsArray", foods(en));
         result.add("enchantmentsArray", enchantments(level, en));
         result.add("effectsArray", effects(en));
@@ -152,9 +156,7 @@ final class ScriptGameData {
 
     // Blocks
 
-    private record Material(String name, Predicate<BlockState> test, List<Material> includes) {
-        Material(String name, Predicate<BlockState> test) { this(name, test, List.of()); }
-    }
+    private record Material(String name, Predicate<BlockState> test) {}
 
     // Tools are the items whose mining speed counts in a material.
     private static boolean tool(Item item) {
@@ -204,14 +206,13 @@ final class ScriptGameData {
         }
         for (var names : COMPOSITES) {
             var parts = names.stream().map(name -> result.stream().filter(m -> m.name().equals(name)).findFirst().orElseThrow()).toList();
-            result.addFirst(new Material(String.join(";", names), state -> parts.stream().allMatch(part -> part.test().test(state)), parts));
+            result.addFirst(new Material(String.join(";", names), state -> parts.stream().allMatch(part -> part.test().test(state))));
         }
         return result;
     }
 
     private static String material(BlockState state, List<Material> materials) {
-        var matching = materials.stream().filter(material -> material.test().test(state)).toList();
-        return matching.isEmpty() ? "default" : matching.getFirst().name();
+        return materials.stream().filter(material -> material.test().test(state)).findFirst().map(Material::name).orElse("default");
     }
 
     /** Each material's tools by item id with their speed, as minecraft-data has them, with shears and swords on their own. */
@@ -255,15 +256,13 @@ final class ScriptGameData {
         return 1f;
     }
 
-    private static JsonArray blocks(ServerLevel level, Map<String, String> en, List<Material> materials) {
+    /** stacks: each item's default stack, which nothing changes. */
+    private static JsonArray blocks(ServerLevel level, Map<String, String> en, List<Material> materials, List<Block> blocks, List<ItemStack> stacks) {
         var result = new JsonArray();
-        var items = new ArrayList<Item>();
-        for (var item : BuiltInRegistries.ITEM) items.add(item);
-        for (var block : BuiltInRegistries.BLOCK) {
+        for (var block : blocks) {
             var states = block.getStateDefinition().getPossibleStates();
-            if (!contiguous(block)) continue;
             var state = block.defaultBlockState();
-            var tools = items.stream().filter(item -> item.getDefaultInstance().isCorrectToolForDrops(state)).toList();
+            var tools = stacks.stream().filter(stack -> stack.isCorrectToolForDrops(state)).toList();
             var row = JsonState.object("id", BuiltInRegistries.BLOCK.getId(block), "name", name(BuiltInRegistries.BLOCK.getKey(block)),
                 "displayName", translate(en, block.getDescriptionId()), "hardness", block.defaultDestroyTime(),
                 "resistance", block.getExplosionResistance(), "stackSize", block.asItem().getDefaultMaxStackSize(),
@@ -279,11 +278,11 @@ final class ScriptGameData {
             row.add("states", properties);
             if (state.requiresCorrectToolForDrops()) {
                 var harvest = new JsonObject();
-                for (var item : tools) harvest.addProperty(Integer.toString(BuiltInRegistries.ITEM.getId(item)), true);
+                for (var tool : tools) harvest.addProperty(Integer.toString(BuiltInRegistries.ITEM.getId(tool.getItem())), true);
                 row.add("harvestTools", harvest);
             }
             var drops = new JsonArray();
-            for (var stack : drops(level, state, tools.isEmpty() ? ItemStack.EMPTY : tools.getFirst().getDefaultInstance()))
+            for (var stack : drops(level, state, tools.isEmpty() ? ItemStack.EMPTY : tools.getFirst().copy()))
                 drops.add(BuiltInRegistries.ITEM.getId(stack.getItem()));
             row.add("drops", drops);
             row.addProperty("boundingBox", state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty() ? "empty" : "block");
@@ -294,13 +293,14 @@ final class ScriptGameData {
 
     /** Scripts read a state as minStateId plus a mixed-radix index over the properties, last property fastest: a block that breaks that is left out. */
     private static boolean contiguous(Block block) {
-        var properties = block.getStateDefinition().getProperties();
+        var properties = List.copyOf(block.getStateDefinition().getProperties());
+        var values = properties.stream().map(property -> List.<Object>copyOf(property.getPossibleValues())).toList();
         var states = block.getStateDefinition().getPossibleStates();
         int min = Block.getId(states.getFirst());
         for (var state : states) {
             int index = 0;
-            for (var property : properties)
-                index = index * property.getPossibleValues().size() + List.copyOf(property.getPossibleValues()).indexOf(state.getValue(property));
+            for (int i = 0; i < properties.size(); i++)
+                index = index * values.get(i).size() + values.get(i).indexOf(state.getValue(properties.get(i)));
             if (Block.getId(state) != min + index) return false;
         }
         return true;
@@ -335,12 +335,11 @@ final class ScriptGameData {
     //private static ResourceKey<LootTable> lootTable(ResourceKey<LootTable> key) { return key; }
 
     /** Each block's collision boxes per state, by shape: a block whose states share one names it alone. */
-    private static JsonObject shapes() {
+    private static JsonObject shapes(List<Block> contiguous) {
         var ids = new HashMap<String, Integer>();
         var shapes = new JsonObject();
         var blocks = new JsonObject();
-        for (var block : BuiltInRegistries.BLOCK) {
-            if (!contiguous(block)) continue;
+        for (var block : contiguous) {
             var indices = new ArrayList<Integer>();
             for (var state : block.getStateDefinition().getPossibleStates()) {
                 var boxes = new JsonArray();
@@ -361,12 +360,11 @@ final class ScriptGameData {
 
     // Items
 
-    private static JsonArray items(ServerLevel level, Map<String, String> en) {
+    private static JsonArray items(ServerLevel level, Map<String, String> en, List<ItemStack> stacks) {
         var enchantments = dynamic(level, Registries.ENCHANTMENT);
-        var all = new ArrayList<Item>();
-        for (var item : BuiltInRegistries.ITEM) all.add(item);
         var result = new JsonArray();
-        for (var item : all) {
+        for (var stack : stacks) {
+            var item = stack.getItem();
             var holder = BuiltInRegistries.ITEM.wrapAsHolder(item);
             var row = JsonState.object("id", BuiltInRegistries.ITEM.getId(item), "name", name(BuiltInRegistries.ITEM.getKey(item)),
                 "displayName", translate(en, item.getDescriptionId()), "stackSize", item.getDefaultMaxStackSize());
@@ -380,9 +378,8 @@ final class ScriptGameData {
             }
             if (!categories.isEmpty()) row.add("enchantCategories", categories);
             if (item.components().has(DataComponents.MAX_DAMAGE)) {
-                var stack = new ItemStack(item);
                 var repairs = new JsonArray();
-                for (var other : all) if (repairs(stack, new ItemStack(other))) repairs.add(name(BuiltInRegistries.ITEM.getKey(other)));
+                for (var other : stacks) if (repairs(stack, other)) repairs.add(name(BuiltInRegistries.ITEM.getKey(other.getItem())));
                 if (!repairs.isEmpty()) row.add("repairWith", repairs);
                 row.addProperty("maxDurability", item.components().get(DataComponents.MAX_DAMAGE));
             }
@@ -399,7 +396,8 @@ final class ScriptGameData {
     }
 
     private static String category(HolderSet<Item> items) {
-        return items.unwrapKey().map(tag -> tag.location().getPath().split("/")[1]).orElse("");
+        // enchantable/sword is sword; a datapack's tag may have no folder.
+        return items.unwrapKey().map(tag -> tag.location().getPath().substring(tag.location().getPath().lastIndexOf('/') + 1)).orElse("");
     }
 
     private static JsonArray foods(Map<String, String> en) {
