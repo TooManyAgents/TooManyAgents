@@ -11,9 +11,15 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.Nullable;
+//? if >=1.21.2 {
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+//?}
 //? if >=1.21.11
 import net.minecraft.server.permissions.Permissions;
 //? if >=26.2 {
@@ -84,6 +90,22 @@ public final class Compat {
         *///?}
     }
 
+    /** Whether the stack's item is cooling down for player. */
+    public static boolean onCooldown(Player player, ItemStack stack) {
+        //? if >=1.21.2 {
+        return player.getCooldowns().isOnCooldown(stack);
+        //?} else
+        //return player.getCooldowns().isOnCooldown(stack.getItem());
+    }
+
+    /** Cools the stack's item down for player for ticks. */
+    public static void cooldown(Player player, ItemStack stack, int ticks) {
+        //? if >=1.21.2 {
+        player.getCooldowns().addCooldown(stack, ticks);
+        //?} else
+        //player.getCooldowns().addCooldown(stack.getItem(), ticks);
+    }
+
     /** Puts command in the chat box when clicked. */
     public static ClickEvent suggest(String command) {
         //? if >=1.21.5 {
@@ -131,6 +153,17 @@ public final class Compat {
         //?} else
         //return new ChunkPos(pos);
     }
+
+    /** The id one of the mod's entity types is built with, from its name. */
+    //? if >=1.21.2 {
+    public static ResourceKey<EntityType<?>> entityId(String name) {
+        return ResourceKey.create(Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath("too_many_agents", name));
+    }
+    //?} else {
+    /*public static String entityId(String name) {
+        return "too_many_agents:" + name;
+    }
+    *///?}
 
     /** A new entity of type, not yet in the level, in peaceful too; null when the type makes none. */
     public static @Nullable Entity create(EntityType<?> type, Level level) {

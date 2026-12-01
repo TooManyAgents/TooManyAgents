@@ -112,7 +112,7 @@ final class ScreenPlacement {
         var mc = Minecraft.getInstance();
         // The server cools the item down when it refuses a first corner.
         if (mc.player == null || mc.level != corner.level || mc.gui.screen() != null || Compat.selectedSlot(mc.player.getInventory()) != corner.slot
-            || !(mc.player.getMainHandItem().is(Screens.ITEM.get())) || mc.player.getCooldowns().isOnCooldown(Screens.ITEM.get()/*? if >=26.3 {*/.getDefaultInstance()/*?}*/)) {
+            || !(mc.player.getMainHandItem().is(Screens.ITEM.get())) || Compat.onCooldown(mc.player, Screens.ITEM.get().getDefaultInstance())) {
             cancel();
             return;
         }
@@ -137,7 +137,7 @@ final class ScreenPlacement {
     /** Follows the aim along the surface's plane, and checks each cell with the same rule a placed screen uses. */
     private static void check() {
         var mc = Minecraft.getInstance();
-        float partial = mc./*? if >=26.3 {*/getDeltaTracker/*?} else {*//*getTimer*//*?}*/().getGameTimeDeltaPartialTick(true);
+        float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(true);
         Vec3 eye = mc.player.getEyePosition(partial), look = mc.player.getViewVector(partial);
         Vec3 normal = Vec3.atLowerCornerOf(corner.facing.getUnitVec3i()), origin = Vec3.atCenterOf(corner.cell);
         double toward = look.dot(normal);

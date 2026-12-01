@@ -61,10 +61,7 @@ public final class ScreenServer {
         int most = toomanyagents.AgentRules.limit(server, toomanyagents.AgentRules.SCREENS);
         if (ScreenIndex.get(server).entries().stream().filter(entry -> Stations.owns(player.getUUID(), entry.owner())).count() < most) return false;
         toomanyagents.Compat.tell(player, Component.literal(Stations.limitReached(most, most == 1 ? "screen" : "screens", "agentScreensPerPlayer")), true);
-        //? if >=26.3 {
-        player.getCooldowns().addCooldown(Screens.ITEM.get().getDefaultInstance(), 10);
-        //?} else
-        //player.getCooldowns().addCooldown(Screens.ITEM.get(), 10);
+        toomanyagents.Compat.cooldown(player, Screens.ITEM.get().getDefaultInstance(), 10);
         return true;
     }
 

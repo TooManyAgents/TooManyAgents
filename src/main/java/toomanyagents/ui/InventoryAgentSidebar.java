@@ -11,10 +11,6 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
-//? if >=26.3 {
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonEvent;
-//?}
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -28,7 +24,7 @@ import toomanyagents.TooManyAgentsClientSettings;
  * its text, task titles included, matches the chat's size. Collapsed, the face under the pointer slides its own row
  * out over whatever is beside it; as the inventory's icons it stays collapsed. The host owns input routing.
  */
-public final class InventoryAgentSidebar extends Screen {
+public final class InventoryAgentSidebar extends PlainInputScreen {
     static final int RAIL = 26;
     private static final int CELL = AgentAvatars.CELL, EDGE = AgentAvatars.EDGE, TOP = AgentAvatars.TOP;
     // Where the list is cut off as it scrolls, just below the header row.
@@ -643,14 +639,7 @@ public final class InventoryAgentSidebar extends Screen {
         return result;
     }
 
-    //? if >=26.3 {
-    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) { return mouseClicked(event.x(), event.y(), event.button()); }
-    @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) { return mouseDragged(event.x(), event.y(), event.button(), dx, dy); }
-    @Override public boolean mouseReleased(MouseButtonEvent event) { return mouseReleased(event.x(), event.y(), event.button()); }
-    @Override public boolean keyPressed(KeyEvent event) { return keyPressed(event.key(), event.keycode(), event.modifiers()); }
-    //?}
-
-    /*? if <26.3 {*//*@Override*//*?}*/ public boolean mouseClicked(double x, double y, int button) {
+    @Override public boolean mouseClicked(double x, double y, int button) {
         if (usagePopup.click(x, y) || aboutPopup.click(x, y)) return true;
         boolean onUsage = within((int) x, (int) y, usageX0, height - 15, usageX1, height - 2);
         if (!onUsage) usagePopup.close();
@@ -661,13 +650,13 @@ public final class InventoryAgentSidebar extends Screen {
         return false;
     }
 
-    /*? if <26.3 {*//*@Override*//*?}*/ public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
+    @Override public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
         if (!resizing) return false;
         preferred = Math.max(minimumWidth(), (int) Math.round(x));
         return true;
     }
 
-    /*? if <26.3 {*//*@Override*//*?}*/ public boolean mouseReleased(double x, double y, int button) {
+    @Override public boolean mouseReleased(double x, double y, int button) {
         if (!resizing) return false;
         resizing = false;
         // Dragged past what the screen allows, it keeps the width it reached.
@@ -682,7 +671,7 @@ public final class InventoryAgentSidebar extends Screen {
         return false;
     }
 
-    /*? if <26.3 {*//*@Override*//*?}*/ public boolean keyPressed(int key, int scanCode, int modifiers) {
+    @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
         if (key == InputConstants.KEY_ESCAPE && !archivePending.isBlank()) { archivePending = ""; return true; }
         if (key == InputConstants.KEY_ESCAPE && (usagePopup.visible() || aboutPopup.visible())) { closeUsage(); return true; }
         return shortcut(key);

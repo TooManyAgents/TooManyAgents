@@ -13,10 +13,10 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-//? if <26.3
+//? if <1.21.2
 //import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.Entity;
-//? if >=26.3
+//? if >=1.21.5
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.EquipmentSlotGroup;
 import net.minecraft.world.entity.LivingEntity;
@@ -28,13 +28,14 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUseAnimation;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
-//? if >=26.3 {
+//? if >=1.21.5 {
+import javax.annotation.Nullable;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.item.component.TooltipDisplay;
-import org.jspecify.annotations.Nullable;
 //?}
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
+import toomanyagents.Compat;
 import toomanyagents.ProjectColor;
 
 /**
@@ -75,7 +76,7 @@ public final class SummoningBow extends Item {
         // Reaches agents a little past arm's length, to hit them or open their chat.
         super(properties.attributes(ItemAttributeModifiers.builder().add(Attributes.ENTITY_INTERACTION_RANGE,
             new AttributeModifier(Identifier.fromNamespaceAndPath("too_many_agents", "summoning_bow_reach"), 2, AttributeModifier.Operation.ADD_VALUE),
-            //? if >=26.3 {
+            //? if >=1.21.5 {
             EquipmentSlotGroup.MAINHAND).build()).component(DataComponents.TOOLTIP_DISPLAY, TooltipDisplay.DEFAULT.withHidden(DataComponents.ATTRIBUTE_MODIFIERS, true)));
             //?} else
             //EquipmentSlotGroup.MAINHAND).build().withTooltip(false)));
@@ -112,16 +113,13 @@ public final class SummoningBow extends Item {
      */
     public static void cast(ServerPlayer caster, InteractionHand hand, String spawn, int ticks) {
         var stack = caster.getItemInHand(hand);
-        if (!(stack.getItem() instanceof SummoningBow item) || caster.getCooldowns().isOnCooldown(/*? if >=1.21.2 {*/stack/*?} else {*//*item*//*?}*/)) return;
+        if (!(stack.getItem() instanceof SummoningBow item) || Compat.onCooldown(caster, stack)) return;
         var bow = settings(stack);
         float power = power(ticks);
         // A bow without a project casts into this world, in the world project's white.
         caster.level().addFreshEntity(new SummoningOrb(caster, ProjectColor.worldRgb(bow.hasProject() ? bow.color() : "white"), spawn, power, item.soul));
         // One cooldown for both bows, so swapping to the other doesn't cast again sooner.
-        //? if >=1.21.2 {
-        Stations.BOWS.forEach(each -> caster.getCooldowns().addCooldown(new ItemStack(each.get()), COOLDOWN));
-        //?} else
-        //Stations.BOWS.forEach(each -> caster.getCooldowns().addCooldown(each.get(), COOLDOWN));
+        Stations.BOWS.forEach(each -> Compat.cooldown(caster, new ItemStack(each.get()), COOLDOWN));
         caster.level().playSound(null, caster.getX(), caster.getY(), caster.getZ(), SoundEvents.TRIAL_SPAWNER_OMINOUS_ACTIVATE, SoundSource.PLAYERS, 1.0F, 1.0F);
     }
 
@@ -151,7 +149,7 @@ public final class SummoningBow extends Item {
     }
 
     /** Drawn to shoot; see the client's BowCasting. Dipping into a project block comes first. */
-    //? if >=26.3 {
+    //? if >=1.21.2 {
     @Override public InteractionResult use(Level level, Player player, InteractionHand hand) {
         player.startUsingItem(hand);
         return InteractionResult.CONSUME;
@@ -168,7 +166,7 @@ public final class SummoningBow extends Item {
     @Override public ItemUseAnimation getUseAnimation(ItemStack stack) { return ItemUseAnimation.BOW; }
 
     /** Resolve the portable project reference after loading, and follow the project's color. */
-    //? if >=26.3 {
+    //? if >=1.21.5 {
     @Override public void inventoryTick(ItemStack stack, ServerLevel server, Entity entity, @Nullable EquipmentSlot slot) {
         super.inventoryTick(stack, server, entity, slot);
         if (entity.tickCount % 20 != 0) return;

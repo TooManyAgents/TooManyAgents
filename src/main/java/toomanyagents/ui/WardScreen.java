@@ -49,7 +49,7 @@ public final class WardScreen extends Screen {
     }
 
     @Override public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-        /*? if >=26.1 {*/extractTransparentBackground/*?} else {*//*renderTransparentBackground*//*?}*/(g);
+        extractTransparentBackground(g);
         Panel.frame(g, left, top, WIDTH, HEIGHT);
         g.text(font, title, left + 8, top + 6, Panel.INK, false);
         area.render(g, font);

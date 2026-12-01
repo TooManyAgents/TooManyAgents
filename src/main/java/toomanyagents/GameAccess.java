@@ -1606,7 +1606,7 @@ final class GameAccess {
         var source = event.getDamageSource();
         if (!source.is(net.minecraft.tags.DamageTypeTags.IS_PROJECTILE) && source.getDirectEntity() instanceof LivingEntity attacker
             && attacker./*? if >=1.21.5 {*/getSecondsToDisableBlocking() > 0/*?} else {*//*canDisableShield()*//*?}*/ && !shield.isEmpty() && hands(mob) instanceof AgentHands hands) {
-            hands.getCooldowns().addCooldown(shield/*? if <1.21.2 {*//*.getItem()*//*?}*/, 100);
+            Compat.cooldown(hands, shield, 100);
             mob.stopUsingItem();
             level.broadcastEntityEvent(mob, (byte) 30);
         }

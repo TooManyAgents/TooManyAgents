@@ -87,10 +87,7 @@ final class ChatImages implements AutoCloseable {
                 try {
                     for (int y = 0; y < pixels.height(); y++) for (int x = 0; x < pixels.width(); x++)
                         nativeImage.setPixelABGR(x, y, pixels.rgba()[y * pixels.width() + x]);
-                    //? if >=1.21.5 {
-                    var texture = new DynamicTexture(() -> "Chat image", nativeImage);
-                    //?} else
-                    //var texture = new DynamicTexture(nativeImage);
+                    var texture = new DynamicTexture(/*? if >=1.21.5 {*/() -> "Chat image", /*?}*/nativeImage);
                     target.texture = Identifier.fromNamespaceAndPath("too_many_agents", "chat_image_" + ++uploads);
                     Minecraft.getInstance().getTextureManager().register(target.texture, texture);
                     target.width = pixels.width(); target.height = pixels.height();

@@ -610,7 +610,7 @@ final class Packs {
                 *///?}
                 var saved = encoded.resultOrPartial().orElseThrow(() -> new IllegalStateException("the world's dimensions couldn't be saved: " + encoded.error().get().message()));
                 var stems = WorldGenSettings.CODEC.parse(RegistryOps.create(NbtOps.INSTANCE, registries), saved).getOrThrow()
-                    .dimensions().bake(registries./*? if >=26.3 {*/lookupOrThrow/*?} else {*//*registryOrThrow*//*?}*/(Registries.LEVEL_STEM)).dimensions();
+                    .dimensions().bake(registries./*? if >=1.21.2 {*/lookupOrThrow/*?} else {*//*registryOrThrow*//*?}*/(Registries.LEVEL_STEM)).dimensions();
                 return build(registries, stems.entrySet(), options.seed());
             }
         } catch (Exception | StackOverflowError failure) {

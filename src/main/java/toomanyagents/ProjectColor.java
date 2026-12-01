@@ -1,10 +1,7 @@
 package toomanyagents;
 
 import java.util.List;
-//? if >=26.3 {
-import net.minecraft.util.ARGB;
-//?} else
-//import net.minecraft.util.FastColor;
+import net.minecraft.util.Mth;
 import net.minecraft.world.item.DyeColor;
 
 /** Project colors are Minecraft dye names. The world's own project is white and "No project" is light gray, as is an unknown color; BB picks the rest. */
@@ -28,17 +25,13 @@ public final class ProjectColor {
         return color & 0xFFFFFF;
     }
     private static float luminance(int color) {
-        //? if >=26.3 {
-        return (0.2126F * ARGB.red(color) + 0.7152F * ARGB.green(color) + 0.0722F * ARGB.blue(color)) / 255F;
-        //?} else
-        //return (0.2126F * FastColor.ARGB32.red(color) + 0.7152F * FastColor.ARGB32.green(color) + 0.0722F * FastColor.ARGB32.blue(color)) / 255F;
+        return (0.2126F * (color >> 16 & 0xFF) + 0.7152F * (color >> 8 & 0xFF) + 0.0722F * (color & 0xFF)) / 255F;
     }
-    /** A colour delta of the way from one ARGB colour to another. */
+    /** A colour delta of the way from one ARGB colour to another, each channel on its own. */
     public static int lerp(float delta, int from, int to) {
-        //? if >=26.3 {
-        return ARGB.srgbLerp(delta, from, to);
-        //?} else
-        //return FastColor.ARGB32.lerp(delta, from, to);
+        int color = 0;
+        for (int shift = 0; shift < 32; shift += 8) color |= Mth.lerpInt(delta, from >>> shift & 0xFF, to >>> shift & 0xFF) << shift;
+        return color;
     }
     /** Text in a project's color, as agent names show in chat. */
     public static net.minecraft.network.chat.MutableComponent tint(String text, String name) {

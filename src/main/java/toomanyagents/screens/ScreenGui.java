@@ -82,10 +82,7 @@ public final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
 
     /** Dimmed but not blurred, like a container's. */
     @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        //? if >=26.3 {
         extractTransparentBackground(graphics);
-        //?} else
-        //renderTransparentBackground(graphics);
     }
 
     @Override public void /*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {

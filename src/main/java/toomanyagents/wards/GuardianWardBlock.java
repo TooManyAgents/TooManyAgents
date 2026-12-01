@@ -114,8 +114,8 @@ public final class GuardianWardBlock extends TransparentBlock {
         level.playSound(null, pos, SoundEvents.STONE_BUTTON_CLICK_OFF, SoundSource.BLOCKS);
     }
 
-    // On 26.3 the chunk tells Wards of every change (BlockChangesMixin), since these callbacks can be skipped there.
-    //? if <26.3 {
+    // From 1.21.5 the chunk tells Wards of every change (BlockChangesMixin), as these callbacks can be skipped.
+    //? if <1.21.5 {
     /*@Override protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moved) {
         super.onPlace(state, level, pos, old, moved);
         if (!(level instanceof ServerLevel server)) return;

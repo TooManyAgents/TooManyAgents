@@ -554,7 +554,7 @@ public abstract class SettingsFormScreen extends Screen {
     @Override public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         // In a world the game dims behind the panel, as behind a container; the title screen keeps its panorama.
         if (minecraft.level == null) super.extractBackground(g, mouseX, mouseY, delta);
-        else /*? if >=26.1 {*/extractTransparentBackground/*?} else {*//*renderTransparentBackground*//*?}*/(g);
+        else extractTransparentBackground(g);
         var tabs = sections.stream().map(Section::tab).toList();
         Panel.frame(g, tabs, tab, panelX, panelY, panelWidth, panelHeight);
         String title = searching() ? "Search" : sections.size() > 1 ? tabHeading(sections.get(tab).tab().title()) : heading();

@@ -29,7 +29,7 @@ import net.minecraft.util.FormattedCharSequence;
 import toomanyagents.BodySettings;
 
 /** Chat stays live while the integrated server and agent work. */
-public final class AgentChatScreen extends Screen {
+public final class AgentChatScreen extends PlainInputScreen {
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
     private final AgentUiAccess access;
     private String agentId;
@@ -2742,11 +2742,7 @@ public final class AgentChatScreen extends Screen {
     }
 
     //? if >=1.21.9 {
-    // Events go to the numbered methods below.
-    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) { return mouseClicked(event.x(), event.y(), event.button()); }
-    @Override public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) { return mouseDragged(event.x(), event.y(), event.button(), deltaX, deltaY); }
-    @Override public boolean mouseReleased(MouseButtonEvent event) { return mouseReleased(event.x(), event.y(), event.button()); }
-    @Override public boolean keyPressed(KeyEvent event) { return keyPressed(event.key(), event.keycode(), event.modifiers()); }
+    // A typed character goes to the numbered method below, one char at a time.
     @Override public boolean charTyped(CharacterEvent event) {
         boolean handled = false;
         for (char character : Character.toChars(event.codepoint())) handled |= charTyped(character, 0);
@@ -2754,7 +2750,7 @@ public final class AgentChatScreen extends Screen {
     }
     //?}
 
-    /*? if <1.21.9 {*//*@Override*//*?}*/ public boolean mouseClicked(double mouseX,double mouseY,int button) {
+    @Override public boolean mouseClicked(double mouseX,double mouseY,int button) {
         if (sideChat != null) {
             sidePressed = sideFocused = details.covering(mouseX, mouseY);
             if (sidePressed) { clearSelection(); return sideChat.mouseClicked(mouseX, mouseY, button); }
@@ -2816,10 +2812,10 @@ public final class AgentChatScreen extends Screen {
             return true;
         }
         clearSelection();
-        return super.mouseClicked(/*? if >=1.21.9 {*/new MouseButtonEvent(mouseX, mouseY, new MouseButtonInfo(button, 0)), false/*?} else {*//*mouseX,mouseY,button*//*?}*/);
+        return super.mouseClicked(mouseX,mouseY,button);
     }
 
-    /*? if <1.21.9 {*//*@Override*//*?}*/ public boolean mouseDragged(double mouseX,double mouseY,int button,double deltaX,double deltaY) {
+    @Override public boolean mouseDragged(double mouseX,double mouseY,int button,double deltaX,double deltaY) {
         if (sidePressed && sideChat != null) return sideChat.mouseDragged(mouseX, mouseY, button, deltaX, deltaY);
         if (side == null && details.mouseDragged(mouseX)) return true;
         if (queue().mouseDragged(mouseX, mouseY, button, deltaX, deltaY)) return true;
@@ -2840,10 +2836,10 @@ public final class AgentChatScreen extends Screen {
             return true;
         }
         if (composerFocused() && composer.mouseDragged(mouseX, mouseY, button, deltaX, deltaY)) return true;
-        return super.mouseDragged(/*? if >=1.21.9 {*/new MouseButtonEvent(mouseX, mouseY, new MouseButtonInfo(button, 0))/*?} else {*//*mouseX,mouseY,button*//*?}*/,deltaX,deltaY);
+        return super.mouseDragged(mouseX,mouseY,button,deltaX,deltaY);
     }
 
-    /*? if <1.21.9 {*//*@Override*//*?}*/ public boolean mouseReleased(double mouseX,double mouseY,int button) {
+    @Override public boolean mouseReleased(double mouseX,double mouseY,int button) {
         if (sidePressed) { sidePressed = false; return sideChat == null || sideChat.mouseReleased(mouseX, mouseY, button); }
         if (side == null && details.mouseReleased()) return true;
         if(button == InputConstants.MOUSE_BUTTON_LEFT && pressedMedia!=null) {
@@ -2862,7 +2858,7 @@ public final class AgentChatScreen extends Screen {
             if(target!=null && !hasSelection() && target.equals(linkAt(mouseX,mouseY))) openLink(target);
             return true;
         }
-        return super.mouseReleased(/*? if >=1.21.9 {*/new MouseButtonEvent(mouseX, mouseY, new MouseButtonInfo(button, 0))/*?} else {*//*mouseX,mouseY,button*//*?}*/);
+        return super.mouseReleased(mouseX,mouseY,button);
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
@@ -2892,7 +2888,7 @@ public final class AgentChatScreen extends Screen {
         return super.mouseScrolled(mouseX, mouseY, horizontal, vertical);
     }
 
-    /*? if <1.21.9 {*//*@Override*//*?}*/ public boolean keyPressed(int key, int scanCode, int modifiers) {
+    @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
         // The agent key and S move typing to the open side chat, whose badge says so, and back.
         if (sideOpen() && Composer.keys() && key == InputConstants.KEY_S && !controls.editingName) { sideFocused = !sideFocused; return true; }
         if (sideTyping()) {

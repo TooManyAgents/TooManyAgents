@@ -222,7 +222,7 @@ public final class SpawnGhost {
     private static BlockPos lookedAt(double range) {
         var client = Minecraft.getInstance();
         if (client.player == null) return null;
-        float partial = client./*? if >=26.3 {*/getDeltaTracker/*?} else {*//*getTimer*//*?}*/().getGameTimeDeltaPartialTick(true);
+        float partial = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
         return client.player.pick(range, partial, false) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos().above() : null;
     }
 

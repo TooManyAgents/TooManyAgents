@@ -50,7 +50,7 @@ public final class Stations {
     public static final DeferredBlock<StationBlock> STATION = BLOCKS.registerBlock("station", StationBlock::new, /*? if >=1.21.2 {*/ () -> /*?}*/ BlockBehaviour.Properties.of()
         .noOcclusion().lightLevel(state -> state.getValue(StationBlock.STATUS) == StationBlock.Status.OCCUPIED ? 7 : 0)
         .mapColor(MapColor.STONE).requiresCorrectToolForDrops().strength(3.0F, 3_600_000F).sound(SoundType.STONE)
-        .pushReaction(/*? if >=26.3 {*/ PushReaction.IMMOVEABLE /*?} else {*/ /*PushReaction.BLOCK*//*?}*/));
+        .pushReaction(PushReaction.IMMOVEABLE));
     public static final DeferredBlock<ProjectBlock> PROJECT = BLOCKS.registerBlock("project_block", ProjectBlock::new, /*? if >=1.21.2 {*/ () -> /*?}*/ BlockBehaviour.Properties.of()
         .noOcclusion().lightLevel(state -> state.getValue(ProjectBlock.LINKED) ? 7 : 0)
         .mapColor(MapColor.STONE).requiresCorrectToolForDrops().strength(3.0F, 6.0F).sound(SoundType.STONE));
@@ -64,11 +64,7 @@ public final class Stations {
     public static final List<DeferredItem<SummoningBow>> BOWS = List.of(SUMMONING_BOW, SPAWN_BOW);
     public static final DeferredHolder<EntityType<?>, EntityType<SummoningOrb>> SUMMONING_ORB = ENTITIES.register("summoning_orb",
         () -> EntityType.Builder.<SummoningOrb>of(SummoningOrb::new, MobCategory.MISC).sized(0.25F, 0.25F)
-            .clientTrackingRange(4).updateInterval(10).noSave().noSummon()
-            //? if >=1.21.2 {
-            .build(net.minecraft.resources.ResourceKey.create(Registries.ENTITY_TYPE, Identifier.fromNamespaceAndPath("too_many_agents", "summoning_orb"))));
-            //?} else
-            //.build("too_many_agents:summoning_orb"));
+            .clientTrackingRange(4).updateInterval(10).noSave().noSummon().build(toomanyagents.Compat.entityId("summoning_orb")));
     //? if >=1.21.2 {
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<StationBlockEntity>> STATION_ENTITY = BLOCK_ENTITIES.register("station",
         () -> new BlockEntityType<>(StationBlockEntity::new, STATION.get()));

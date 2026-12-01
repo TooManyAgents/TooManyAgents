@@ -406,10 +406,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
 
     /** Makes image the texture id, owned by the texture manager from then on. */
     static void register(Identifier id, NativeImage image) {
-        //? if >=26.3 {
-        Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(id::toString, image));
-        //?} else
-        //Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(image));
+        Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(/*? if >=1.21.5 {*/id::toString, /*?}*/image));
     }
 
     private static RenderType rectType() {

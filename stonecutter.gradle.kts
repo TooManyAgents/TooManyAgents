@@ -47,6 +47,7 @@ stonecutter parameters {
         method("1.21.2", "getMinBuildHeight", "getMinY")
         method("1.21.2", "getMinSection", "getMinSectionY")
         method("1.21.2", "getNormal", "getUnitVec3i")
+        method("1.21.2", "getTimer", "getDeltaTracker")
         swap("1.21.2", "$minecraft\\.tell\\(", "$1.tell(", "$minecraft\\.schedule\\(", "$1.schedule(")
         // Entity's, every overload; a path navigation's moveTo keeps its name.
         swap("1.21.5", "\\b(?<!avigation\\(\\)\\.|avigation\\.)moveTo\\(", "moveTo(", "\\bsnapTo\\(", "snapTo(")
@@ -91,6 +92,7 @@ stonecutter parameters {
         draw("26.1", "renderFakeItem", "fakeItem")
         draw("26.1", "renderItemDecorations", "itemDecorations")
         method("26.1", "renderBackground", "extractBackground")
+        method("26.1", "renderTransparentBackground", "extractTransparentBackground")
         renamed("26.1", "DANGER_POWDER_SNOW", "ON_TOP_OF_POWDER_SNOW")
         renamed("26.1", "DANGER_FIRE", "FIRE_IN_NEIGHBOR")
         renamed("26.1", "DANGER_OTHER", "DAMAGING_IN_NEIGHBOR")
@@ -126,6 +128,7 @@ stonecutter parameters {
         method("26.3", "getGuiLeft", "getLeftPos")
         method("26.3", "getGuiTop", "getTopPos")
         method("26.3", "getNewDamage", "getHealthDamage")
+        swap("26.3", "\\bPushReaction\\.BLOCK\\b", "PushReaction.BLOCK", "\\bPushReaction\\.IMMOVEABLE\\b", "PushReaction.IMMOVEABLE")
         swap("26.3", "\\bFMLEnvironment\\.dist\\b", "FMLEnvironment.dist", "\\bFMLEnvironment\\.getDist\\(\\)", "FMLEnvironment.getDist()")
         moved("26.3", "com.mojang.blaze3d.platform.GlStateManager", "com.mojang.renderpearl.backend.opengl.GlStateManager")
         moved("26.3", "com.mojang.blaze3d.vertex.VertexFormat", "com.mojang.renderpearl.api.vertex.VertexFormat")

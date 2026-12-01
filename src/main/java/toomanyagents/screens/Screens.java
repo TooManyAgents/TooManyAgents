@@ -39,11 +39,7 @@ public final class Screens {
     });
     public static final DeferredHolder<EntityType<?>, EntityType<ScreenEntity>> ENTITY = ENTITIES.register("screen",
         () -> EntityType.Builder.<ScreenEntity>of(ScreenEntity::new, MobCategory.MISC).sized(0.5F, 0.5F)
-            .clientTrackingRange(10).updateInterval(Integer.MAX_VALUE)
-            //? if >=26.3 {
-            .build(net.minecraft.resources.ResourceKey.create(Registries.ENTITY_TYPE, net.minecraft.resources.Identifier.fromNamespaceAndPath("too_many_agents", "screen"))));
-            //?} else
-            //.build("too_many_agents:screen"));
+            .clientTrackingRange(10).updateInterval(Integer.MAX_VALUE).build(toomanyagents.Compat.entityId("screen")));
 
     private Screens() {}
 

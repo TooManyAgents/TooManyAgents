@@ -40,7 +40,7 @@ public final class Wards extends SavedTag {
         /*? if >=1.21.2 {*/ () -> /*?}*/ BlockBehaviour.Properties.of()
         .noOcclusion().lightLevel(state -> state.getValue(GuardianWardBlock.ACTIVE) ? 7 : 0)
         .mapColor(MapColor.QUARTZ).requiresCorrectToolForDrops().strength(3.0F, 3_600_000F).sound(SoundType.CHAIN)
-        .pushReaction(/*? if >=26.3 {*/ PushReaction.IMMOVEABLE /*?} else {*/ /*PushReaction.BLOCK*//*?}*/));
+        .pushReaction(PushReaction.IMMOVEABLE));
     public static final DeferredItem<BlockItem> GUARDIAN_WARD_ITEM = ITEMS.registerSimpleBlockItem(GUARDIAN_WARD);
 
     public static final int MAX_SIZE = 129, MAX_REACH = (MAX_SIZE - 1) / 2;

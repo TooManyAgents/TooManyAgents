@@ -37,11 +37,9 @@ public final class AgentWorkspaceScreen extends Screen {
     @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         //? if >=26.1 {
         extractBlurredBackground(graphics);
+        //?} else
+        //renderBlurredBackground(partialTick);
         extractTransparentBackground(graphics);
-        //?} else {
-        /*renderBlurredBackground(partialTick);
-        renderTransparentBackground(graphics);
-        *///?}
     }
 
     @Override public void onFilesDrop(List<Path> paths) {

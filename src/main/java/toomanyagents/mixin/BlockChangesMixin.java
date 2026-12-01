@@ -2,7 +2,7 @@ package toomanyagents.mixin;
 
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Mixin;
-//? if >=26.3 {
+//? if >=1.21.5 {
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.core.BlockPos;
@@ -15,13 +15,13 @@ import toomanyagents.wards.Wards;
 //?}
 
 /**
- * Ward and station records follow their blocks through every change, however it was made. On 26.3 a block's own
+ * Ward and station records follow their blocks through every change, however it was made. From 1.21.5 a block's own
  * placement and removal callbacks are skipped by commands and structures, so the chunk tells Wards and stations instead.
- * On 1.21.1 the block's callbacks always run, and this adds nothing.
+ * Before it the block's callbacks always run, and this adds nothing.
  */
 @Mixin(LevelChunk.class)
 abstract class BlockChangesMixin {
-    //? if >=26.3 {
+    //? if >=1.21.5 {
     // Right after the block changes, while a removed station's block entity is still there.
     @ModifyExpressionValue(method = "setBlockState", at = @At(value = "INVOKE",
         target = "Lnet/minecraft/world/level/chunk/LevelChunkSection;setBlockState(IIILnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/world/level/block/state/BlockState;"))

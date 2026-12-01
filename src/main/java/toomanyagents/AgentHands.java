@@ -769,7 +769,7 @@ public final class AgentHands extends FakePlayer {
         var held = getItemInHand(hand);
         if (held.isEmpty()) throw error("hand_is_empty");
         if (!held.isItemEnabled(level().enabledFeatures())) throw error("item_is_disabled");
-        if (getCooldowns().isOnCooldown(/*? if >=1.21.2 {*/ held /*?} else {*/ /*held.getItem()*//*?}*/)) throw error("item_on_cooldown: your " + name(held) + " can't be used again yet"
+        if (Compat.onCooldown(this, held)) throw error("item_on_cooldown: your " + name(held) + " can't be used again yet"
             + (held.getItem() instanceof net.minecraft.world.item.ShieldItem ? ": an axe's hit disables a shield for 5 seconds" : "") + "; wait and use it again");
         var animation = held.getUseAnimation();
         InteractionResult result;
@@ -1170,7 +1170,7 @@ public final class AgentHands extends FakePlayer {
     private InteractionResult useBoat(BoatItem item, InteractionHand hand, BlockPos expected) {
         var stack = getItemInHand(hand);
         if (!stack.isItemEnabled(level().enabledFeatures())) throw error("item_is_disabled");
-        if (getCooldowns().isOnCooldown(/*? if >=1.21.2 {*/ stack /*?} else {*/ /*item*//*?}*/)) return missed(expected, "item_on_cooldown");
+        if (Compat.onCooldown(this, stack)) return missed(expected, "item_on_cooldown");
         var denied = CommonHooks.onItemRightClick(this, hand);
         if (denied != null) return denied;
         var eye = getEyePosition();
