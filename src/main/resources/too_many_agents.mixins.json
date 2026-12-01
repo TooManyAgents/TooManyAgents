@@ -46,6 +46,7 @@
     "AgentDropsMixin",
     "AgentClimbsMixin",
     "AgentDropCostMixin",
+    "AgentWalkLengthMixin",
     "AgentPortalsMixin",
     "AgentEndermanStareMixin",
     "AgentPortalCooldownMixin",

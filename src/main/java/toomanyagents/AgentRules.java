@@ -209,6 +209,14 @@ public final class AgentRules {
         return planner != null && planner.mob == mob;
     }
 
+    /** Whether an agent's walk is being planned, for any body. */
+    public static boolean plansWalk() { return AgentActions.planning != null; }
+
+    /** A way the agent's walk being planned keeps to a cell is this long; one past the length a walk goes is left out. */
+    public static void walked(float length) {
+        if (length >= AgentActions.WALK_LENGTH) AgentActions.planning.planTooLong = true;
+    }
+
     /**
      * What a step costs an agent's walk being planned beyond its length: a drop that hurts costs four blocks of walking for
      * each point of damage, so the walk climbs down or goes round when that is not far.

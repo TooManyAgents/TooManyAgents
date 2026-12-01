@@ -1809,7 +1809,7 @@ final class GameAccess {
                 int radius = flight ? FlightRoute.RANGE : 64;
                 if (mob.position().distanceToSqr(target) > radius * radius)
                     throw ScriptRequestRejection.beforeStart("target_outside_" + (flight ? "flight" : "navigation") + "_radius_" + radius
-                        + ": a " + (flight ? "flight" : "walk") + " goes at most " + radius + " blocks; go there in steps");
+                        + ": " + (flight ? "a flight goes at most " + radius + " blocks" : "a walk's goal is at most " + radius + " blocks away") + "; go there in steps");
                 var point = BlockPos.containing(target);
                 var from = mob.blockPosition();
                 var min = new BlockPos(Math.min(from.getX(), point.getX()) - 2, Math.min(from.getY(), point.getY()), Math.min(from.getZ(), point.getZ()) - 2);

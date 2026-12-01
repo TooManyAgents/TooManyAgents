@@ -128,10 +128,14 @@ final class AgentActions {
         this.tabComplete = tabComplete;
         hands = new AgentHands(mob, mode);
         flight = new Flight(mob);
-        // Paths may go through wooden doors; walking opens them (useDoors). They may cross water, which
-        // costs more than land, so only when there's no way round; steering floats the body up (GameAccess.steer).
+        // Paths may go through wooden doors; walking opens them (useDoors). They may cross water, and steering floats
+        // the body up (GameAccess.steer). A body swims about half as fast as it walks, so a block of water costs as three
+        // of land, and a walk goes a dry way round when that is not much longer. Land beside water costs as other land,
+        // where vanilla's mobs keep off it. A species that keeps out of water or swims cheaper keeps its own cost.
         if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation ground) { ground.setCanOpenDoors(true); ground.setCanFloat(true); }
-        // Search paths as far as the 64-block navigation range, whatever this species' own follow range.
+        if (mob.getPathfindingMalus(net.minecraft.world.level.pathfinder.PathType.WATER) > 2) mob.setPathfindingMalus(net.minecraft.world.level.pathfinder.PathType.WATER, 2);
+        if (mob.getPathfindingMalus(net.minecraft.world.level.pathfinder.PathType.WATER_BORDER) > 0) mob.setPathfindingMalus(net.minecraft.world.level.pathfinder.PathType.WATER_BORDER, 0);
+        // Search as many cells as a 64-block follow range gives, whatever this species' own.
         var follow = mob.getAttribute(Attributes.FOLLOW_RANGE);
         if (follow != null && follow.getValue() > 0) mob.getNavigation().setMaxVisitedNodesMultiplier((float) Math.max(1, 64 / follow.getValue()));
         hands.messageSink = (message, overlay) -> recordMessage(GameAccess.chatRecord((ServerLevel) mob.level(), message,
@@ -1186,7 +1190,7 @@ final class AgentActions {
     // Accuracy 1 is for a chase: a creature can stand where the body can't.
     private void navigate(Vec3 target, int accuracy) {
         var level = (ServerLevel) mob.level();
-        if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk goes at most 64 blocks. Go there in steps");
+        if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk's goal is at most 64 blocks away. Go there in steps");
         var pos = BlockPos.containing(target);
         // A new walk, or one after a pause (a build placing between walks), is judged afresh. A chase's goal moves.
         if (ticks != walkedAt + 1 || accuracy == 0 && !pos.equals(walkingTo)) { windowTicks = 0; windowStart = mob.position(); }
@@ -1222,7 +1226,7 @@ final class AgentActions {
                 case POWDER_SNOW, ON_TOP_OF_POWDER_SNOW -> net.minecraft.world.level.block.PowderSnowBlock.canEntityWalkOnPowderSnow(mob)
                     ? "no walking path to " + at(pos) : at(pos) + " is powder snow, which holds you up only in leather boots";
                 case BLOCKED -> at(pos) + " is " + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).getPath() + ", which isn't walkable";
-                default -> "no walking path to " + at(pos);
+                default -> "no walking path to " + at(pos) + (planTooLong ? " within the " + WALK_LENGTH + " blocks a walk goes" : "");
             }, pos, path));
         }
         var path = mob.getNavigation().getPath();
@@ -1925,10 +1929,16 @@ final class AgentActions {
     private long droppedAt = -1;
     private int drop;
 
+    /** How far a walk goes on its way to a goal at most 64 blocks off, so it can wind round walls and water. */
+    static final int WALK_LENGTH = 96;
+    // Whether the last plan left out a way for being longer than a walk goes (AgentWalkLengthMixin).
+    boolean planTooLong;
+
     // The body's own pathfinder, planning a walk.
     private net.minecraft.world.level.pathfinder.Path plan(BlockPos goal, int accuracy) {
         planning = this;
-        try { return mob.getNavigation().createPath(goal, accuracy, 64); } finally { planning = null; }
+        planTooLong = false;
+        try { return mob.getNavigation().createPath(goal, accuracy, WALK_LENGTH); } finally { planning = null; }
     }
 
     /**

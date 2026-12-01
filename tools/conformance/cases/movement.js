@@ -70,35 +70,79 @@ test('moveTo steps up one block, not two, and does not jump a gap', ['bot.moveTo
     return { one, over, two, gap };
   });
 
-// A walk plans at most 64 blocks: 63 along open ground, and a goal past 64 is refused before moving.
-test('moveTo and findPath reach 63 blocks, and refuse a goal past 64', ['bot.moveTo', 'bot.findPath'],
-  { setup: [...clear, 'fill ~-31 ~ ~-14 ~34 ~3 ~-14 minecraft:air', 'fill ~-31 ~-1 ~-14 ~34 ~-1 ~-14 minecraft:grass_block'] }, async t => {
+// A walk's goal is at most 64 blocks away: one 65 off is refused before moving, and one 64 along open ground is reached.
+test('moveTo and findPath reach 64 blocks, and refuse a goal past 64', ['bot.moveTo', 'bot.findPath'],
+  { setup: [...clear, 'fill ~-32 ~ ~-14 ~34 ~3 ~-14 minecraft:air', 'fill ~-32 ~-1 ~-14 ~34 ~-1 ~-14 minecraft:grass_block'] }, async t => {
     await bot.command(`tp @s ${xyz(at(-31, 0, -14))}`);
     await land();
-    const plan = await bot.findPath(at(32, 0, -14));
+    const plan = await bot.findPath(at(33, 0, -14));
     const code = await failure(bot.moveTo(at(34, 0, -14)));
-    t.oracle(standsIn(at(-31, 0, -14)));
-    return { plan: [plan.status, rel(plan.end), plan.path.length], code };
+    const refused = await holds(standsIn(at(-31, 0, -14)));
+    const reached = await failure(bot.moveTo(at(33, 0, -14)));
+    t.oracle(standsIn(at(33, 0, -14)));
+    return { plan: [plan.status, rel(plan.end), plan.path.length], code, refused, reached };
   });
 
-// Water costs more than land, so a walk swims only where there's no way round: across a river to a bank closed in
-// glass, and out to an island from a shore closed in glass. From open ground the search runs out before it has swum
-// about five blocks.
-test('moveTo swims across a river and out to an island', ['bot.moveTo', 'bot.findPath', 'Entity.isInWater'],
-  { setup: [...clear, 'fill ~0 ~ ~-3 ~10 ~3 ~-3 minecraft:glass', 'fill ~0 ~ ~3 ~10 ~3 ~3 minecraft:glass', 'fill ~10 ~ ~-2 ~10 ~3 ~2 minecraft:glass',
-    'fill ~3 ~-3 ~-2 ~5 ~-1 ~2 minecraft:water', 'fill ~-2 ~ ~5 ~12 ~3 ~5 minecraft:glass', 'fill ~-2 ~ ~11 ~12 ~3 ~11 minecraft:glass',
-    'fill ~-2 ~ ~6 ~-2 ~3 ~10 minecraft:glass', 'fill ~12 ~ ~6 ~12 ~3 ~10 minecraft:glass', 'fill ~1 ~-3 ~6 ~11 ~-1 ~10 minecraft:water', 'fill ~8 ~-3 ~7 ~9 ~-1 ~9 minecraft:stone'] }, async t => {
-    let swam = false;
-    const swim = () => { swam ||= bot.entity.isInWater; };
-    bot.on('physicsTick', swim);
-    const river = await walk(at(8, 0, 0));
-    const crossed = swam && await holds(standsIn(at(8, 0, 0)));
-    swam = false;
-    await bot.command(`tp @s ${xyz(at(-1, 0, 8))}`);
+// Fills air above grass over a box of cells from the origin, clearing what a case built outside the area.
+const reset = async (x1, z1, x2, z2) => {
+  await bot.command(`fill ${xyz(at(x1, 0, z1))} ${xyz(at(x2, 4, z2))} minecraft:air`);
+  await bot.command(`fill ${xyz(at(x1, -1, z1))} ${xyz(at(x2, -1, z2))} minecraft:grass_block`);
+};
+
+// A walk's way there may be longer than its goal is far, up to 96 blocks: 57 round two walls to a goal 50 off, while a
+// goal 2 off at the far end of a lane 122 long is out of reach, and the failure says that length was why.
+test('moveTo walks a long way round walls, but not past 96 blocks', ['bot.moveTo', 'bot.findPath'],
+  { setup: [...clear, 'fill ~-25 ~ ~-7 ~25 ~3 ~7 minecraft:air', 'fill ~-25 ~-1 ~-7 ~25 ~-1 ~7 minecraft:grass_block',
+    'fill ~-5 ~ ~-6 ~-5 ~2 ~6 minecraft:glass', 'fill ~15 ~ ~-6 ~15 ~2 ~6 minecraft:glass',
+    'fill ~-31 ~-1 ~-23 ~32 ~2 ~-19 minecraft:glass', 'fill ~-30 ~ ~-22 ~31 ~2 ~-20 minecraft:air', 'fill ~-30 ~-1 ~-22 ~31 ~-1 ~-20 minecraft:grass_block',
+    'fill ~-30 ~ ~-21 ~30 ~2 ~-21 minecraft:glass'] }, async t => {
+    await bot.command(`tp @s ${xyz(at(-25, 0, 0))}`);
     await land();
-    const island = await walk(at(8, 0, 8));
-    t.oracle(standsIn(at(8, 0, 8)));
-    return { river, crossed, island, swam };
+    const walls = await walk(at(25, 0, 0));
+    await bot.command(`tp @s ${xyz(at(-29, 0, -22))}`);
+    await land();
+    const plan = await bot.findPath(at(-29, 0, -20));
+    const message = await bot.moveTo(at(-29, 0, -20)).then(() => '', error => error.message);
+    const stayed = await holds(standsIn(at(-29, 0, -22)));
+    await bot.command(`tp @s ${xyz(at(0, 0, 0))}`);
+    await reset(-25, -7, 25, 7);
+    await reset(-31, -23, 32, -19);
+    return { walls, lane: [plan.status, message.includes('within the 96 blocks a walk goes'), stayed] };
+  });
+
+// Water costs three times as much as land, so a walk swims where going round is much longer, from open ground too, where
+// vanilla's search runs out on dry land before it has swum five blocks. The river's ends are closed, so going round is far.
+
+// Whether the agent has been in water since this was called.
+const swimming = () => { const seen = { swam: false }; bot.on('physicsTick', () => { seen.swam ||= bot.entity.isInWater; }); return seen; };
+
+test('moveTo swims across a river eight wide from open ground', ['bot.moveTo', 'bot.findPath', 'Entity.isInWater'],
+  { setup: [...clear, 'fill ~2 ~-3 ~-12 ~9 ~-1 ~12 minecraft:water', 'fill ~2 ~ ~-13 ~9 ~3 ~-13 minecraft:glass', 'fill ~2 ~ ~13 ~9 ~3 ~13 minecraft:glass'] }, async t => {
+    const seen = swimming();
+    const river = await walk(at(11, 0, 0));
+    t.oracle(standsIn(at(11, 0, 0)));
+    const result = { river, swam: seen.swam };
+    await reset(2, -13, 9, -13);
+    await reset(2, 13, 9, 13);
+    return result;
+  });
+
+test('moveTo swims out to an island ten off an open shore', ['bot.moveTo', 'bot.findPath', 'Entity.isInWater'],
+  { setup: [...clear, 'fill ~-10 ~-3 ~-10 ~12 ~-1 ~10 minecraft:water', 'fill ~0 ~-3 ~-1 ~2 ~-1 ~1 minecraft:stone', 'tp {agent} ~-11 ~ ~ 180 0'] }, async t => {
+    await land();
+    const seen = swimming();
+    const island = await walk(at(1, 0, 0));
+    t.oracle(standsIn(at(1, 0, 0)));
+    return { island, swam: seen.swam };
+  });
+
+// A walk takes a dry way round that is not much longer: a bridge three off the line rather than the river.
+test('moveTo crosses a bridge a short way off rather than swim', ['bot.moveTo', 'bot.findPath', 'Entity.isInWater'],
+  { setup: [...clear, 'fill ~2 ~-3 ~-12 ~9 ~-1 ~12 minecraft:water', 'fill ~2 ~-1 ~3 ~9 ~-1 ~3 minecraft:oak_planks'] }, async t => {
+    const seen = swimming();
+    const bridge = await walk(at(11, 0, 0));
+    t.oracle(standsIn(at(11, 0, 0)));
+    return { bridge, swam: seen.swam };
   });
 
 test('moveTo and findPath into a sealed box', ['bot.moveTo', 'bot.findPath'],
