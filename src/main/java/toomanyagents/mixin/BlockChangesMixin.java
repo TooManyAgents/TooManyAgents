@@ -9,6 +9,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.injection.At;
+import toomanyagents.stations.StationBlock;
 import toomanyagents.stations.StationBlockEntity;
 import toomanyagents.wards.Wards;
 //?}
@@ -28,7 +29,7 @@ abstract class BlockChangesMixin {
         var chunk = (LevelChunk) (Object) this;
         if (old == state || !(chunk.getLevel() instanceof ServerLevel level)) return old;
         Wards.blockChanged(level, pos, old, state);
-        if (!old.is(state.getBlock()) && chunk.getBlockEntities().get(pos) instanceof StationBlockEntity station) station.removed();
+        if (old.getBlock() instanceof StationBlock && !state.is(old.getBlock()) && chunk.getBlockEntities().get(pos) instanceof StationBlockEntity station) station.removed();
         return old;
     }
     //?}

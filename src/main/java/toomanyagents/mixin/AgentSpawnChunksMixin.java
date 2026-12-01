@@ -41,10 +41,9 @@ abstract class AgentSpawnChunksMixin {
     private void andAgentChunks(List<LevelChunk> output, CallbackInfo callback) {
         var near = AgentPresence.nearChunks(level);
         if (near.isEmpty()) return;
-        var listed = new LongOpenHashSet();
-        for (var chunk : output) listed.add(chunk.getPos().pack());
-        for (long key : near) {
-            if (listed.contains(key)) continue;
+        var unlisted = new LongOpenHashSet(near);
+        for (var chunk : output) unlisted.remove(chunk.getPos().pack());
+        for (long key : unlisted) {
             var holder = getVisibleChunkIfPresent(key);
             var chunk = holder == null ? null : holder.getTickingChunk();
             if (chunk != null) output.add(chunk);

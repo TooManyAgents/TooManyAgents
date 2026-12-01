@@ -94,12 +94,14 @@ final class AgentPortraits {
         float scale = SIZE * 0.85F / Math.max(0.5F, model.getBbWidth());
         //? if >=26.3 {
         var device = RenderSystem.getDevice();
+        // Depth as the main target has it, as NeoForge gives picture-in-picture renderers, for mods that use its stencil.
+        var depthFormat = client.gameRenderer.mainRenderTarget().getDepthTexture().getFormat();
         var picture = new Picture(device.createTexture(() -> "Agent portrait",
             GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT, GpuFormat.RGBA8_UNORM, SIZE, SIZE, 1, 1));
-        var depth = device.createTexture(() -> "Agent portrait depth", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_RENDER_ATTACHMENT, GpuFormat.D32_FLOAT, SIZE, SIZE, 1, 1);
         var matrices = RenderSystem.getModelViewStack();
         matrices.pushMatrix();
-        try (var depthView = device.createTextureView(depth)) {
+        try (var depth = device.createTexture(() -> "Agent portrait depth", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_RENDER_ATTACHMENT, depthFormat, SIZE, SIZE, 1, 1);
+             var depthView = device.createTextureView(depth)) {
             device.createCommandEncoder().clearColorAndDepthTextures(picture.getTexture(), BACKDROP, depth, 0);
             if (projection == null) projection = new ProjectionMatrixBuffer("Agent portrait");
             var ortho = new Projection();
@@ -130,7 +132,6 @@ final class AgentPortraits {
             picture.close();
             throw failure;
         } finally {
-            depth.close();
             matrices.popMatrix();
         }
         //?} else {

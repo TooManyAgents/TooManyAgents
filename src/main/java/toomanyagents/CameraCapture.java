@@ -591,12 +591,17 @@ final class CameraCapture {
         return new Sight.Cube(faces);
     }
 
-    /** Where a mod file's resources are: its folders as they are, its jars opened. */
-    private static List<Path> roots(IModFile file) throws java.io.IOException {
+    /** Where a mod file's resources are: its folders as they are, its jars opened and added to opened for the caller to close. */
+    private static List<Path> roots(IModFile file, List<java.nio.file.FileSystem> opened) throws java.io.IOException {
         //? if >=26.1 {
         var roots = new ArrayList<Path>();
-        for (var root : file.getContents().getContentRoots())
-            roots.add(Files.isDirectory(root) ? root : java.nio.file.FileSystems.newFileSystem(root).getPath("/"));
+        for (var root : file.getContents().getContentRoots()) {
+            if (Files.isDirectory(root)) roots.add(root);
+            else {
+                opened.add(java.nio.file.FileSystems.newFileSystem(root));
+                roots.add(opened.getLast().getPath("/"));
+            }
+        }
         return roots;
         //?} else
         //return List.of(file.getSecureJar().getRootPath());
@@ -616,16 +621,18 @@ final class CameraCapture {
      * dedicated server's Minecraft has no client assets: they come from the client file (ClientAssets), if allowed.
      */
     private static Resources load() {
+        // Every resource is read into memory, so the jars opened for it close after.
+        var opened = new ArrayList<java.nio.file.FileSystem>();
         try {
             // Models for blocks the game draws in code: BlueMap's for block entities.
             // They are kept outside assets/ so the game itself never loads them.
             var ownFile = ModList.get().getModFileById("too_many_agents");
-            var own = roots(ownFile.getFile());
+            var own = roots(ownFile.getFile(), opened);
             var roots = new ArrayList<Path>();
             var vanilla = new ArrayList<Path>();
             for (var file : ModList.get().getModFiles()) {
                 if (file == ownFile) continue;
-                (file.getMods().stream().anyMatch(mod -> mod.getModId().equals("minecraft")) ? vanilla : roots).addAll(roots(file.getFile()));
+                (file.getMods().stream().anyMatch(mod -> mod.getModId().equals("minecraft")) ? vanilla : roots).addAll(roots(file.getFile(), opened));
             }
             if (net.neoforged.fml.loading.FMLEnvironment.getDist().isDedicatedServer()) vanilla.add(0, ClientAssets.root());
             else if (vanilla.stream().noneMatch(root -> Files.isDirectory(root.resolve("assets/minecraft/textures/block"))))
@@ -674,6 +681,11 @@ final class CameraCapture {
             if (ClientAssets.OFF.equals(failure.getMessage())) throw (IllegalStateException) failure;
             LOG.warn("Camera resources could not load", failure);
             throw new IllegalStateException("Camera resources could not load: " + failure, failure);
+        } finally {
+            for (var jar : opened) {
+                try { jar.close(); }
+                catch (java.io.IOException ignored) {}
+            }
         }
     }
 }

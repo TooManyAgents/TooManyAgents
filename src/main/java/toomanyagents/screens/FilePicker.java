@@ -23,6 +23,7 @@ import toomanyagents.ui.Keys;
 //? if >=26.3 {
 import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import java.util.Optional;
@@ -846,8 +847,9 @@ final class FilePicker {
         if (target == null) return;
         //? if >=26.3 {
         target.release();
-        depthView.close();
-        depth.close();
+        // None yet if the first paint failed.
+        if (depthView != null) depthView.close();
+        if (depth != null) depth.close();
         depthView = null;
         depth = null;
         //?} else {
@@ -869,6 +871,12 @@ final class FilePicker {
             fill(x, y + height - 1, x + width, y + height, color);
             fill(x, y + 1, x + 1, y + height - 1, color);
             fill(x + width - 1, y + 1, x + width, y + height - 1, color);
+        }
+
+        /** An icon, one unit for each # in its rows. */
+        default void icon(String[] mask, int x, int y, int color) {
+            for (int j = 0; j < mask.length; j++) for (int i = 0; i < mask[j].length(); i++)
+                if (mask[j].charAt(i) == '#') fill(x + i, y + j, x + i + 1, y + j + 1, color);
         }
     }
 
@@ -922,12 +930,22 @@ final class FilePicker {
         Submits(PoseStack pose) { this.pose = pose; }
 
         @Override public void fill(int x0, int y0, int x1, int y1, int color) {
+            storage.order(next++).submitCustomGeometry(pose, RenderTypes.debugQuads(), (p, out) -> quad(p, out, x0, y0, x1, y1, color));
+        }
+
+        // An icon's units never overlap, so they share one order.
+        @Override public void icon(String[] mask, int x, int y, int color) {
             storage.order(next++).submitCustomGeometry(pose, RenderTypes.debugQuads(), (p, out) -> {
-                out.addVertex(p, x0, y0, 0).setColor(color);
-                out.addVertex(p, x0, y1, 0).setColor(color);
-                out.addVertex(p, x1, y1, 0).setColor(color);
-                out.addVertex(p, x1, y0, 0).setColor(color);
+                for (int j = 0; j < mask.length; j++) for (int i = 0; i < mask[j].length(); i++)
+                    if (mask[j].charAt(i) == '#') quad(p, out, x + i, y + j, x + i + 1, y + j + 1, color);
             });
+        }
+
+        private static void quad(PoseStack.Pose p, VertexConsumer out, int x0, int y0, int x1, int y1, int color) {
+            out.addVertex(p, x0, y0, 0).setColor(color);
+            out.addVertex(p, x0, y1, 0).setColor(color);
+            out.addVertex(p, x1, y1, 0).setColor(color);
+            out.addVertex(p, x1, y0, 0).setColor(color);
         }
 
         @Override public void text(Font font, String text, int x, int y, int color) {
@@ -969,7 +987,7 @@ final class FilePicker {
         // The picker arrow opens the parent folder; the screen bar keeps navigation history.
         fill(paint, l.back, look.back() && over == Control.BACK ? BUTTON_HOVER : ScreenRenderer.FIELD);
         int arrowColor = look.back() ? ScreenRenderer.TEXT : ScreenRenderer.DIM;
-        icon(paint, PARENT_ICON, l.back.x() + 6, l.back.y() + 3, arrowColor);
+        paint.icon(PARENT_ICON, l.back.x() + 6, l.back.y() + 3, arrowColor);
         paint.text(font, PARENT_LABEL, l.back.x() + 21, l.back.y() + 4, arrowColor);
 
         // The path field: while it has the keyboard, the caret stays in view; at rest it shows the path's end.
@@ -1023,7 +1041,7 @@ final class FilePicker {
                     boolean keyed = row == selected && look.action() == each && look.typing() && focus == Focus.LIST;
                     fill(paint, button, row == look.overRow() && look.overAction() == each ? BUTTON_HOVER : ScreenRenderer.FIELD);
                     if (keyed) paint.outline(button.x(), button.y(), button.width(), button.height(), ScreenRenderer.TEXT);
-                    icon(paint, each.icon, button.x() + 3, button.y() + 1, ScreenRenderer.TEXT);
+                    paint.icon(each.icon, button.x() + 3, button.y() + 1, ScreenRenderer.TEXT);
                     if (button.width() > 15) paint.text(font, each.label, button.x() + 15, button.y() + 2, ScreenRenderer.TEXT);
                 }
                 width = actionBox(l, row, Action.FILES).x() - box.x() - 6;
@@ -1062,17 +1080,12 @@ final class FilePicker {
     /** A footer button: icon, then label. */
     private static void button(Paint paint, Font font, Box box, String[] icon, String label, boolean over) {
         fill(paint, box, over ? BUTTON_HOVER : ScreenRenderer.FIELD);
-        icon(paint, icon, box.x() + 6, box.y() + 3, ScreenRenderer.TEXT);
+        paint.icon(icon, box.x() + 6, box.y() + 3, ScreenRenderer.TEXT);
         paint.text(font, font.plainSubstrByWidth(label, box.width() - 25), box.x() + 19, box.y() + 4, ScreenRenderer.TEXT);
     }
 
     private static final String[] PARENT_ICON = {
         ".........", "....#....", "...#.....", "..#......", ".#######.", "..#......", "...#.....", "....#....", "........."};
-
-    private static void icon(Paint paint, String[] mask, int x, int y, int color) {
-        for (int j = 0; j < mask.length; j++) for (int i = 0; i < mask[j].length(); i++)
-            if (mask[j].charAt(i) == '#') paint.fill(x + i, y + j, x + i + 1, y + j + 1, color);
-    }
 
     private static void fill(Paint paint, Box box, int color) { paint.fill(box.x(), box.y(), box.x() + box.width(), box.y() + box.height(), color); }
 

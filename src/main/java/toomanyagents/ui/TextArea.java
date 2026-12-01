@@ -19,14 +19,13 @@ import net.minecraft.util.StringUtil;
 
 /**
  * The multiline editing ChatInput builds on, as Minecraft's MultiLineEditBox (whose constructor is private) does it:
- * input in key, scan code and modifier numbers, a scroll bar drawn only by the subclass, and dragging just right of the
- * text to scroll.
+ * input in key, scan code and modifier numbers, and a scroll bar drawn only by the subclass. Its hosts pass on only
+ * clicks over the text, so the bar isn't dragged: the wheel and the cursor scroll it.
  */
 abstract class TextArea extends AbstractTextAreaWidget {
     private final Font font;
     private final Component placeholder;
     final MultilineTextField textField;
-    private boolean scrolling;
 
     TextArea(Font font, int x, int y, int width, int height, Component placeholder, Component narration) {
         super(x, y, width, height, narration, AbstractScrollArea.defaultSettings(4));
@@ -65,28 +64,12 @@ abstract class TextArea extends AbstractTextAreaWidget {
             seekCursorScreen(x, y);
             return true;
         }
-        if (!visible) return false;
-        boolean bar = scrollbarVisible() && x >= getX() + width && x <= getX() + width + 8 && y >= getY() && y < getY() + height;
-        if (bar && button == InputConstants.MOUSE_BUTTON_LEFT) { scrolling = true; return true; }
-        return withinContentAreaPoint(x, y) || bar;
+        return visible && withinContentAreaPoint(x, y);
     }
 
-    public boolean mouseReleased(double x, double y, int button) {
-        if (button != InputConstants.MOUSE_BUTTON_LEFT) return false;
-        scrolling = false;
-        return true;
-    }
+    public boolean mouseReleased(double x, double y, int button) { return button == InputConstants.MOUSE_BUTTON_LEFT; }
 
     public boolean mouseDragged(double x, double y, int button, double dx, double dy) {
-        if (visible && isFocused() && scrolling) {
-            if (y < getY()) setScrollAmount(0);
-            else if (y > getY() + height) setScrollAmount(maxScrollAmount());
-            else {
-                int bar = Math.clamp((int) ((float) (height * height) / (getInnerHeight() + 4)), 32, height);
-                setScrollAmount(scrollAmount() + dy * Math.max(1, maxScrollAmount() / (height - bar)));
-            }
-            return true;
-        }
         if (withinContentAreaPoint(x, y) && button == InputConstants.MOUSE_BUTTON_LEFT) {
             textField.setSelecting(true);
             seekCursorScreen(x, y);
