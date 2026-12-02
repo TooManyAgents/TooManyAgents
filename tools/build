@@ -10,12 +10,15 @@ is_java21_or_newer() {
     [ -n "$major" ] && [ "$major" -ge 21 ]
 }
 if ! is_java21_or_newer "${JAVA_HOME:-/nonexistent}"; then
-    # Fall back to a system JDK, then Prism Launcher's downloaded runtime.
+    # Fall back to a system JDK, then Prism Launcher's downloaded runtime, then the JDK whose javac is on PATH,
+    # which is where a Windows installer leaves one.
     for candidate in \
         "$( [ "$(uname)" = Darwin ] && /usr/libexec/java_home -v 21+ 2>/dev/null || true)" \
         /usr/lib/jvm/*2[1-9]* \
         "$HOME/Library/Application Support/PrismLauncher/java/java-runtime-delta" \
-        "$HOME/.local/share/PrismLauncher/java/java-runtime-delta"; do
+        "$HOME/.local/share/PrismLauncher/java/java-runtime-delta" \
+        "${APPDATA:-/nonexistent}/PrismLauncher/java/java-runtime-delta" \
+        "$(javac=$(command -v javac 2>/dev/null) && dirname "$(dirname "$javac")" || true)"; do
         if [ -n "$candidate" ] && is_java21_or_newer "$candidate"; then
             JAVA_HOME=$candidate
             break
