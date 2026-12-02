@@ -211,8 +211,18 @@ def _freeze_jar(path):
     return target
 
 
-def _build_path(build):
-    return re.compile(re.escape(str(build)) + r'/[^\s"\':=,;]+')
+def _paths_under(folder):
+    """Paths under a folder in a launch file. On Windows they are written with backslashes, doubled in Gradle's argument
+    files, where a backslash escapes, and single in its plain lists."""
+    forms = sorted({folder.as_posix(), str(folder), str(folder).replace('\\', '\\\\')}, key=len, reverse=True)
+    return re.compile('(?:' + '|'.join(map(re.escape, forms)) + r')[/\\][^\s"\':=,;]+')
+
+
+def _unescaped(written):
+    """A path as a launch file wrote it, and how to write another path the same way."""
+    if '\\\\' in written:
+        return written.replace('\\\\', '\\'), lambda path: path.replace('\\', '\\\\')
+    return written, lambda path: path
 
 
 def _build_files(launch, build):
@@ -225,7 +235,7 @@ def _build_files(launch, build):
         if path not in found:
             found.add(path)
             if not path.endswith('.jar'):
-                pending += _build_path(build).findall(Path(path).read_text())
+                pending += [_unescaped(written)[0] for written in _paths_under(build).findall(Path(path).read_text())]
     return {path: sha256(Path(path).read_bytes()) for path in sorted(found)}
 
 
@@ -264,13 +274,17 @@ def freeze(launch, name, source):
     (pending / 'launch').mkdir(parents=True)
     copies = {}
 
+    def rewritten(match):
+        original, written = _unescaped(match.group(0))
+        return written(frozen(original))
+
     def frozen(original):
         if original.endswith('.jar'):
             return str(_freeze_jar(Path(original)))
         if original not in copies:
             file_name = Path(original).name
             copies[original] = str(final / 'launch' / file_name)
-            text = _build_path(build).sub(lambda match: frozen(match.group(0)), Path(original).read_text())
+            text = _paths_under(build).sub(rewritten, Path(original).read_text())
             (pending / 'launch' / file_name).write_text(text)
         return copies[original]
 
@@ -357,7 +371,7 @@ def _prune(keep_ids):
         manifest = json.loads(path.read_text())
         used.update(manifest['launch']['classpath'], manifest['server']['classpath'])
         for launch_file in (path.parent / 'launch').iterdir():
-            used.update(re.findall(re.escape(str(LIBS)) + r'/[^\s"\':=,;]+', launch_file.read_text()))
+            used.update(_unescaped(written)[0] for written in _paths_under(LIBS).findall(launch_file.read_text()))
     for path in LIBS.glob('*.jar'):
         if str(path) not in used:
             path.unlink(missing_ok=True)
