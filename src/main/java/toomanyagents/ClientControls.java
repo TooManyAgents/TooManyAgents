@@ -548,13 +548,13 @@ public final class ClientControls {
                         boolean on = request.has("on") ? request.get("on").getAsBoolean() : !survey.on();
                         survey.setOn(on);
                     }
-                    case "dev_drag", "dev_chat", "dev_pause", "dev_resume", "dev_leave", "dev_gui_scale", "dev_window_size", "dev_focus", "dev_key", "dev_input_state", "dev_inventory_click", "dev_look", "dev_press", "dev_drop", "dev_command", "dev_aim", "dev_mouse", "dev_mouse_move", "dev_scroll", "dev_char", "dev_quit", "dev_hide_gui", "dev_render_distance", "dev_voice_clip" -> {
+                    case "dev_drag", "dev_chat", "dev_pause", "dev_resume", "dev_leave", "dev_gui_scale", "dev_window_size", "dev_focus", "dev_key", "dev_input_state", "dev_inventory_click", "dev_look", "dev_press", "dev_drop", "dev_command", "dev_aim", "dev_mouse", "dev_mouse_move", "dev_scroll", "dev_char", "dev_quit", "dev_hide_gui", "dev_render_distance", "dev_voice_clip", "dev_record" -> {
                         var server = client.getSingleplayerServer();
                         // A test client that joined another's world goes by the name its host reports.
                         String developmentWorld = server == null ? JsonState.text(TooManyAgentsClient.worldInfo(), "name") : server.getWorldPath(LevelResource.ROOT)
                             .toAbsolutePath().normalize().getFileName().toString();
                         if (!DevelopmentWorld.ENABLED || !(developmentWorld.equals(DevelopmentWorld.NAME)
-                            || java.util.List.of("dev_leave", "dev_pause", "dev_resume", "dev_hide_gui", "dev_window_size", "dev_render_distance").contains(action) && DevelopmentWorld.guarded(developmentWorld))) {
+                            || java.util.List.of("dev_leave", "dev_pause", "dev_resume", "dev_hide_gui", "dev_window_size", "dev_render_distance", "dev_record").contains(action) && DevelopmentWorld.guarded(developmentWorld))) {
                             throw new IllegalStateException("Development controls require the exact development world");
                         }
                         if (action.equals("dev_chat")) {
@@ -728,6 +728,13 @@ public final class ClientControls {
                         //?} else {
                         /*else if (action.equals("dev_hide_gui")) client.options.hideGui = request.get("hidden").getAsBoolean();
                         *///?}
+                        // Saves rendered frames into a folder, named by milliseconds since the start, until stopped.
+                        else if (action.equals("dev_record")) {
+                            recording = request.has("dir") ? java.nio.file.Path.of(JsonState.text(request, "dir")) : null;
+                            recordEveryMs = request.has("fps") ? 1000 / Math.clamp(request.get("fps").getAsInt(), 1, 60) : 33;
+                            recordStart = System.currentTimeMillis();
+                            recordLast = 0;
+                        }
                         // Quit Game and Cmd+Q both end here; the game disconnects and saves on its way out.
                         else if (action.equals("dev_quit")) client.stop();
                         else if (action.equals("dev_leave")) {
@@ -973,6 +980,7 @@ public final class ClientControls {
     }
 
     private void frame(RenderFrameEvent.Post event) {
+        record();
         var result = pendingScreenshot;
         if (result == null) return;
         pendingScreenshot = null;
@@ -993,6 +1001,31 @@ public final class ClientControls {
         } catch (Exception failure) {
             result.completeExceptionally(failure);
         }
+    }
+
+    // A development recording: where its frames go, and its pace. Frames that would queue behind slow writes are skipped.
+    private java.nio.file.Path recording;
+    private long recordStart, recordLast, recordEveryMs;
+    private final java.util.concurrent.atomic.AtomicInteger recordWriting = new java.util.concurrent.atomic.AtomicInteger();
+
+    private void record() {
+        var dir = recording;
+        long now = System.currentTimeMillis() - recordStart;
+        if (dir == null || now - recordLast < recordEveryMs || recordWriting.get() > 12) return;
+        recordLast = now;
+        recordWriting.incrementAndGet();
+        var path = dir.resolve(String.format("%09d.png", now));
+        java.util.function.Consumer<com.mojang.blaze3d.platform.NativeImage> write = image -> net.minecraft.util.Util.ioPool().execute(() -> {
+            try (image) { Files.createDirectories(dir); image.writeToFile(path); }
+            catch (Exception ignored) {}
+            finally { recordWriting.decrementAndGet(); }
+        });
+        try {
+            //? if >=1.21.5 {
+            Screenshot.takeScreenshot(Minecraft.getInstance().gameRenderer.mainRenderTarget(), write);
+            //?} else
+            //write.accept(Screenshot.takeScreenshot(Minecraft.getInstance().getMainRenderTarget()));
+        } catch (RuntimeException failed) { recordWriting.decrementAndGet(); }
     }
 
     private static void save(com.mojang.blaze3d.platform.NativeImage image, java.nio.file.Path path, JsonObject reply, CompletableFuture<JsonObject> result) {
