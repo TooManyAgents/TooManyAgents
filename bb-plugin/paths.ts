@@ -9,6 +9,12 @@ export function isAbsolutePath(path: string) {
   return pathStyle(path).isAbsolute(path);
 }
 
+// A Unix shell on Windows, such as Git Bash, writes C:\Users as /c/Users. Beside a Windows folder, that is what it means.
+export function hostPath(root: string, path: string) {
+  const drive = pathStyle(root) === win32 ? /^\/([a-z])(?:\/|$)/i.exec(path) : null;
+  return drive ? win32.join(`${drive[1]!.toUpperCase()}:\\`, path.slice(2)) : path;
+}
+
 export function relativeInside(root: string, path: string): string | null {
   const paths = pathStyle(root);
   if (!isAbsolutePath(root) || !isAbsolutePath(path) || pathStyle(path) !== paths) return null;

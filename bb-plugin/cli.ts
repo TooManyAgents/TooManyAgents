@@ -1,5 +1,5 @@
 import { cliCommand, defineCli, PluginCliError, type BbPluginApi, type PluginCliContext } from "@get-bb/plugin-sdk";
-import { isAbsolutePath, pathStyle } from "./paths.js";
+import { hostPath, isAbsolutePath, pathStyle } from "./paths.js";
 import type { MinecraftAgents } from "./agents.js";
 import type { MinecraftWorlds } from "./minecraft.js";
 import { worldWorkspace } from "./projects.js";
@@ -49,9 +49,10 @@ export function registerTmaCli(
   async function readTextFile(file: string, flag: string, ctx: PluginCliContext) {
     if (file === "-") throw new PluginCliError(`${flag} - is not supported by BB's plugin CLI. Use a file path or pass the text directly.`);
     const { hostId, cwd } = await callerLocation(ctx);
-    if (!isAbsolutePath(file) && (!cwd || !isAbsolutePath(cwd)))
+    const given = hostPath(cwd ?? "", file);
+    if (!isAbsolutePath(given) && (!cwd || !isAbsolutePath(cwd)))
       throw new PluginCliError(`${flag} needs an absolute path when the invoking directory is unavailable.`);
-    const path = isAbsolutePath(file) ? file : pathStyle(cwd!).resolve(cwd!, file);
+    const path = isAbsolutePath(given) ? given : pathStyle(cwd!).resolve(cwd!, given);
     const result = await bb.sdk.files.read({ hostId, path, signal: ctx.signal });
     return result.contentEncoding === "base64"
       ? new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(result.content, "base64"))

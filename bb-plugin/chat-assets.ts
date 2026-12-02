@@ -1,6 +1,6 @@
 import type { BbPluginApi } from '@get-bb/plugin-sdk';
 import { Worker } from 'node:worker_threads';
-import { isAbsolutePath, pathStyle, relativeInside } from './paths.js';
+import { hostPath, isAbsolutePath, pathStyle, relativeInside } from './paths.js';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { request as httpRequest } from 'node:http';
@@ -73,6 +73,7 @@ export function chatAssets(bb: BbPluginApi) {
       return pack(attachment.bytes, attachment.mimeType);
     } catch { /* Not a BB attachment; resolve in this thread's workspace or storage below. */ }
     const storage = await bb.sdk.threads.storageLocation({threadId});
+    source = hostPath(storage.storageRootPath, source);
     const absolute = isAbsolutePath(source) ? source : '';
     if (absolute && relativeInside(storage.storageRootPath, absolute) !== null) {
       const file = await bb.sdk.files.read({hostId:storage.hostId, rootPath:storage.storageRootPath, path:absolute, signal:AbortSignal.timeout(8000)});
@@ -99,9 +100,10 @@ export function chatAssets(bb: BbPluginApi) {
   async function open(threadId: string, target: string) {
     if (target.startsWith('@thread:')) return bb.sdk.threads.open({threadId:target.slice(8),file:null});
     const match = /^(.*?)(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?)?$/.exec(target)!;
-    const path = decodeURIComponent(match[1]!);
+    let path = decodeURIComponent(match[1]!);
     if (!path || (!isAbsolutePath(path) && /^[a-z][\w+.-]*:/i.test(path))) throw shown('Unsupported link.');
     const storage = await bb.sdk.threads.storageLocation({threadId});
+    path = hostPath(storage.storageRootPath, path);
     const relative = relativeInside(storage.storageRootPath, path);
     const inStorage = relative !== null;
     let filePath = relative ?? path;

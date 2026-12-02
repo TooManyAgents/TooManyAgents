@@ -10,7 +10,7 @@ import { ApiError, object, describe, working, type Agent, type ObjectValue, type
 import { closeSpare, openContext, type ScriptContext } from './scripting/runner.mjs';
 import { environmentFolder } from './screens.js';
 import { saveImage } from './images.js';
-import { isAbsolutePath, pathStyle, relativeInside } from './paths.js';
+import { hostPath, isAbsolutePath, pathStyle, relativeInside } from './paths.js';
 import { encodeItemTransport, decodeItemTransport } from './scripting/item-transport.mjs';
 import { createShapes } from './scripting/protocol-shapes.mjs';
 import { flattenLoot } from './scripting/loot.mjs';
@@ -33,7 +33,8 @@ const WORLD_BACK = 'The Minecraft world is connected again. Your last script may
 async function workingFile(bb: BbPluginApi, threadId: string, path: unknown) {
   if (typeof path !== 'string' || !path) throw new Error('Expected a file path in your working folder');
   const folder = await environmentFolder(bb, threadId);
-  const absolute = isAbsolutePath(path) ? path : pathStyle(folder.path).join(folder.path, path);
+  const given = hostPath(folder.path, path);
+  const absolute = isAbsolutePath(given) ? given : pathStyle(folder.path).join(folder.path, given);
   if (relativeInside(folder.path, absolute) === null) throw new Error(`${path} is outside your working folder ${folder.path}`);
   return { ...(folder.hostId ? { hostId: folder.hostId } : {}), rootPath: folder.path, path: absolute };
 }
