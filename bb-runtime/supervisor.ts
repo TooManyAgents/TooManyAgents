@@ -293,7 +293,12 @@ async function run(home: string): Promise<void> {
     const gone = (ms: number) => Promise.race([exited.then(() => true), sleep(ms).then(() => false)]);
     if (process.platform === "win32") {
       // Windows can only end a process outright, and ending the launcher alone would orphan BB's server and daemon.
-      spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => {});
+      const taskkill = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+      // Without taskkill the launcher is still ended. Node ends what it started along with it, unless that was
+      // started detached, and endLeftovers then finds any of BB's own processes left by their command lines.
+      const fallBack = () => { if (!ended(child)) child.kill(); };
+      spawn(taskkill, ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true })
+        .on("error", fallBack).on("exit", (code) => { if (code !== 0) fallBack(); });
       await gone(STOP_MS);
       return;
     }
