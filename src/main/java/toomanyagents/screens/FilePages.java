@@ -110,8 +110,16 @@ final class FilePages {
         catch (java.nio.file.InvalidPathException invalid) { throw new IllegalArgumentException("This name can't be opened from this computer."); }
     }
 
-    static String typedPath(String value) {
+    /** Typed or pasted text without one pair of surrounding quotes, as Explorer's Copy as path gives it. */
+    static String unquoted(String value) {
         String text = value.strip();
+        char first = text.isEmpty() ? 0 : text.charAt(0);
+        if (text.length() >= 2 && (first == '"' || first == '\'') && text.charAt(text.length() - 1) == first) text = text.substring(1, text.length() - 1).strip();
+        return text;
+    }
+
+    static String typedPath(String value) {
+        String text = unquoted(value);
         if (text.equals("~") || text.startsWith("~/") || text.startsWith("~\\"))
             text = System.getProperty("user.home") + text.substring(1);
         if (text.startsWith("\\\\")) return "";

@@ -545,7 +545,7 @@ final class FilePicker {
     }
 
     private Path typedPath(String text) {
-        String value = text.strip();
+        String value = FilePages.unquoted(text);
         if (value.isEmpty()) return null;
         // Home is only known here for this computer.
         if (remote == null && (value.equals("~") || value.startsWith("~/") || value.startsWith("~" + java.io.File.separator)))
