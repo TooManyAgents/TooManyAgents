@@ -9,6 +9,15 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.sensing.Sensor;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.ai.village.poi.PoiTypes;
+import net.minecraft.world.entity.animal.sheep.Sheep;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.npc.villager.VillagerProfession;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.DyeItem;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.InteractionResult;
 import net.neoforged.bus.api.IEventBus;
@@ -261,8 +270,8 @@ public final class AgentRules {
 
     /**
      * Registers the rules; call once while the mod loads. On the server, no player's click on any agent's body does what it
-     * would to a mob: no trading, riding, leashing, naming or opening it, and a summoning bow never hurts one. Each
-     * player's client does its own part, such as opening the agent's chat.
+     * would to a mob: no trading, riding, leashing, naming or opening it, and a summoning bow never hurts one. Only a click that
+     * changes how it looks does (restyles). Each player's client does its own part, such as opening the agent's chat.
      */
     static void register(IEventBus modBus) {
         var bus = net.neoforged.neoforge.common.NeoForge.EVENT_BUS;
@@ -280,17 +289,60 @@ public final class AgentRules {
             if (event.getLevel().isClientSide() || !agentBody(event.getTarget())) return;
             event.setCancellationResult(InteractionResult.SUCCESS);
             event.setCanceled(true);
+            restyle(event, event.getTarget());
         });
         *///?}
         bus.addListener((PlayerInteractEvent.EntityInteract event) -> {
             if (event.getLevel().isClientSide() || !agentBody(event.getTarget())) return;
             event.setCancellationResult(InteractionResult.SUCCESS);
             event.setCanceled(true);
+            restyle(event, event.getTarget());
         });
         bus.addListener((AttackEntityEvent event) -> {
             if (!event.getEntity().level().isClientSide() && event.getEntity().getMainHandItem().getItem() instanceof toomanyagents.stations.SummoningBow
                 && agentBody(event.getTarget())) event.setCanceled(true);
         });
+    }
+
+    /**
+     * Whether the click changes how a body looks rather than opening its agent: a dye on a sheep, which dyes it as it would
+     * any sheep, or a villager's workstation on a villager, which takes up its trade.
+     */
+    public static boolean restyles(PlayerInteractEvent event, net.minecraft.world.entity.Entity target) {
+        var held = event.getItemStack();
+        return target instanceof Sheep && held.getItem() instanceof DyeItem || target instanceof Villager && trade(held) != null;
+    }
+
+    /** The trade whose workstation the item is, or null. */
+    private static VillagerProfession trade(ItemStack held) {
+        if (!(held.getItem() instanceof BlockItem block)) return null;
+        var site = PoiTypes.forState(block.getBlock().defaultBlockState()).orElse(null);
+        var trades = BuiltInRegistries.VILLAGER_PROFESSION;
+        // A villager without a trade holds any workstation, which is how it takes one up.
+        return site == null ? null : trades.stream().filter(trade -> !trades.getDefaultKey().equals(trades.getKey(trade)) && trade.heldJobSite().test(site))
+            .findFirst().orElse(null);
+    }
+
+    private static void restyle(PlayerInteractEvent event, net.minecraft.world.entity.Entity target) {
+        if (!restyles(event, target)) return;
+        var held = event.getItemStack();
+        int count = held.getCount();
+        if (target instanceof Sheep sheep) held.interactLivingEntity(event.getEntity(), sheep, event.getHand());
+        else if (target instanceof Villager villager) {
+            var trade = trade(held);
+            var data = villager.getVillagerData();
+            //? if >=1.21.5 {
+            if (data.profession().value() == trade) return;
+            villager.setVillagerData(data.withProfession(BuiltInRegistries.VILLAGER_PROFESSION.wrapAsHolder(trade)));
+            //?} else {
+            /*if (data.getProfession() == trade) return;
+            villager.setVillagerData(data.setProfession(trade));
+            *///?}
+            if (trade.workSound() != null) villager.level().playSound(null, villager, trade.workSound(), SoundSource.NEUTRAL, 1, 1);
+            held.shrink(1);
+        }
+        if (event.getEntity().hasInfiniteMaterials()) held.setCount(count);
+        GameAccess.remember((Mob) target);
     }
 
     private AgentRules() {}

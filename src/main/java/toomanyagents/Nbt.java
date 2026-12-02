@@ -1,5 +1,6 @@
 package toomanyagents;
 
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.logging.LogUtils;
 import java.util.Optional;
 import java.util.Set;
@@ -14,6 +15,7 @@ import net.minecraft.nbt.IntArrayTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.LongArrayTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.TagParser;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -24,6 +26,7 @@ import org.slf4j.Logger;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.util.ProblemReporter;
+import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
@@ -163,6 +166,30 @@ public final class Nbt {
             .resultOrPartial(error -> LOG.error("Tried to load invalid item: '{}'", error)).orElse(ItemStack.EMPTY);
         //?} else
         //return ItemStack.parseOptional(r, c);
+    }
+
+    /** Everything the entity saves of itself, without its id or passengers. */
+    public static CompoundTag save(Entity e) {
+        //? if >=1.21.6 {
+        var out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, e.registryAccess());
+        e.saveWithoutId(out);
+        return out.buildResult();
+        //?} else
+        //return e.saveWithoutId(new CompoundTag());
+    }
+
+    /** Loads the entity from what save gave, as changed since. */
+    public static void load(Entity e, CompoundTag t) {
+        //? if >=1.21.6 {
+        e.load(TagValueInput.create(ProblemReporter.DISCARDING, e.registryAccess(), t));
+        //?} else
+        //e.load(t);
+    }
+
+    /** The tag a text writes, as a tag's toString does; empty when the text isn't one. */
+    public static CompoundTag parse(String text) {
+        try { return TagParser./*? if >=1.21.5 {*/parseCompoundFully/*?} else {*//*parseTag*//*?}*/(text); }
+        catch (CommandSyntaxException notATag) { return new CompoundTag(); }
     }
 
     /** The entity with its id and passengers, as chunks save it, or null when it isn't saved (a passenger, or removed). */

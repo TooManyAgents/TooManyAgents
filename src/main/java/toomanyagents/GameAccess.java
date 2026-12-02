@@ -932,6 +932,7 @@ final class GameAccess {
                 }
                 controller.close("mob_changed");
                 replacement.getPersistentData().merge(mob.getPersistentData().copy());
+                Variants.spawn(replacement);
                 // A new body is the same agent: it keeps its effects, then its wounds and absorption, which effects would refill.
                 for (var effect : mob.getActiveEffects()) replacement.addEffect(new net.minecraft.world.effect.MobEffectInstance(effect));
                 replacement.setHealth(Math.min(mob.getHealth(), replacement.getMaxHealth()));
@@ -956,6 +957,7 @@ final class GameAccess {
         var result = new JsonObject();
         result.addProperty("name",mob.getName().getString());
         result.addProperty("mob",BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString());
+        result.addProperty("variant",Nbt.string(mob.getPersistentData(), "too_many_agents_variant"));
         result.addProperty("mode",state.mode().id);
         // Shared, not copied: no one changes an agent state's behaviors, and cached() copies the whole on the way out.
         result.add("behaviors",state.behaviors());
@@ -1513,6 +1515,7 @@ final class GameAccess {
         tag(mob, owner);
         // A stationed body starts inside its station's area.
         placeNear(level, anchor, target, mob, box(level.getServer(), agentId, level.dimension().identifier().toString()));
+        Variants.spawn(mob);
         return mob;
     }
 
@@ -1723,7 +1726,7 @@ final class GameAccess {
         return schedule(expectedSession, current -> {
             if (!Objects.equals(ref.world(), world(current))) throw error("character_world_mismatch");
             if (!reusable(current, actor, UUID.fromString(ref.entityUuid()), agentId))
-                return freshBody(current, actor, agentId, string(saved, "name", 80), string(saved, "mob", 200), "lost");
+                return freshBody(current, actor, agentId, string(saved, "name", 80), string(saved, "mob", 200), variant(saved), "lost");
             // Reusing the UUID also makes recovery safe if its last save was interrupted.
             for (var level : current.getAllLevels()) {
                 var existing = level.getEntity(UUID.fromString(ref.entityUuid()));
@@ -1743,6 +1746,7 @@ final class GameAccess {
             // A body that died and couldn't respawn keeps what its death left it.
             var death = deaths.get(mob.getUUID());
             if (death != null) mob.getPersistentData().put("too_many_agents_hands", death.hands());
+            Variants.apply(mob, death != null ? death.variant() : variant(saved));
             if (!addNewBody((ServerLevel) player.level(), mob)) throw error("character_recovery_spawn_rejected");
             deaths.remove(mob.getUUID());
             cacheBody(ref, mob);
@@ -1755,13 +1759,14 @@ final class GameAccess {
      * world has for it, as one a copy of the world made or one whose answer never reached its owner, or else a new one
      * beside the player, chosen here, never by the owner. Only a new one has something to tell its agent.
      */
-    private Respawn freshBody(MinecraftServer current, UUID actor, String agentId, String name, String type, String kind) {
+    private Respawn freshBody(MinecraftServer current, UUID actor, String agentId, String name, String type, String variant, String kind) {
         var locations = AgentLocations.get(current);
         if (locations.body(agentId, actor) instanceof UUID made)
             return new Respawn(new Body(made.toString(), world(current), locations.entries.get(made).dimension()), "");
         requireRoom(current, actor);
         var player = player(current, actor);
         var mob = createBody((ServerLevel) player.level(), player, null, name, type, agentId, actor);
+        Variants.apply(mob, variant);
         if (!addNewBody((ServerLevel) player.level(), mob)) throw error("character_recovery_spawn_rejected");
         var ref = ref(mob);
         cacheBody(ref, mob);
@@ -2157,6 +2162,11 @@ final class GameAccess {
         return entry != null && entry.dimension().equals(dimension) ? BodyBox.of(entry) : null;
     }
 
+    /** Notes a body's variants on it, for its owner's record of it: when it joins a level, and when a player's click changes them. */
+    static void remember(Mob body) {
+        body.getPersistentData().putString("too_many_agents_variant", Variants.of(body));
+    }
+
     /** Called on the server's EntityJoinLevelEvent, before a restored body can run ordinary AI. */
     void restoreBody(Entity entity) {
         if (!(entity instanceof Mob mob) || !(mob.level() instanceof ServerLevel level) || !AgentRules.isAgent(mob)) return;
@@ -2166,6 +2176,7 @@ final class GameAccess {
         mob.setTarget(null);
         mob.setPersistenceRequired();
         mob.setPermanentlyInvulnerable(true);
+        remember(mob);
         // A chicken's egg timer runs even without AI, and its eggs would fill the hands of agents nearby.
         if (mob instanceof net.minecraft.world.entity.animal.chicken.Chicken chicken) chicken.eggTime = Integer.MAX_VALUE;
         playerFloors(mob);
@@ -2673,7 +2684,7 @@ final class GameAccess {
             if (tag == null) {
                 // The old record goes only once the fresh body is made: a refusal changes nothing.
                 locations.remove(id);
-                try { return freshBody(current, actor, agentId, string(named, "name", 80), string(named, "mob", 200), "archived"); }
+                try { return freshBody(current, actor, agentId, string(named, "name", 80), string(named, "mob", 200), variant(named), "archived"); }
                 catch (RuntimeException refused) {
                     if (location != null) locations.keep(id, location);
                     throw refused;
@@ -3082,11 +3093,11 @@ final class GameAccess {
     }
 
     /**
-     * Whose agent's body died, where it comes back (a null dimension: next to its owner), and what its agent is told about
+     * Whose agent's body died, what it held and its variants, where it comes back (a null dimension: next to its owner), and what its agent is told about
      * the death. Kept only while its server runs.
      */
-    private record Death(UUID owner, String agent, CompoundTag hands, ResourceKey<net.minecraft.world.level.Level> dimension, Vec3 respawn,
-                         String where, String notice) {}
+    private record Death(UUID owner, String agent, CompoundTag hands, String variant, ResourceKey<net.minecraft.world.level.Level> dimension,
+                         Vec3 respawn, String where, String notice) {}
     // Oldest first: each player keeps at most MAX_LOST, as for lost bodies.
     private final Map<UUID, Death> deaths = new java.util.LinkedHashMap<>();
     /**
@@ -3113,7 +3124,7 @@ final class GameAccess {
         String told = "You died: " + message.getString() + " at " + mob.getBlockX() + ", " + mob.getBlockY() + ", " + mob.getBlockZ() + ". "
             + (keep ? "You kept your inventory" + worn(hands) : "You dropped what you carried there");
         deaths.put(mob.getUUID(), new Death(ownerId(mob), Nbt.string(mob.getPersistentData(), "too_many_agents_agent"),
-            Nbt.compound(mob.getPersistentData(), "too_many_agents_hands").copy(), respawn == null ? null : respawn.newLevel().dimension(),
+            Nbt.compound(mob.getPersistentData(), "too_many_agents_hands").copy(), Variants.of(mob), respawn == null ? null : respawn.newLevel().dimension(),
             respawn == null ? null : respawn./*? if >=1.21.2 {*/position()/*?} else {*//*pos()*//*?}*/, where, told));
         // A script of the turn's own hears of it as it ends.
         if (!(byMob.get(mob) instanceof AgentActions controller && controller.turnScripted()) && "working".equals(agentState(mob).activity()))
@@ -3163,6 +3174,8 @@ final class GameAccess {
                 string(saved, "name", 80), string(saved, "mob", 200), agentId, actor);
             mob.setUUID(uuid);
             if (death != null) mob.getPersistentData().put("too_many_agents_hands", death.hands());
+            // As it died, which its owner's record may not have: a sheep dyed since, a villager given a trade.
+            Variants.apply(mob, death != null ? death.variant() : variant(saved));
             if (!addNewBody(level, mob)) throw error("character_respawn_rejected");
             deaths.remove(uuid);
             var body = new Body(ref.entityUuid(), ref.world(), level.dimension().identifier().toString());
@@ -3474,6 +3487,12 @@ final class GameAccess {
         // Some commands do not call the result callback. Feedback remains authoritative; do not invent success.
         result.addProperty("status", callbacks.isEmpty() ? "no_result_reported" : "completed");
         return result;
+    }
+
+    /** The variants an owner's record has for its body, which a body made again for it keeps; "" when it has none. */
+    private static String variant(JsonObject settings) {
+        String variant = JsonState.text(settings, "variant");
+        return variant.length() > 2000 ? "" : variant;
     }
 
     private static String string(JsonObject args, String key, int maxLength) {

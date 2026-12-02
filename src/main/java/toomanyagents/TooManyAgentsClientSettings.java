@@ -25,7 +25,7 @@ public final class TooManyAgentsClientSettings {
     // In the sidebar's and the chat's own units, so both follow their scales.
     private int sidebarWidth = 170, detailsWidth = 168;
     // How many steps below the game's GUI scale the panels draw; faces draw one step larger.
-    private int panelScaleStep = 1;
+    private int panelScaleStep = 2;
     private boolean agentFaces = true, modernChatFont;
     // What shows beside your inventory: "off", "icons" for the agents' faces, or "full" for the sidebar and chat.
     private String inventoryAgents = "icons";

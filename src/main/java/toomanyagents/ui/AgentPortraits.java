@@ -39,8 +39,8 @@ import org.joml.Vector3f;
 *///?}
 
 /**
- * Still profile images of any mob, vanilla or modded, generated once per mob for the whole game without reading any
- * agent's world entity. Every view shares them.
+ * Still profile images of any mob, vanilla or modded, generated once for each variant of a mob that is shown, for the
+ * whole game without reading any agent's world entity. Every view shares them.
  */
 final class AgentPortraits {
     private static final int SIZE = 96;
@@ -55,21 +55,12 @@ final class AgentPortraits {
 
     private AgentPortraits() {}
 
-    static void render(GuiGraphicsExtractor graphics, String mob, int x, int y, int size) {
-        var image = IMAGES.get(mob);
-        // A model needs a level to be made in, so without one the placeholder stands in until there is.
-        if (image == null && Minecraft.getInstance().level == null) image = placeholder();
-        if (image == null) {
-            Draw.flush(graphics);
-            /*? if >=26.3 {*/AbstractTexture/*?} else {*//*NativeImage*//*?}*/ pixels;
-            try { pixels = capture(mob); }
-            catch (RuntimeException failure) {
-                LogUtils.getLogger().warn("Could not create profile image for {}", mob, failure);
-                pixels = null;
-            }
-            image = pixels == null ? placeholder() : register(pixels);
-            IMAGES.put(mob, image);
-        }
+    /** A mob as the game first makes it. */
+    static void render(GuiGraphicsExtractor graphics, String mob, int x, int y, int size) { render(graphics, mob, "", x, y, size); }
+
+    /** A mob with a body's variants (Variants.of). */
+    static void render(GuiGraphicsExtractor graphics, String mob, String variants, int x, int y, int size) {
+        var image = image(graphics, mob, variants);
         //? if >=26.3 {
         // Pictures the GPU renders are stored from their bottom row up, so every picture here is.
         graphics.blit(image, x, y, x + size, y + size, 0, 1, 1, 0);
@@ -77,16 +68,38 @@ final class AgentPortraits {
         //graphics.blit(image, x, y, size, size, 0, 0, SIZE, SIZE, SIZE, SIZE);
     }
 
-    /** The mob's image, or null for a mob that isn't a living entity this game knows. */
-    //? if >=26.3 {
-    private static AbstractTexture capture(String mob) {
-    //?} else
-    //private static NativeImage capture(String mob) {
-        var client = Minecraft.getInstance();
+    private static Identifier image(GuiGraphicsExtractor graphics, String mob, String variants) {
+        String key = mob + variants;
+        var image = IMAGES.get(key);
+        if (image != null) return image;
+        // A model needs a level to be made in, so without one the placeholder stands in until there is.
+        if (Minecraft.getInstance().level == null) return placeholder();
+        Draw.flush(graphics);
+        try {
+            var model = model(mob);
+            if (model != null) toomanyagents.Variants.apply(model, variants);
+            image = model == null ? placeholder() : register(capture(model));
+        } catch (RuntimeException failure) {
+            LogUtils.getLogger().warn("Could not create profile image for {}", mob, failure);
+            image = placeholder();
+        }
+        IMAGES.put(key, image);
+        return image;
+    }
+
+    /** A model of the mob, never spawned or ticked, or null for a mob that isn't a living entity this game knows. */
+    private static LivingEntity model(String mob) {
         var id = Identifier.tryParse(mob);
         var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
-        if (type == null || !(toomanyagents.Compat.create(type, client.level) instanceof LivingEntity model)) return null;
-        // This temporary model is never spawned or ticked. Only its image is retained.
+        return type != null && toomanyagents.Compat.create(type, Minecraft.getInstance().level) instanceof LivingEntity model ? model : null;
+    }
+
+    /** The model's image. */
+    //? if >=26.3 {
+    private static AbstractTexture capture(LivingEntity model) {
+    //?} else
+    //private static NativeImage capture(LivingEntity model) {
+        var client = Minecraft.getInstance();
         //? if >=26.3
         model.setId(-1);
         model.yBodyRot = model.yHeadRot = model.yHeadRotO = 180;

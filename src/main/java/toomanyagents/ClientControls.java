@@ -325,6 +325,7 @@ public final class ClientControls {
     }
 
     // Clicking your own agent's body opens its chat; sneaking, its inventory, or just the composer for an agent without one.
+    // A click that changes how the body looks opens nothing (AgentRules.restyles).
     // The server refuses what the click would do to a mob (AgentRules.register).
     //? if <26.1 {
     /*private void interactSpecific(PlayerInteractEvent.EntityInteractSpecific event) {
@@ -332,7 +333,7 @@ public final class ClientControls {
         if (agent == null) return;
         event.setCancellationResult(InteractionResult.SUCCESS);
         event.setCanceled(true);
-        openChat(event, agent);
+        if (!AgentRules.restyles(event, event.getTarget())) openChat(event, agent);
     }
     *///?}
 
@@ -345,7 +346,7 @@ public final class ClientControls {
         }
         event.setCancellationResult(InteractionResult.SUCCESS);
         event.setCanceled(true);
-        openChat(event, agent);
+        if (!AgentRules.restyles(event, event.getTarget())) openChat(event, agent);
     }
 
     private String managed(Entity entity) {

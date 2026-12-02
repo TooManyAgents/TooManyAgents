@@ -628,6 +628,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(position!=null) state.add("position",position);
         if(live.has("action")) state.add("action",live.get("action"));
         if(live.has("vitals")) state.add("vitals",live.get("vitals"));
+        // As the body is now, or as it was last recorded while it isn't loaded.
+        state.addProperty("variant",text(live.has("variant")?live:agent.settings,"variant"));
         state.addProperty("idleRunning",idleScripts.containsKey(agent.id));
         state.addProperty("scriptRunning",runScripts.containsKey(agent.id));
         int pending=scopes.entrySet().stream().filter(e -> agent.id.equals(scopeAgents.get(e.getKey()))).mapToInt(e -> e.getValue().pendingCount()).sum();
@@ -854,9 +856,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     @Override public CompletableFuture<Void> updateSettings(String id,JsonObject settings) {
         return agentRpc("agent.settings",id,object("settings",settings)).thenApply(done -> null);
     }
-    /** The entity's own name and mob; this record owns the other body settings. */
+    /** The entity's own name, mob and variants; this record owns the other body settings. */
     private void adopt(Agent agent,JsonObject entity) {
-        for(var key:List.of("name","mob")) if(entity.has(key)) agent.settings.add(key,entity.get(key));
+        for(var key:List.of("name","mob","variant")) if(entity.has(key)) agent.settings.add(key,entity.get(key));
     }
     private CompletableFuture<Void> updateBodySettings(Agent agent,JsonObject settings,String session) {
         var physical=BodySettings.copy(settings);

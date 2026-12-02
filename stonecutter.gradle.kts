@@ -135,6 +135,8 @@ stonecutter parameters {
         moved("26.3", "com.mojang.blaze3d.vertex.VertexFormat", "com.mojang.renderpearl.api.vertex.VertexFormat")
         moved("26.3", "net.neoforged.neoforge.client.model.data.ModelData", "net.neoforged.neoforge.model.data.ModelData")
         moved("26.3", "net.neoforged.neoforge.common.util.TriState", "net.minecraft.util.TriState")
+        moved("26.3", "net.minecraft.world.entity.npc.VillagerProfession", "net.minecraft.world.entity.npc.villager.VillagerProfession")
+        moved("26.3", "net.minecraft.world.entity.animal.Sheep", "net.minecraft.world.entity.animal.sheep.Sheep")
     }
 }
 
