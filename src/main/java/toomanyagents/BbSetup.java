@@ -189,19 +189,19 @@ public final class BbSetup {
                 // Never overwrite the release BB runs now; it can fall back to it.
                 BbServer.unzip(directory, new JsonArray(), bundle);
             }
-            String root = directory.toRealPath().toString();
+            Path root = directory.toRealPath();
             BbServer.cli(bb, "plugin", "install", "path:" + directory, "--yes");
             // A path move keeps a disabled plugin disabled.
             BbServer.cli(bb, "plugin", "enable", "tma");
             for (int attempt = 0; attempt < 60; attempt++) {
                 Thread.sleep(500);
                 var verified = pluginStatus();
-                if (verified != null && version().equals(text(verified, "pluginVersion")) && root.equals(text(verified, "pluginRoot"))
+                if (verified != null && version().equals(text(verified, "pluginVersion")) && root.equals(real(text(verified, "pluginRoot")))
                     && !text(verified, "generation").isBlank() && !generation.equals(text(verified, "generation"))) {
                     installing = false;
                     connect(verified, "");
                     // BB can fall back to the release it ran before.
-                    pruneReleases(root, replacedRoot);
+                    pruneReleases(root.toString(), replacedRoot);
                     return;
                 }
             }
@@ -211,12 +211,22 @@ public final class BbSetup {
 
     /** Removes every extracted release but these. */
     private void pruneReleases(String... keep) {
+        var kept = Arrays.stream(keep).filter(root -> !root.isBlank()).map(BbSetup::real).filter(Objects::nonNull).toList();
         try (var releases = Files.newDirectoryStream(plugins, path -> !path.getFileName().toString().startsWith("extract-"))) {
-            for (var release : releases) {
-                String root = release.toRealPath().toString();
-                if (!List.of(keep).contains(root)) BbServer.delete(release);
-            }
+            for (var release : releases) if (!kept.contains(release.toRealPath())) BbServer.delete(release);
         } catch (Exception ignored) { /* Old releases only cost disk space; the next installation tries again. */ }
+    }
+
+    /**
+     * A folder BB names, as this computer finds it: BB keeps the path it was given, which differs from the real one in a
+     * home reached through a link or written in another case. Null when it isn't a path at all.
+     */
+    private static Path real(String path) {
+        try {
+            var folder = Path.of(path).toAbsolutePath().normalize();
+            try { return folder.toRealPath(); }
+            catch (IOException missing) { return folder; }
+        } catch (RuntimeException unreadable) { return null; }
     }
 
     private void publish(String message, boolean ready, boolean busy) {
