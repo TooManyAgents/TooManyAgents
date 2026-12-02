@@ -17,7 +17,6 @@ requests reloads through <gameDir>/too-many-agents/reload.request.
 """
 import argparse
 from dataclasses import dataclass
-import fcntl
 import hashlib
 import json
 import os
@@ -35,6 +34,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import artifacts  # noqa: E402
 import bbcli  # noqa: E402
+import filelock  # noqa: E402
 from game_client import GameClient  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -126,7 +126,16 @@ def write_text(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
     temporary.write_text(text)
-    temporary.replace(path)
+    # Windows refuses to replace a file while anything has it open, as a reader of the status does for a moment.
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            temporary.replace(path)
+            return
+        except PermissionError:
+            if sys.platform != 'win32' or time.monotonic() > deadline:
+                raise
+            time.sleep(0.02)
 
 
 def locked(path, *, record=False):
@@ -134,12 +143,11 @@ def locked(path, *, record=False):
     if not path.exists():
         return False
     with path.open('a') as handle:
-        locking = fcntl.lockf if record else fcntl.flock
         try:
-            locking(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            filelock.lock(handle, record=record)
         except BlockingIOError:
             return True
-        locking(handle, fcntl.LOCK_UN)
+        filelock.unlock(handle, record=record)
         return False
 
 
@@ -147,8 +155,8 @@ def take_lock(path, message, *, record=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = path.open('a')
     try:
-        # dev.lock also coordinates with Java's POSIX record lock on Linux/macOS.
-        (fcntl.lockf if record else fcntl.flock)(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # dev.lock also coordinates with Java's own lock on it, a record lock.
+        filelock.lock(handle, record=record)
     except BlockingIOError:
         handle.close()
         raise RuntimeError(message) from None
@@ -157,7 +165,14 @@ def take_lock(path, message, *, record=False):
 
 # Processes. A PID alone is never trusted: identity is the PID, its start time and our marker argument.
 
+# Keeps a launched process running after the command that launched it returns, without a console window of its own on Windows.
+DETACHED = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+            if sys.platform == 'win32' else {'start_new_session': True})
+
+
 def process_info(pid):
+    if sys.platform == 'win32':
+        return windows_process_info(pid)
     try:
         out = subprocess.run(['ps', '-ww', '-o', 'lstart=', '-o', 'command=', '-p', str(int(pid))],
                              capture_output=True, text=True, env={**os.environ, 'LC_ALL': 'C'}).stdout.strip()
@@ -167,6 +182,19 @@ def process_info(pid):
         return None
     started = time.mktime(time.strptime(' '.join(out.split()[:5]), '%a %b %d %H:%M:%S %Y'))
     return started, ' '.join(out.split()[5:])
+
+
+def windows_process_info(pid):
+    try:
+        query = (f"$p = Get-CimInstance Win32_Process -Filter 'ProcessId = {int(pid)}'; "
+                 "if ($p) { ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds(); $p.CommandLine }")
+    except (TypeError, ValueError):
+        return None
+    out = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', query],
+                         capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip().splitlines()
+    if not out:
+        return None
+    return int(out[0]) / 1000, ' '.join(out[1:])
 
 
 def same_process(identity, marker):
@@ -375,10 +403,13 @@ class Supervisor:
             version = artifacts.properties(self.c.target)['game']['data_version']
             options.write_text('\n'.join([f'version:{version}', *QUIET_OPTIONS]) + '\n')
         launch = artifact['launch']
-        command = [launch['java'], '@' + launch['vmArgsFile'], '-Dfile.encoding=UTF-8',
+        # The classpath goes in an argument file: AMD's Windows OpenGL driver crashes the game on a command line this long.
+        classpath = self.c.state_dir / 'classpath.args'
+        write_text(classpath, '-cp "' + os.pathsep.join(launch['classpath']).replace('\\', '\\\\') + '"\n')
+        command = [launch['java'], '@' + launch['vmArgsFile'], '-Dfile.encoding=UTF-8', '@' + str(classpath),
                    f'-Dtoo_many_agents.devClient={self.c.id}', f'-Dtoo_many_agents.devPluginId={self.c.plugin_id}',
                    f'-Dtoo_many_agents.devWorld={str(self.c.test).lower()}', f'-Dtoo_many_agents.bbHome={self.c.bb_home}',
-                   '-cp', os.pathsep.join(launch['classpath']), launch['mainClass'], '@' + launch['programArgsFile']]
+                   launch['mainClass'], '@' + launch['programArgsFile']]
         # Test clients are distinct players, so one can join another's world.
         if self.c.test:
             command += ['--username', self.c.id]
@@ -392,7 +423,7 @@ class Supervisor:
             env['SDL_WINDOW_ACTIVATE_WHEN_SHOWN'] = '0'
         with log.open('w') as output:
             child = subprocess.Popen(command, cwd=self.c.game_dir, env=env, stdin=subprocess.DEVNULL,
-                                     stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+                                     stdout=output, stderr=subprocess.STDOUT, **DETACHED)
         if self.c.test:
             threading.Thread(target=keep_focus_from, args=(child.pid, started), daemon=True).start()
         info = process_info(child.pid)
@@ -728,7 +759,7 @@ def command_start(c, args):
     log = (c.state_dir / 'supervisor.log').open('a')
     supervisor = subprocess.Popen([sys.executable, '-u', str(Path(__file__).resolve()), 'supervise', c.id, '--target', c.target],
                                   cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-                                  start_new_session=True)
+                                  **DETACHED)
     if not args.json:
         print(f'[dev] Supervisor for {c.id} (Minecraft {c.target}) started (pid {supervisor.pid}); log {c.state_dir / "supervisor.log"}',
               file=sys.stderr, flush=True)

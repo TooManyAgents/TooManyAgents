@@ -33,8 +33,9 @@ Too Many Agents is built on top of [bb](https://github.com/get-bb/bb). The follo
 
 The mod brings its own BB: each JAR carries one platform's BB and the Node it runs on,
 and starts it with the game. A BB you installed yourself is never used or touched.
-Developed on macOS; `tools/dev` requires macOS or Linux, and the Windows JAR has not
-been run yet.
+Developed on macOS. `tools/dev` runs on macOS, Linux and Windows; on Windows, run the
+tools from Git Bash with Python 3 (`python3`) and Node.js on PATH, and set Git's
+`core.autocrlf` to false for this checkout.
 
 # Dev slop
 

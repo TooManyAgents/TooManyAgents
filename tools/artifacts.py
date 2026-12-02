@@ -5,7 +5,6 @@ staging script and manifest.json. Running clients only reference artifact files,
 builds in the checkout never change what a running or restarting client uses.
 """
 import contextlib
-import fcntl
 import hashlib
 import io
 import json
@@ -14,14 +13,18 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import time
 import tomllib
 import uuid
 import zipfile
 
 from bbcli import build_environment
+import filelock
 
 ROOT = Path(__file__).resolve().parents[1]
+# Windows can't run a shell script itself; Git for Windows' sh can.
+BUILD = ([shutil.which('sh') or 'sh'] if sys.platform == 'win32' else []) + [str(ROOT / 'tools/build')]
 DEV = ROOT / 'run/dev'
 ARTIFACTS = DEV / 'artifacts'
 LIBS = DEV / 'libs'
@@ -112,11 +115,11 @@ def build_lock(on_wait=None):
     DEV.mkdir(parents=True, exist_ok=True)
     with (DEV / 'build.lock').open('a') as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            filelock.lock(lock)
         except BlockingIOError:
             if on_wait:
                 on_wait()
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            filelock.lock(lock, wait=True)
         yield
 
 
@@ -138,7 +141,7 @@ def build(name, log_path, on_wait=None, on_ready=None):
                 on_ready(reused)
             return reused
         with open(log_path, 'w') as log:
-            done = subprocess.run([str(ROOT / 'tools/build'), f':{name}:build', f':{name}:devLaunch', '--console=plain'],
+            done = subprocess.run([*BUILD, f':{name}:build', f':{name}:devLaunch', '--console=plain'],
                                   cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         if done.returncode != 0:
             raise RuntimeError(f'Build failed: {failure_summary(log_path)}')
@@ -158,7 +161,7 @@ def with_checkout_plugin(artifact, log_path, on_wait=None):
     with build_lock(on_wait):
         before = source_fingerprint('plugin', PLUGIN_SOURCES)
         with open(log_path, 'w') as log:
-            done = subprocess.run([str(ROOT / 'tools/build'), ':packageBbRuntime', ':packageBbPlugin', '--console=plain'],
+            done = subprocess.run([*BUILD, ':packageBbRuntime', ':packageBbPlugin', '--console=plain'],
                                   cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         if done.returncode != 0:
             raise RuntimeError(f'Plugin build failed: {failure_summary(log_path)}')

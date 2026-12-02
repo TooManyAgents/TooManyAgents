@@ -25,7 +25,7 @@ import sys
 import time
 
 import artifacts
-from launcher import ROOT, CHECKOUT, process_info, same_process, take_lock, write_json
+from launcher import DETACHED, ROOT, CHECKOUT, process_info, same_process, take_lock, write_json
 
 SERVERS = ROOT / 'run/servers'
 STATE_DIR = ROOT / 'run/dev/server'
@@ -212,7 +212,7 @@ def launch(artifact):
     started = time.time()
     with LOG.open('w') as output:
         child = subprocess.Popen(command, cwd=directory, env=env, stdin=subprocess.DEVNULL,
-                                 stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+                                 stdout=output, stderr=subprocess.STDOUT, **DETACHED)
     info = process_info(child.pid)
     game = {'pid': child.pid, 'startedAt': info[0] if info else started, 'artifact': artifact['id']}
     write_json(STATE, {'game': game, 'artifact': artifact['id'], 'target': target, 'phase': 'starting', 'port': PORT})

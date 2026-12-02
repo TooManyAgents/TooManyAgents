@@ -4,7 +4,6 @@ Test clients share one BB per checkout, in run/dev/bb, apart from the BB of the 
 ~/.too-many-agents. A BB runs from the runtime the mod JAR carries, started by that runtime's
 supervisor exactly as the game starts it.
 """
-import fcntl
 import io
 import json
 import os
@@ -19,10 +18,12 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bbruntime  # noqa: E402
+import filelock  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 DEV_HOME = ROOT / 'run/dev/bb'
 RUNTIME_ENTRY = 'too_many_agents/bb-runtime'
+NODE = 'node.exe' if sys.platform == 'win32' else 'node'
 
 
 def build_environment():
@@ -100,15 +101,15 @@ class Bb:
         self.lease.unlink(missing_ok=True)
 
     def _node(self, *args, env=None, timeout=60):
-        return subprocess.run([str(self.runtime / 'node'), *args], cwd=self.runtime, env={**clean_environment(), **(env or {})},
+        return subprocess.run([str(self.runtime / NODE), *args], cwd=self.runtime, env={**clean_environment(), **(env or {})},
                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
 
     def ensure(self):
         """Starts BB if it isn't running. Returns its address."""
         self.claim()
-        # The game takes the same lock, a POSIX record lock, so only one of us starts BB.
+        # The game takes the same lock, a record lock, so only one of us starts BB.
         with (self.home / 'server/ensure.lock').open('a') as lock:
-            fcntl.lockf(lock, fcntl.LOCK_EX)
+            filelock.lock(lock, wait=True, record=True)
             done = self._node('supervisor.ts', 'ensure', str(self.home), self.lease.name, timeout=150)
         try:
             reply = json.loads(done.stdout.strip().splitlines()[-1])
@@ -190,7 +191,7 @@ def main(argv):
     try:
         bb.ensure()
         # The caller's own folder and terminal, so file arguments and output work as with any bb.
-        return subprocess.run([str(runtime / 'node'), str(runtime / 'node_modules/bb-app/dist/bb.js'), *argv],
+        return subprocess.run([str(runtime / NODE), str(runtime / 'node_modules/bb-app/dist/bb.js'), *argv],
                               env={**clean_environment(), **bb.cli_environment()}).returncode
     finally:
         bb.release()
