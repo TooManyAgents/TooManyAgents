@@ -1559,10 +1559,10 @@ final class AgentActions {
         double range = hands.blockInteractionRange();
         hands.syncBody();
         boolean place = ticks % (hands.mode().creative ? 2 : 4) == 0;
-        var ready = towerBase == null && (tower.isEmpty() || ticks <= 1040) && settled() ? buildJob.inReach(mob.getEyePosition(), range, place, !tower.isEmpty()) : null;
+        var ready = towerBase == null && (tower.isEmpty() || ticks <= 1040) && settled() ? buildJob.inReach(mob.getEyePosition(), range, !tower.isEmpty()) : null;
         if (ready != null) {
-            face(Vec3.atCenterOf(ready));
-            if (place) Compat.swing(mob, InteractionHand.MAIN_HAND);
+            face(buildJob.aim(mob.getEyePosition(), ready, range));
+            if (place) { buildJob.place(ready); Compat.swing(mob, InteractionHand.MAIN_HAND); }
             buildTarget = null;
             resetMovement();
             if (buildJob.finished() && tower.isEmpty()) finish("completed", "built", buildJob.result(null));

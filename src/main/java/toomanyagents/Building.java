@@ -191,6 +191,9 @@ final class Building {
         // Set by next() once no structure is ready: then furnishings go in, as a player furnishes a room last.
         private boolean furnishing;
         private int placed;
+        // The cell set last and its item, which is in hand: building carries on from there with it.
+        private BlockPos last;
+        private Item held;
 
         Job(ServerLevel level, Schematic plan, Schematic.Placement placement, boolean ignoreAir, Clear clear, AgentHands hands, boolean gameMaster) {
             this.level = level; this.plan = plan; this.placement = placement; this.hands = hands; this.clear = clear;
@@ -254,44 +257,74 @@ final class Building {
                 && !toomanyagents.wards.Wards.locked(level, pos);
         }
 
-        /** The lowest cell ready to place now within reach and view of the eyes, or null; places it too when asked. Up a tower, any layer goes. */
-        BlockPos inReach(Vec3 eye, double range, boolean place, boolean anyLayer) {
+        /**
+         * The cell ready to place next within reach and view of the eyes, or null. Up a tower, any layer goes. It builds as a
+         * player does, by these rules in turn: a cell still to fill is left a way in; the lowest goes first; then the
+         * farthest, a block at a time, so a near block never hides one beyond it; the block in hand stays in use; and it
+         * carries on beside the cell set last.
+         */
+        BlockPos inReach(Vec3 eye, double range, boolean anyLayer) {
             int r = (int) Math.ceil(range);
             var centre = BlockPos.containing(eye);
-            var held = new HashMap<Item, Integer>();
-            var ready = new ArrayList<BlockPos>();
-            var order = new HashMap<BlockPos, Double>();
+            var counted = new HashMap<Item, Integer>();
+            var ready = new ArrayList<Candidate>();
             for (var cell : BlockPos.betweenClosed(centre.offset(-r, -r, -r), centre.offset(r, r, r))) {
                 var want = pending.get(cell);
                 if (want == null || !anyLayer && cell.getY() > layer + 1 || !furnishing && furnishing(want)) continue;
                 double distance = new AABB(cell).distanceToSqr(eye);
                 if (distance >= range * range) continue;
                 var pos = cell.immutable();
-                if (ready(pos, want, null, held) != null) continue;
-                ready.add(pos);
-                // Lowest first, so blocks go down before what stands on them, then farthest first, as a player fills an
-                // area from the back, so a near block never hides one beyond it.
-                order.put(pos, pos.getY() * 1000 - distance);
+                if (ready(pos, want, null, counted) != null) continue;
+                ready.add(new Candidate(pos, shutsIn(pos, want), -(int) Math.sqrt(distance), takesAnother(want), last == null ? 0 : last.distSqr(pos)));
             }
-            ready.sort(Comparator.comparingDouble(order::get));
-            for (var pos : ready) {
-                if (!inView(eye, pos, range)) continue;
-                if (place) place(pos);
-                return pos;
-            }
+            ready.sort(Comparator.comparing(Candidate::shutsIn).thenComparingInt(candidate -> candidate.pos().getY())
+                .thenComparingInt(Candidate::nearness).thenComparing(Candidate::takesAnother).thenComparingDouble(Candidate::fromLast));
+            for (var candidate : ready) if (inView(eye, candidate.pos(), range)) return candidate.pos();
             return null;
+        }
+
+        private record Candidate(BlockPos pos, boolean shutsIn, int nearness, boolean takesAnother, double fromLast) {}
+
+        // Whether setting this state takes an item other than the one in hand.
+        private boolean takesAnother(BlockState want) { return !want.isAir() && held != null && item(want) != held; }
+
+        // Whether placing want here would close the last open side of a cell still to fill.
+        private boolean shutsIn(BlockPos pos, BlockState want) {
+            if (!want.isCollisionShapeFullBlock(level, pos)) return false;
+            for (var side : Direction.values()) {
+                var cell = pos.relative(side);
+                var other = pending.get(cell);
+                if (other == null || other.isAir()) continue;
+                boolean open = false;
+                for (var around : Direction.values()) {
+                    var beside = cell.relative(around);
+                    if (!beside.equals(pos) && !level.getBlockState(beside).isCollisionShapeFullBlock(level, beside)) { open = true; break; }
+                }
+                if (!open) return true;
+            }
+            return false;
+        }
+
+        /** Where a player would click to set this cell: the middle of a face it is placed against, in view, or the cell itself. */
+        Vec3 aim(Vec3 eye, BlockPos pos, double range) {
+            var want = pending.get(pos);
+            if (want != null && !want.isAir())
+                for (var side : against(pos, want))
+                    if (hands.inView(eye, pos.relative(side), side.getOpposite(), range))
+                        return Vec3.atCenterOf(pos).add(side.getStepX() * 0.5, side.getStepY() * 0.5, side.getStepZ() * 0.5);
+            return Vec3.atCenterOf(pos);
         }
 
         /** The nearest cell that is ready to place and not given up on, lowest layer first; null if there is none. */
         BlockPos next(BlockPos from) {
             BlockPos best = null;
             double bestOrder = Double.MAX_VALUE;
-            var held = new HashMap<Item, Integer>();
+            var counted = new HashMap<Item, Integer>();
             for (var entry : pending.entrySet()) {
                 var pos = entry.getKey();
                 if (unreachable.containsKey(pos)) continue;
                 double order = (furnishing(entry.getValue()) ? 1e12 : 0) + pos.getY() * 100_000.0 + pos.distSqr(from);
-                if (order < bestOrder && ready(pos, entry.getValue(), hands.visibleBody(), held) == null) { best = pos; bestOrder = order; }
+                if (order < bestOrder && ready(pos, entry.getValue(), hands.visibleBody(), counted) == null) { best = pos; bestOrder = order; }
             }
             if (best != null) { layer = best.getY(); furnishing = furnishing(pending.get(best)); }
             return best;
@@ -345,7 +378,7 @@ final class Building {
         // Why a cell can't be placed yet, or null when it can. Picking cells passes the builder as except: it can move
         // out of a cell, so its own body only stops the placing itself. held: items counted so far in this pass over
         // the cells, which never changes the inventory.
-        private String ready(BlockPos pos, BlockState want, Entity except, Map<Item, Integer> held) {
+        private String ready(BlockPos pos, BlockState want, Entity except, Map<Item, Integer> counted) {
             var have = level.getBlockState(pos);
             if (matches(want, have)) return null;
             if (protectedBlock(have) || protectedBlock(want)) return "protected";
@@ -362,7 +395,7 @@ final class Building {
                 if (protectedBlock(there) || !level.mayInteract(hands, other) || toomanyagents.wards.Wards.locked(level, other)) return "protected";
                 if (!clearable(there, want)) return "blocked";
             }
-            if (!creative && held.computeIfAbsent(item(want) == null ? Items.AIR : item(want), hands.getInventory()::countItem) < count(want)) return "materials";
+            if (!creative && counted.computeIfAbsent(item(want) == null ? Items.AIR : item(want), hands.getInventory()::countItem) < count(want)) return "materials";
             if (against(pos, want).isEmpty() || !want.canSurvive(level, pos)) return "unsupported";
             if (want.getBlock() instanceof FallingBlock && FallingBlock.isFree(level.getBlockState(pos.below()))) return "unsupported";
             if (occupant(pos, want, except) != null) return "occupied";
@@ -385,8 +418,10 @@ final class Building {
             return clear == Clear.ALL;
         }
 
-        private void place(BlockPos pos) {
+        void place(BlockPos pos) {
             var want = pending.remove(pos);
+            last = pos;
+            if (!want.isAir()) held = item(want);
             var have = level.getBlockState(pos);
             if (!have.isAir()) level.levelEvent(2001, pos, Block.getId(have));   // break particles and sound
             if (want.isAir()) { level.setBlock(pos, want, Block.UPDATE_ALL); placed++; return; }
