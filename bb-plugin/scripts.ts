@@ -56,7 +56,8 @@ const MODULE_FILES = 100, MODULE_BYTES = 4_000_000;
 type ScriptImports = Awaited<ReturnType<typeof scriptModules>>;
 
 async function scriptModules(bb: BbPluginApi, threadId: string, source: string, file: string) {
-  const dir = posix.dirname(file || './script.js');
+  // On Windows an agent may name its file with backslashes, which imports, resolved with forward slashes, would read as part of its name.
+  const dir = posix.dirname((file || './script.js').replaceAll('\\', '/'));
   const modules: Record<string, string> = {}, tried = new Set<string>();
   let bytes = 0;
   for (const queue: [string, string][] = [[dir, source]]; queue.length;) {
