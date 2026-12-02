@@ -1,5 +1,6 @@
 import ts from 'typescript';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 // Writes the declarations in api/ into the tma-scripting skill: members tagged @core
 // into SKILL.md, the rest into the reference file for their area. Each generated
@@ -79,4 +80,4 @@ export function writeSkillDocs() {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) writeSkillDocs();
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) writeSkillDocs();
