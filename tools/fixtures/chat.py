@@ -114,6 +114,10 @@ def finished_turn():
         command('./gradlew test', output='GardenTest > plantsOnGrass() FAILED\n    expected: <1> but was: <0>', exit_code=1, status='error'),
         command('sleep 600', status='interrupted', exit_code=None),
         command('curl -sI https://example.com', exit_code=None, status='error', approval='denied'),
+        # Claude Code on Windows: a shell command is its PowerShell tool, with Windows line endings.
+        work('tool', ('Running PowerShell', 'Ran PowerShell'), None, 'Toolbox', toolName='PowerShell',
+             toolArgs={'command': 'Get-ChildItem saplings | Select-Object Name, Length'},
+             output='Name       Length\r\n----       ------\r\nbirch.json    412\r\noak.json      398'),
         work('tool', ('Using tool', 'Used tool'), 'Place block', 'Wrench', toolName='minecraft_place_block',
              toolArgs={'block': 'minecraft:birch_sapling', 'x': 12, 'y': 65, 'z': -30}, output='Placed birch_sapling at 12 65 -30',
              approvalStatus=None),
@@ -164,6 +168,12 @@ def live_turn():
         command('rg -n "sapling" src', turn='t2', intents=[{'type': 'search', 'command': 'rg', 'query': 'sapling', 'path': 'src'}]),
         file_change('src/main/java/Garden.java', 'update', DIFF, 3, 1),
         command('./gradlew runClient --offline', turn='t2', status='pending', output='> Configure project :\n> Task :compileJava'),
+        # A PowerShell call waits on an approval row of its own, which reads as the command waiting.
+        {**work('tool', ('Running PowerShell', 'Ran PowerShell'), None, 'Toolbox', status='pending', turn='t2', toolName='PowerShell',
+                toolArgs={'command': 'Remove-Item saplings\\dead.json'}, output=''), 'callId': 'call-powershell'},
+        work('approval', ('Waiting for approval', 'Approved'), None, 'Shield', status='pending', turn='t2',
+             approvalKind='permission-grant', interactionId='powershell', lifecycle='pending', grantScope=None, statusReason=None,
+             target={'itemId': 'call-powershell', 'toolName': 'PowerShell'}),
         work('approval', ('Waiting for approval', 'Approved'), 'Edit files', 'Shield', status='pending', turn='t2',
              approvalKind='file-edit', interactionId='edit', lifecycle='waiting', target={'itemId': 'y', 'toolName': 'apply_patch'}),
     ]
@@ -180,6 +190,9 @@ def interactions():
         approval('edit', {'kind': 'file_change', 'writeScope': 'src/main/java', 'sessionGrant': {'write': ['src/main/java']}}),
         approval('grant', {'kind': 'permission_grant', 'permissions': {'network': {'enabled': True}}}, reason='Fetch the sapling list.',
                  decisions=('allow_once', 'deny')),
+        approval('powershell', {'kind': 'permission_grant', 'itemId': 'call-powershell', 'toolName': 'PowerShell',
+                                'permissions': {'network': None, 'fileSystem': {'read': [], 'write': ['C:\\Users\\agent\\project\\saplings']}}},
+                 reason='Remove-Item saplings\\dead.json', decisions=('allow_once', 'deny')),
         approval('plan', {'kind': 'plan', 'plan': '1. Plant birches\n2. Bone meal them\n3. Report back'}, decisions=('allow_once', 'deny')),
         approval('tool', {'kind': 'tool_use', 'tool': 'minecraft_break_block',
                           'presentation': {'title': 'Break block', 'detail': 'minecraft:oak_log at 12 64 -30'}}),

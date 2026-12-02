@@ -143,7 +143,10 @@ public final class AgentInteractions {
         return switch (AgentModels.text(subject, "kind")) {
             case "command" -> unwrapShell(AgentModels.text(subject, "command"));
             case "file_change" -> "Edit files" + (AgentModels.text(subject, "writeScope").isBlank() ? "" : " in " + AgentModels.text(subject, "writeScope"));
-            case "permission_grant" -> permissionsText(AgentModels.object(subject, "permissions"));
+            // Claude Code gives a PowerShell call's command as its reason; that shows alone, as a Bash call's command does.
+            case "permission_grant" -> ChatTimeline.shellTool(AgentModels.text(subject, "toolName"))
+                && !AgentModels.text(AgentModels.object(interaction, "payload"), "reason").isBlank() ? ""
+                : permissionsText(AgentModels.object(subject, "permissions"));
             case "plan" -> "Approve the plan";
             case "tool_use" -> AgentModels.text(AgentModels.object(subject, "presentation"), "title").isBlank()
                 ? AgentModels.text(subject, "tool") : AgentModels.text(AgentModels.object(subject, "presentation"), "title");

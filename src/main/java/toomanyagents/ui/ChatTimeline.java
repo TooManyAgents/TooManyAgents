@@ -165,7 +165,7 @@ final class ChatTimeline {
     static List<JsonObject> viewRows(JsonArray rows, boolean closedScope) {
         var result = new ArrayList<JsonObject>();
         var open = new ArrayList<JsonObject>();
-        for (var value : rows) {
+        for (var value : shellCommands(rows)) {
             if (!value.isJsonObject()) continue;
             var row = value.getAsJsonObject();
             if (summarizable(row)) { open.add(row); continue; }
@@ -175,6 +175,61 @@ final class ChatTimeline {
         }
         result.addAll(closedScope ? closeStep(open) : bundles(open));
         return result;
+    }
+
+    /**
+     * Claude Code on Windows runs commands with its PowerShell tool, which BB passes on as a plain tool whose approval
+     * is a row of its own. Such a call reads as a command, as a Bash call does, with that approval on the command.
+     */
+    private static JsonArray shellCommands(JsonArray rows) {
+        var approvals = new java.util.HashMap<String, JsonObject>();
+        for (var value : rows)
+            if (value.isJsonObject() && shellApproval(value.getAsJsonObject()))
+                approvals.put(text(object(value.getAsJsonObject(), "target"), "itemId"), value.getAsJsonObject());
+        var commands = new java.util.HashSet<String>();
+        var mapped = new JsonArray();
+        for (var value : rows) {
+            var row = value.isJsonObject() ? value.getAsJsonObject() : null;
+            String command = row == null || !kind(row).equals("work") || !shellTool(text(row, "toolName")) ? "" : shellCommand(row);
+            if (command.isBlank()) { mapped.add(value); continue; }
+            var copy = row.deepCopy();
+            copy.addProperty("workKind", "command");
+            copy.addProperty("command", command);
+            if (!copy.has("cwd")) copy.addProperty("cwd", "");
+            // Bash's empty output arrives empty, not as this note.
+            if (text(copy, "output").equals("(" + text(row, "toolName") + " completed with no output)")) copy.addProperty("output", "");
+            var approval = approvals.get(text(row, "callId"));
+            if (approval != null) {
+                commands.add(text(row, "callId"));
+                switch (text(approval, "lifecycle")) {
+                    case "pending", "resolving" -> copy.addProperty("approvalStatus", "waiting_for_approval");
+                    case "denied" -> copy.addProperty("approvalStatus", "denied");
+                    default -> {}
+                }
+            }
+            mapped.add(copy);
+        }
+        if (commands.isEmpty()) return mapped;
+        var result = new JsonArray();
+        for (var value : mapped)
+            if (!(value.isJsonObject() && shellApproval(value.getAsJsonObject())
+                && commands.contains(text(object(value.getAsJsonObject(), "target"), "itemId")))) result.add(value);
+        return result;
+    }
+
+    private static boolean shellApproval(JsonObject row) {
+        return workKind(row).equals("approval") && shellTool(text(object(row, "target"), "toolName"));
+    }
+
+    static boolean shellTool(String name) { return name.equals("PowerShell"); }
+
+    /** The call's command; a background one keeps it on the task it started. */
+    private static String shellCommand(JsonObject row) {
+        String command = text(object(row, "toolArgs"), "command");
+        if (command.isBlank())
+            for (var child : array(row, "childRows"))
+                if (child.isJsonObject() && text(child.getAsJsonObject(), "taskType").equals("local_bash")) return text(child.getAsJsonObject(), "description");
+        return command;
     }
 
     private static boolean summarizable(JsonObject row) {
