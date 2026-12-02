@@ -23,8 +23,6 @@ from bbcli import build_environment
 import filelock
 
 ROOT = Path(__file__).resolve().parents[1]
-# Windows can't run a shell script itself; Git for Windows' sh can.
-BUILD = ([shutil.which('sh') or 'sh'] if sys.platform == 'win32' else []) + [str(ROOT / 'tools/build')]
 DEV = ROOT / 'run/dev'
 ARTIFACTS = DEV / 'artifacts'
 LIBS = DEV / 'libs'
@@ -39,6 +37,23 @@ CONTRACT_ENTRY = 'too_many_agents/surface/tools.json'
 KEEP = 3
 # Builds and game directories from before targets existed are this version's.
 LEGACY_TARGET = '1.21.1'
+
+
+def build_command():
+    """tools/build as a command. Windows can't run a shell script itself; Git for Windows' sh can. Git Bash has it on
+    PATH, but PowerShell and cmd only have git, two folders from it. Its bin/sh.exe, unlike usr/bin/sh.exe, also puts
+    the commands tools/build uses on PATH."""
+    if sys.platform != 'win32':
+        return [str(ROOT / 'tools/build')]
+    found = shutil.which('sh')
+    git = shutil.which('git')
+    for prefix in Path(git).resolve().parents[1:3] if not found and git else []:
+        if (prefix / 'bin/sh.exe').is_file():
+            found = str(prefix / 'bin/sh.exe')
+            break
+    if not found:
+        raise RuntimeError("Building on Windows needs Git for Windows' sh. Install Git for Windows, or run this from Git Bash.")
+    return [found, str(ROOT / 'tools/build')]
 
 
 def targets():
@@ -141,7 +156,7 @@ def build(name, log_path, on_wait=None, on_ready=None):
                 on_ready(reused)
             return reused
         with open(log_path, 'w') as log:
-            done = subprocess.run([*BUILD, f':{name}:build', f':{name}:devLaunch', '--console=plain'],
+            done = subprocess.run([*build_command(), f':{name}:build', f':{name}:devLaunch', '--console=plain'],
                                   cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         if done.returncode != 0:
             raise RuntimeError(f'Build failed: {failure_summary(log_path)}')
@@ -161,7 +176,7 @@ def with_checkout_plugin(artifact, log_path, on_wait=None):
     with build_lock(on_wait):
         before = source_fingerprint('plugin', PLUGIN_SOURCES)
         with open(log_path, 'w') as log:
-            done = subprocess.run([*BUILD, ':packageBbRuntime', ':packageBbPlugin', '--console=plain'],
+            done = subprocess.run([*build_command(), ':packageBbRuntime', ':packageBbPlugin', '--console=plain'],
                                   cwd=ROOT, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         if done.returncode != 0:
             raise RuntimeError(f'Plugin build failed: {failure_summary(log_path)}')
