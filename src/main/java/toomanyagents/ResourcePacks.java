@@ -309,13 +309,14 @@ final class ResourcePacks {
             var target = mc.getResourcePackDirectory().resolve(name);
             if (changing) throw error("resourcepack_busy: another resource pack change is still loading - try again when it has finished.");
             if (Files.exists(target, LinkOption.NOFOLLOW_LINKS) && !Packs.ours(target)) throw notOurs(name);
-            boolean replacing = Files.exists(target, LinkOption.NOFOLLOW_LINKS);
+            boolean replacing = Files.exists(target, LinkOption.NOFOLLOW_LINKS), aside = false;
             try {
                 Packs.delete(old);
-                if (replacing) Files.move(target, old, StandardCopyOption.ATOMIC_MOVE);
+                if (replacing) { Files.move(target, old, StandardCopyOption.ATOMIC_MOVE); aside = true; }
                 Files.move(fresh, target, StandardCopyOption.ATOMIC_MOVE);
             } catch (IOException failure) {
-                putBack(target, old, replacing);
+                // Until the installed version has moved aside it is still the one in place, and putting back would remove it.
+                if (aside) putBack(target, old, true);
                 throw error("pack_write_failed: couldn't put the resource pack in place: " + PackChecks.message(failure));
             }
             var repo = mc.getResourcePackRepository();
