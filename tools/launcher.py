@@ -186,16 +186,44 @@ def process_info(pid):
 
 
 def windows_process_info(pid):
+    """The same as ps gives, read from the process itself: asking PowerShell took seconds a call."""
+    import ctypes
+    from ctypes import wintypes
+    kernel32, ntdll = ctypes.WinDLL('kernel32', use_last_error=True), ctypes.WinDLL('ntdll')
+    kernel32.OpenProcess.argtypes, kernel32.OpenProcess.restype = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE
+    kernel32.GetExitCodeProcess.argtypes, kernel32.GetExitCodeProcess.restype = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)], wintypes.BOOL
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE, *[ctypes.POINTER(wintypes.FILETIME)] * 4]
+    kernel32.GetProcessTimes.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes, kernel32.CloseHandle.restype = [wintypes.HANDLE], wintypes.BOOL
+    ntdll.NtQueryInformationProcess.argtypes = [wintypes.HANDLE, wintypes.ULONG, ctypes.c_void_p, wintypes.ULONG, ctypes.POINTER(wintypes.ULONG)]
+    ntdll.NtQueryInformationProcess.restype = wintypes.LONG
     try:
-        query = (f"$p = Get-CimInstance Win32_Process -Filter 'ProcessId = {int(pid)}'; "
-                 "if ($p) { ([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds(); $p.CommandLine }")
-    except (TypeError, ValueError):
+        handle = kernel32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+    except (TypeError, ValueError, OverflowError):
         return None
-    out = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', query],
-                         capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW).stdout.strip().splitlines()
-    if not out:
+    if not handle:
         return None
-    return int(out[0]) / 1000, ' '.join(out[1:])
+    try:
+        # A process that has exited stays open while anything, such as our own Popen, holds a handle to it.
+        code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != 259:  # STILL_ACTIVE
+            return None
+        created, unused = wintypes.FILETIME(), [wintypes.FILETIME() for _ in range(3)]
+        if not kernel32.GetProcessTimes(handle, ctypes.byref(created), *map(ctypes.byref, unused)):
+            return None
+        # 100 ns intervals since 1601.
+        started = ((created.dwHighDateTime << 32) | created.dwLowDateTime) / 1e7 - 11644473600
+        # ProcessCommandLineInformation: a UNICODE_STRING followed by its text. Unreadable, it matches no marker.
+        size = wintypes.ULONG(0)
+        ntdll.NtQueryInformationProcess(handle, 60, None, 0, ctypes.byref(size))
+        buffer = ctypes.create_string_buffer(size.value or 1)
+        if not size.value or ntdll.NtQueryInformationProcess(handle, 60, buffer, size, ctypes.byref(size)) < 0:
+            return started, ''
+        length = ctypes.c_ushort.from_buffer(buffer).value
+        address = ctypes.c_void_p.from_buffer(buffer, ctypes.sizeof(ctypes.c_void_p)).value
+        return started, ctypes.wstring_at(address, length // 2)
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def same_process(identity, marker):
