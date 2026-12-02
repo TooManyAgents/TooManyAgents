@@ -209,11 +209,16 @@ public final class BbSetup {
         } finally { installing = false; }
     }
 
-    /** Removes every extracted release but these. */
+    /** Removes every extracted release but these, and extractions a game abandoned. */
     private void pruneReleases(String... keep) {
         var kept = Arrays.stream(keep).filter(root -> !root.isBlank()).map(BbSetup::real).filter(Objects::nonNull).toList();
-        try (var releases = Files.newDirectoryStream(plugins, path -> !path.getFileName().toString().startsWith("extract-"))) {
-            for (var release : releases) if (!kept.contains(release.toRealPath())) BbServer.delete(release);
+        try (var releases = Files.newDirectoryStream(plugins)) {
+            for (var release : releases) {
+                // A folder being extracted belongs to an installation under way. One an hour old was left by a game that stopped.
+                boolean go = release.getFileName().toString().startsWith("extract-")
+                    ? System.currentTimeMillis() - Files.getLastModifiedTime(release).toMillis() > 3_600_000 : !kept.contains(release.toRealPath());
+                if (go) BbServer.delete(release);
+            }
         } catch (Exception ignored) { /* Old releases only cost disk space; the next installation tries again. */ }
     }
 
