@@ -9,6 +9,9 @@ call would. `tools/game tool --raw` still reaches Java's raw script operations.
 
 ## Running
 
+A run is slow. Run the areas or cases a change to the scripting API or the agent tools touches, and every area only
+when the user asks. It is not a check for changes elsewhere.
+
 ```sh
 tools/dev start conf1 --target 1.21.1          # outside the sandbox; once
 tools/conformance/run --client conf1           # every area
