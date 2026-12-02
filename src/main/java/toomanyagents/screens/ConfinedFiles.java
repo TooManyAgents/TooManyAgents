@@ -181,7 +181,9 @@ public final class ConfinedFiles {
 
     /** Reads the link text through its held parent directory, without opening or reading the target. */
     public static byte[] readLink(Root root, String path) throws IOException {
-        Path requested = Path.of(root.path).resolve(path).normalize();
+        Path requested;
+        try { requested = Path.of(root.path).resolve(path).normalize(); }
+        catch (InvalidPathException e) { throw new NoSuchFileException(path); } // As openInside: no such name here.
         if (requested.getParent() == null) throw new NoSuchFileException(path);
         try (var parent = openInside(root, requested.getParent().toString())) {
             info(root, path, parent);

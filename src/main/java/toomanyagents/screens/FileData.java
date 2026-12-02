@@ -112,6 +112,8 @@ final class FileData implements AutoCloseable {
         var params = FilePages.query(uri);
         String path = params.getOrDefault("path", "");
         if (path.length() > 4096 || params.getOrDefault("query", "").length() > 4096) throw new IOException("File path or search is too long.");
+        // A name made where Windows' rules didn't apply, as one ending in a space, is listed but can't be opened here.
+        try { Path.of(path); } catch (InvalidPathException invalid) { throw new Errors.Told("This name can't be opened from this computer."); }
         if (Path.of(path).isAbsolute() || (java.io.File.separatorChar == '\\' ? path.replace('\\', '/') : path).matches("(^|.*/)\\.\\.(/.*|$)"))
             throw new IOException("Use a path inside the viewed folder.");
         String operation = uri.getPath();

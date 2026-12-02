@@ -74,6 +74,8 @@ final class HtmlPages {
         String fragment = URI.create(files.url()).getRawFragment();
         fragment = fragment == null ? "" : "#" + fragment;
         var remote = files.remote();
+        // Another machine's name, such as one ending in a space, may not be a name here.
+        try { Path.of(open); } catch (java.nio.file.InvalidPathException invalid) { throw new Errors.Told("This name can't be opened from this computer."); }
         if (remote != null) {
             Path file = Path.of(remote.path()).resolve(open);
             var folder = new RemoteFiles.Root(remote.hostId(), remote.machine(), file.getParent().toString());

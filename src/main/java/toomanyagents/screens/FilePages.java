@@ -105,7 +105,9 @@ final class FilePages {
     static Path path(String url) {
         String path = URI.create(url).getPath();
         if (System.getProperty("os.name").startsWith("Windows") && path.matches("^/[a-zA-Z]:/.*")) path = path.substring(1);
-        return Path.of(path).toAbsolutePath().normalize();
+        // Said in words, without the cause whose message a player would otherwise read.
+        try { return Path.of(path).toAbsolutePath().normalize(); }
+        catch (java.nio.file.InvalidPathException invalid) { throw new IllegalArgumentException("This name can't be opened from this computer."); }
     }
 
     static String typedPath(String value) {
@@ -154,6 +156,8 @@ final class FilePages {
             selected = ConfinedFiles.info(root, file.path()).relative();
             query.remove("pick");
         }
+        // A selection this computer can't name opens the folder without it.
+        try { Path.of(selected); } catch (java.nio.file.InvalidPathException invalid) { selected = ""; }
         if (!selected.isEmpty()) {
             Path relative = Path.of(selected).normalize();
             // A selection outside the folder is dropped, and the folder opens without it.

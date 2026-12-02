@@ -96,7 +96,8 @@ final class FileTreeScan implements AutoCloseable {
                     incomplete(UNREADABLE);
                     continue;
                 }
-                boolean excluded = entry.name().equals(".git") || isDirectory && UNSCANNED.contains(Path.of(root.path(), path));
+                // Only macOS has these, and on Windows a listed name such as one ending in a space isn't a Path.
+                boolean excluded = entry.name().equals(".git") || isDirectory && !UNSCANNED.isEmpty() && UNSCANNED.contains(Path.of(root.path(), path));
                 try { excluded = excluded || (rules != null && rules.ignored(path, isDirectory)); }
                 catch (IOException unavailable) { /* Shown as not ignored. */ }
                 if (matches(path)) {
