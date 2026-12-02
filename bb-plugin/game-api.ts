@@ -10,7 +10,6 @@ import { environmentFolder } from "./screens.js";
 import { remoteFiles } from "./remote-files.js";
 import { terminalScreens } from "./terminals.js";
 import { capped } from "./notices.js";
-import { modesFor } from "./session-auto.js";
 import {
   ApiError,
   MINECRAFT_VERSIONS,
@@ -140,15 +139,21 @@ export function registerGameApi(
     switch (op) {
       // A draft's choices: only providers installed on its machine are available.
       case "catalog": {
-        const listed = await discoverReasoning(bb, await bb.sdk.providers.models(
+        const catalog = await discoverReasoning(bb, await bb.sdk.providers.models(
           optional(data, "providerId", "hostId", "environmentId") as Args<
             Sdk["providers"]["models"]
           >,
         ), data);
-        // Approve for me, for a provider whose agent reviews its own actions (session-auto.ts).
-        const catalog = { ...listed, providers: listed.providers.map((row) => row.id !== data.providerId ? row : {
-          ...row, capabilities: { ...row.capabilities, permissionModes: modesFor(row.id, row.capabilities.permissionModes, listed) },
-        } as typeof row) };
+        // A new agent starts with the options last chosen for its provider, where its model lets them change.
+        if (typeof data.providerId === "string" && data.providerId) {
+          const chosen = await agents.rememberedOptions(data.providerId);
+          for (const model of [...catalog.models, ...catalog.selectedOnlyModels])
+            for (const option of model.sessionOptions ?? []) {
+              const value = chosen[option.id];
+              if (option.type === "boolean" ? typeof value === "boolean" && !option.fixed : option.values.some((row) => row.id === value))
+                option.value = value as never;
+            }
+        }
         if (data.environmentId) return catalog;
         const hostId = typeof data.hostId === "string" && data.hostId ? data.hostId : (await bb.sdk.system.config()).primaryHostId;
         const installed = hostId ? await projects.installedProviders(hostId).catch(() => null) : null;
@@ -321,6 +326,13 @@ export function registerGameApi(
         await threads.sync(live(), current.agentId, threadId());
         return result;
       }
+      // A draft's pick, which new agents of that provider then start with.
+      case "options.remember":
+        await agents.rememberOptions(string(data.providerId, "providerId"), object(data.sessionOptions, "sessionOptions") as Record<string, string | boolean>);
+        return {};
+      case "agent.options":
+        await agents.setOptions(requireAgent(), object(data.sessionOptions, "sessionOptions") as Record<string, string | boolean>);
+        return {};
       case "agent.stop":
         if (agent && !agent.threadId) return {};
         await stopScript(threadId());

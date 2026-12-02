@@ -5,8 +5,8 @@
   "private": true,
   "type": "module",
   "engines": {
-    "bb": ">=0.50.0",
-    "bbPluginSdk": "^0.6.157"
+    "bb": ">=0.51.0",
+    "bbPluginSdk": "^0.6.216"
   },
   "bb": {
     "name": "Too Many Agents",
@@ -18,14 +18,13 @@
         "dark": "./icons/logo.png"
       }
     },
-    "server": "./server.ts",
-    "host": "./providers/antigravity/host.ts"
+    "server": "./server.ts"
   },
   "keywords": [
     "bb-plugin"
   ],
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.6.157",
+    "@get-bb/plugin-sdk": "0.6.216",
     "@pierre/diffs": "1.6.4",
     "@pierre/trees": "1.0.0",
     "@resvg/resvg-wasm": "2.6.2",

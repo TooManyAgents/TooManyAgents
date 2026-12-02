@@ -5,7 +5,6 @@ import { git } from "./git.js";
 import { imageUploads } from "./images.js";
 import type { MinecraftWorlds } from "./minecraft.js";
 import { agentSpeech } from "./speech.js";
-import { autoKey, forBb } from "./session-auto.js";
 import { describe, working, type ObjectValue, type Session, type SpawnOptions, type Thread } from "./protocol.js";
 
 function activity(thread: Thread, hasPendingInteraction: boolean, held: string): "wants_you" | "working" | "idle" {
@@ -77,15 +76,12 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
 
   async function read(thread: Thread, withEnvironment: Environment | null) {
     const threadId = thread.id;
-    const [options, interactions, queuedMessages, environment, auto] = await Promise.all([
+    const [executionOptions, interactions, queuedMessages, environment] = await Promise.all([
       bb.sdk.threads.defaultExecutionOptions({ threadId }),
       bb.sdk.threads.interactions.list({ threadId }),
       bb.sdk.threads.queuedMessages.list({ threadId }),
       withEnvironment && readEnvironment(withEnvironment),
-      bb.storage.kv.get<boolean>(autoKey(threadId)),
     ]);
-    // BB runs it on accept-edits; the player chose Approve for me (session-auto.ts).
-    const executionOptions = auto && options?.permissionMode === "accept-edits" ? { ...options, permissionMode: "auto" as const } : options;
     const hasPendingInteraction = interactions.some((interaction) => interaction.status === "pending");
     const queuedWork = queuedMessages.some((message) => message.failureReason != null)
       ? "failed" : queuedMessages.length ? "waiting" : "none";
@@ -179,12 +175,7 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
     spawn: SpawnOptions,
   ) {
     const nonce = randomUUID();
-    // A child BB starts from its parent's choices keeps the parent's Approve for me.
-    const parentAuto = !spawn.providerId && spawn.parentThreadId && await bb.storage.kv.get<boolean>(autoKey(spawn.parentThreadId))
-      ? (await bb.sdk.threads.get({ threadId: spawn.parentThreadId })).providerId : undefined;
-    const { auto, ...bbMode } = spawn.providerId && spawn.permissionMode ? forBb(spawn.providerId, spawn.permissionMode)
-      : parentAuto ? forBb(parentAuto, "auto") : { auto: false };
-    const begin = () => withImages(spawn.projectId, { ...spawn, ...bbMode } as unknown as ObjectValue, async (prepared) => {
+    const begin = () => withImages(spawn.projectId, spawn as unknown as ObjectValue, async (prepared) => {
       // Uploads can fail without starting a thread; record the nonce only at the mutation boundary.
       await worlds.callback(live, "body.begin", { agentId, nonce });
       return bb.sdk.threads.spawn({
@@ -203,7 +194,6 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
       (environment?.type === "provider" && environment.environmentProviderId === "project-checkout");
     const created = await (checkout ? oneAtATime(spawn.projectId, begin) : begin());
     worlds.identities.set(created.id, { worldId: live.worldId, agentId });
-    if (auto) await bb.storage.kv.set(autoKey(created.id), true);
     await worlds.callback(live, "body.bind", { agentId, threadId: created.id, nonce });
     // A missed record is repaired on the next world sync.
     await worlds.register(created.id).catch((error) => bb.log.warn(`Could not record conversation ${created.id}: ${describe(error)}`));

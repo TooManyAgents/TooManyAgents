@@ -134,9 +134,8 @@ public final class BowCasting {
                     models.effort = AgentModels.text(defaults, "reasoningLevel");
                 }
                 models.load(catalog);
-                // The project's service tier and permissions go with its own provider only.
-                if (usual) for (String field : new String[]{"serviceTier", "permissionMode"})
-                    if (!AgentModels.text(defaults, field).isEmpty()) choices.addProperty(field, AgentModels.text(defaults, field));
+                // The project's service tier goes with its own provider only. A spawn fits the project's permissions to whichever it uses.
+                if (usual && !AgentModels.text(defaults, "serviceTier").isEmpty()) choices.addProperty("serviceTier", AgentModels.text(defaults, "serviceTier"));
                 return new Plan(choices, provider, catalog, new BowSlots.Slot(models.model, models.effort, models.modelLabel()), now);
             });
         }).whenComplete((result, failure) -> Minecraft.getInstance().execute(() -> {

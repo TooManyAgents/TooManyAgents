@@ -30,7 +30,12 @@ export function remoteFiles(bb: BbPluginApi) {
 
   /** The environment whose repository holds root, and root's folder within it. */
   async function repository(hostId: string, root: string) {
-    const rows = await bb.sdk.environments.list({ hostId }).catch(() => []);
+    const rows = [];
+    for (let offset = 0; ; offset += 200) {
+      const page = await bb.sdk.environments.list({ hostId, limit: 200, offset }).catch(() => []);
+      rows.push(...page);
+      if (page.length < 200) break;
+    }
     let best: { id: string; prefix: string } | null = null;
     for (const row of rows) {
       if (!row.path || row.status === "destroyed") continue;

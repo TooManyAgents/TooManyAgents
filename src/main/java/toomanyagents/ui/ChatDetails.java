@@ -148,7 +148,7 @@ final class ChatDetails {
     private static boolean overlays(int screenWidth) { return screenWidth - MIN < CHAT_MIN; }
 
     /** The width the chat leaves on its right: the whole column while it shows beside the chat, else the rail. */
-    int reserved(int screenWidth) { return docked ? 0 : overlays(screenWidth) || collapsed() && open <= 0 ? RAIL : fullWidth(screenWidth); }
+    int reserved(int screenWidth) { return docked || draft.getAsBoolean() ? 0 : overlays(screenWidth) || collapsed() && open <= 0 ? RAIL : fullWidth(screenWidth); }
 
     void toggle() {
         if (docked) return;
@@ -203,6 +203,8 @@ final class ChatDetails {
         float dt = frameMs == 0 ? 0 : Math.min(100, now - frameMs);
         frameMs = now;
         this.screenWidth = screenWidth;
+        // A draft's identity sits above its message, so the column waits for the agent, then slides in.
+        if (draft.getAsBoolean()) { hits.clear(); x0 = Integer.MAX_VALUE; open = 0; return; }
         if (docked) { drawDocked(g, bottom, mouseX, mouseY, now); return; }
         if (narrow != overlays(screenWidth)) { narrow = overlays(screenWidth); peek = false; open = opening() ? 1 : 0; }
         float before = open;

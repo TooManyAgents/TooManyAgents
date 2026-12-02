@@ -4,6 +4,8 @@ import static toomanyagents.ui.AgentModels.number;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonPrimitive;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -714,8 +716,8 @@ public final class AgentChatScreen extends PlainInputScreen {
     /** Over the world, only the composer and what waits on it shows: requests, the queue and attachments. */
     private boolean composerOnly() { return dockParent instanceof AgentComposerScreen; }
 
-    /** Without details beside it, a draft's identity sits on a line above its message. */
-    private boolean identityInline() { return composerOnly() && draft(); }
+    /** A draft's identity sits on a line above its message; the details column shows it once the agent exists. */
+    private boolean identityInline() { return draft() && side == null; }
 
     /** The same chat in the workspace, keeping its draft. */
     private void expand() { minecraft.gui.setScreen(new AgentWorkspaceScreen(draft() ? null : agentId)); }
@@ -966,8 +968,10 @@ public final class AgentChatScreen extends PlainInputScreen {
             })
             .options(() -> {
                 String current = AgentModels.text(settings(), "permissionMode");
-                return permissionModes().stream().map(mode -> new Composer.Option(mode, AgentModels.permissionLabel(mode), 0, false, mode.equals(current))).toList();
+                return permissionModes().stream().map(mode -> Composer.Option.described(mode, AgentModels.permissionLabel(mode), mode.equals(current), AgentModels.permissionDescription(mode))).toList();
             }, this::savePermission);
+        var agentOptions = new Composer.Control("O", InputConstants.KEY_O, "Agent options").shown(() -> !agentOptionRows().isEmpty())
+            .locked(() -> !editable()).label(this::agentOptionsLabel).options(this::agentOptionChoices, this::chooseAgentOption);
         var provider = new Composer.Control("H", InputConstants.KEY_H, "Provider").locked(() -> !draft() || !editable()).color(Composer.SOFT)
             .label(() -> providerName(AgentModels.text(state, "providerId"))).mark(Composer.Mark.PROVIDER, () -> AgentModels.text(state, "providerId"))
             .options(() -> {
@@ -998,7 +1002,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         var face = new Composer.Control("B", InputConstants.KEY_B, "Mob").locked(() -> !identityEditable() || mobs.isEmpty() || actionWorking()).tip(busy)
             .mark(Composer.Mark.MOB, this::mob).label(() -> Composer.mobLabel(mob()))
             .options(() -> mobs.stream().map(id -> new Composer.Option(id, Composer.mobLabel(id), 0, false, id.equals(mob()))).toList(), this::setMob);
-        var result = new Composer(composer, List.of(project, worktree, ownFolder, approvals), List.of(provider, model, reasoning, fast), face,
+        var result = new Composer(composer, List.of(provider, model, reasoning, fast, agentOptions, approvals), List.of(project, worktree, ownFolder), face,
             this::agentName, this::rename, this::behaviors, this::behaviorsChanged);
         result.name.locked(this::actionWorking).tip(busy);
         result.mode.locked(this::actionWorking).tip(busy);
@@ -1263,9 +1267,9 @@ public final class AgentChatScreen extends PlainInputScreen {
                         if(models.effort.isBlank()) models.effort=AgentModels.text(options,"reasoningLevel");
                         if(!creationSettings.has("serviceTier") && options.has("serviceTier")) models.serviceTier=AgentModels.text(options,"serviceTier");
                     }
-                    // A spawn takes the project's approval mode with any provider, so the draft shows it whichever is chosen.
-                    String mode = AgentModels.text(options,"permissionMode");
-                    if(!creationSettings.has("permissionMode") && permissionModes().contains(mode)) creationSettings.addProperty("permissionMode",mode);
+                    // A spawn takes the project's approval mode with any provider, or the closest with less access the provider has.
+                    String mode = AgentModels.atMost(AgentModels.text(options,"permissionMode"), permissionModes());
+                    if(!creationSettings.has("permissionMode") && !mode.isBlank()) creationSettings.addProperty("permissionMode",mode);
                 }
                 models.load(result);
                 mobs.clear();
@@ -1312,13 +1316,13 @@ public final class AgentChatScreen extends PlainInputScreen {
         creationSettings.addProperty("projectId",id);creationSettings.addProperty("worktree",false);creationSettings.remove("machine");
         readCreationProject();catalogVersion++;loadingModels=false;
         models.model="";models.effort="";models.serviceTier="default";
-        for(String field:new String[]{"providerId","model","reasoningLevel","serviceTier","permissionMode"})creationSettings.remove(field);
+        for(String field:new String[]{"providerId","model","reasoningLevel","serviceTier","permissionMode","sessionOptions"})creationSettings.remove(field);
         models.load(new JsonObject());behaviors=null;rebuildWidgets();
     }
 
     private void selectProvider(String provider) {
         if (!draft() || sending || provider.equals(AgentModels.text(state, "providerId"))) return;
-        for (String key : List.of("permissionMode","model","reasoningLevel","serviceTier")) creationSettings.remove(key);
+        for (String key : List.of("permissionMode","model","reasoningLevel","serviceTier","sessionOptions")) creationSettings.remove(key);
         creationSettings.remove("provider");
         creationSettings.addProperty("providerId", provider);
         models.model = ""; models.effort = ""; models.serviceTier = "default";
@@ -1337,6 +1341,104 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     private List<String> permissionModes() { return AgentModels.permissionModes(selectedProvider()); }
+
+    // --- the agent's own options, such as Antigravity's Mode, beside BB's approvals
+
+    /** A draft's from its model, with the ones last chosen for its provider; a started agent's as it reports them. */
+    private List<JsonObject> agentOptions() {
+        var result = new ArrayList<JsonObject>();
+        for (var item : agentOptionRows()) if (item.isJsonObject()) result.add(item.getAsJsonObject());
+        return result;
+    }
+
+    private JsonArray agentOptionRows() { return draft() ? models.sessionOptions() : AgentModels.array(transcript, "sessionOptions"); }
+
+    /** A draft's choice, else what the agent takes at its next turn, else what it has. */
+    private JsonElement agentOptionValue(JsonObject option) {
+        var chosen = draft() ? AgentModels.object(creationSettings, "sessionOptions") : new JsonObject();
+        if (chosen.has(AgentModels.text(option, "id"))) return chosen.get(AgentModels.text(option, "id"));
+        var pending = option.get("pendingValue");
+        return pending != null && !pending.isJsonNull() ? pending : option.get("value");
+    }
+
+    private static boolean booleanOption(JsonObject option) { return AgentModels.text(option, "type").equals("boolean"); }
+
+    /** The chosen value of a list option, or an empty object. */
+    private JsonObject chosenValue(JsonObject option) {
+        var value = agentOptionValue(option);
+        for (var item : AgentModels.array(option, "values"))
+            if (value != null && value.isJsonPrimitive() && AgentModels.text(item.getAsJsonObject(), "id").equals(value.getAsString())) return item.getAsJsonObject();
+        return new JsonObject();
+    }
+
+    private boolean agentOptionOn(JsonObject option) {
+        var value = agentOptionValue(option);
+        return value != null && value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean() && value.getAsBoolean();
+    }
+
+    /** Each list option's choice and each switched on option's name, marked when the agent takes a change at its next turn. */
+    private String agentOptionsLabel() {
+        var parts = new ArrayList<String>();
+        boolean pending = false;
+        for (var option : agentOptions()) {
+            if (booleanOption(option)) { if (agentOptionOn(option)) parts.add(AgentModels.text(option, "label")); }
+            else {
+                var chosen = chosenValue(option);
+                parts.add(chosen.isEmpty() ? AgentModels.text(option, "label") : AgentModels.text(chosen, "label"));
+            }
+            var next = option.get("pendingValue");
+            pending |= !draft() && next != null && !next.isJsonNull() && !next.equals(option.get("value"));
+        }
+        return (parts.isEmpty() ? "Options" : String.join(" - ", parts)) + (pending ? " *" : "");
+    }
+
+    /** Each option's values under its name, which a single list option doesn't need. Values are "option id, newline, value". */
+    private List<Composer.Option> agentOptionChoices() {
+        var all = agentOptions();
+        var result = new ArrayList<Composer.Option>();
+        for (var option : all) {
+            String id = AgentModels.text(option, "id");
+            if (all.size() > 1 || booleanOption(option)) result.add(Composer.Option.heading(AgentModels.text(option, "label"), 0, ""));
+            if (booleanOption(option)) {
+                boolean on = agentOptionOn(option), fixed = AgentModels.fixed(option);
+                result.add(fixed && !on ? Composer.Option.disabled(id + "\ntrue", "On", false, AgentModels.FIXED) : new Composer.Option(id + "\ntrue", "On", 0, false, on));
+                result.add(fixed && on ? Composer.Option.disabled(id + "\nfalse", "Off", false, AgentModels.FIXED) : new Composer.Option(id + "\nfalse", "Off", 0, false, !on));
+            } else {
+                String chosen = AgentModels.text(chosenValue(option), "id");
+                for (var item : AgentModels.array(option, "values")) {
+                    var value = item.getAsJsonObject();
+                    String valueId = AgentModels.text(value, "id"), label = AgentModels.text(value, "label");
+                    result.add(Composer.Option.described(id + "\n" + valueId, label.isBlank() ? valueId : label, valueId.equals(chosen), AgentModels.text(value, "description")));
+                }
+            }
+        }
+        return result;
+    }
+
+    /** A draft keeps the pick for its spawn, a started agent's changes at once, and either way its provider's new agents start with it. */
+    private void chooseAgentOption(String choice) {
+        int split = choice.indexOf('\n');
+        String id = choice.substring(0, split), picked = choice.substring(split + 1);
+        var option = agentOptions().stream().filter(row -> AgentModels.text(row, "id").equals(id)).findFirst().orElse(null);
+        if (option == null) return;
+        JsonElement value = booleanOption(option) ? new JsonPrimitive(Boolean.parseBoolean(picked)) : new JsonPrimitive(picked);
+        var change = new JsonObject();
+        change.add(id, value);
+        if (draft()) {
+            var chosen = AgentModels.object(creationSettings, "sessionOptions").deepCopy();
+            chosen.add(id, value);
+            creationSettings.add("sessionOptions", chosen);
+            access.rememberAgentOptions(AgentModels.text(state, "providerId"), change).whenComplete((unused, failure) -> executeUi(() -> {
+                if (failure != null) fail(Errors.couldNot("remember the agent's options", failure));
+            }));
+            return;
+        }
+        access.agentOptions(agentId, change).whenComplete((unused, failure) -> executeUi(() -> {
+            if (failure != null) fail(Errors.couldNot("change the agent's options", failure));
+            // Shows the change waiting for the next turn.
+            nextTranscriptPoll = 0;
+        }));
+    }
 
     private void savePermission(String id) {
         if (draft()) creationSettings.addProperty("permissionMode", id);
@@ -2356,7 +2458,7 @@ public final class AgentChatScreen extends PlainInputScreen {
     /** Where the composer's identity line, or the status above it, begins. */
     private int composerTop() {
         return height - 2 - (composer.getHeight() + Composer.ROW + 10 + controls.settingsExtraHeight(contentWidth))
-            - controls.statusHeight(composerFeedback(), contentWidth) - (composerOnly() ? 12 : 0);
+            - controls.statusHeight(composerFeedback(), contentWidth) - (composerOnly() || identityInline() ? 12 : 0);
     }
 
     /** Shows progress or a notice above the composer. */
@@ -2601,8 +2703,10 @@ public final class AgentChatScreen extends PlainInputScreen {
             float scale = InventoryAgents.panelScale();
             graphics.pose().pushMatrix();
             Draw.scale(graphics, 1 / scale);
-            int x0 = Math.round((left - 4) * scale), y0 = Math.round((composerTop() - 4) * scale);
-            int x1 = Math.round((left + contentWidth + 4) * scale), y1 = (int) (height * scale) - 1;
+            // Wide enough for the key badges that hang left of the message.
+            int pad = 4 + Composer.gutter();
+            int x0 = Math.round((left - pad) * scale), y0 = Math.round((composerTop() - 4) * scale);
+            int x1 = Math.round((left + contentWidth + pad) * scale), y1 = (int) (height * scale) - 1;
             graphics.fill(x0, y0, x1, y1, minecraft.options.getBackgroundColor(0.5F));
             graphics.pose().popMatrix();
             renderQueue(graphics, mouseX, mouseY, partialTick);

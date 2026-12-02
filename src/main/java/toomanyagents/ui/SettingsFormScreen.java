@@ -44,7 +44,7 @@ import org.joml.Vector2i;
  * row with a default has a button that resets it. Subclasses describe their rows in build(); the form lays them out.
  */
 public abstract class SettingsFormScreen extends Screen {
-    /** A dropdown option; disabled options are shown but cannot be chosen, and hovering one gives its reason if it has one. */
+    /** A dropdown option; disabled options are shown but cannot be chosen. Hovering one shows its note: why it is disabled, or what it does. */
     protected record Choice(String id, String label, boolean enabled, String reason) {
         Choice(String id, String label) { this(id, label, true, ""); }
         Choice(String id, String label, boolean enabled) { this(id, label, enabled, ""); }
@@ -713,7 +713,7 @@ public abstract class SettingsFormScreen extends Screen {
         g.pose().popMatrix();
         for (int i = 0; i < popupButtons.size(); i++) {
             var option = choices.get(choiceOffset + i);
-            if (!option.enabled() && !option.reason().isEmpty() && popupButtons.get(i).isMouseOver(mouseX, mouseY))
+            if (!option.reason().isEmpty() && popupButtons.get(i).isMouseOver(mouseX, mouseY))
                 g.setTooltipForNextFrame(font, Component.literal(option.reason()), mouseX, mouseY);
         }
     }

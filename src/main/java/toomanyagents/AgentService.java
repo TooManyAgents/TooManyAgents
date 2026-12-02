@@ -1002,6 +1002,15 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         closeScopes(id,"interrupted");
         return agent.threadId.isBlank()?CompletableFuture.completedFuture(null):agentRpc("agent.stop",id,new JsonObject()).thenApply(done -> null);
     }); }
+    @Override public synchronized CompletableFuture<Void> agentOptions(String id, JsonObject sessionOptions) { return guarded(() -> {
+        require(id);
+        var request=new JsonObject(); request.add("sessionOptions",sessionOptions);
+        return agentRpc("agent.options",id,request).thenApply(done -> null);
+    }); }
+    @Override public CompletableFuture<Void> rememberAgentOptions(String providerId, JsonObject sessionOptions) {
+        var request=new JsonObject(); request.addProperty("providerId",providerId); request.add("sessionOptions",sessionOptions);
+        return rpc("options.remember",request).thenApply(done -> null);
+    }
     @Override public synchronized CompletableFuture<Void> archiveConversation(String id,boolean archive) { return guarded(() -> {
         var agent=require(id); String session=loadedSession;
         if(agent.deleted()) return failed("This agent's conversation was deleted.");

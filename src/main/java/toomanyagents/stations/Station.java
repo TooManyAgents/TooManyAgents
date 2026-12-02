@@ -2,6 +2,8 @@ package toomanyagents.stations;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -20,17 +22,19 @@ import net.minecraft.util.ExtraCodecs;
  * up and down blocks from its layer. These are always in range here; configure() rejects out-of-range requests instead of clamping them.
  */
 public record Station(String id, String name, String projectId, String projectRef, String machine, boolean worktree, String providerId, String model, String reasoningLevel,
-    String serviceTier, String permissionMode, String instructions, JsonObject behaviors, int radius, int up, int down,
+    String serviceTier, String permissionMode, JsonObject sessionOptions, String instructions, JsonObject behaviors, int radius, int up, int down,
     String mob, String agentId) {
     public static final int MAX_NAME = 32, MAX_RADIUS = 49, MAX_HEIGHT = 99, MAX_INSTRUCTIONS = 64_000;
     private static final int MAX_FIELD = 200;
     // NBT can't write a string over 65,535 bytes, so a longer one would fail every save of the station's chunk.
     private static final int MAX_INSTRUCTION_BYTES = 65_535;
-    static final Station BLANK = new Station("", "", "", "", "", false, "", "", "", "", "", "", new JsonObject(), 1, 2, 0, "", "");
+    static final Station BLANK = new Station("", "", "", "", "", false, "", "", "", "", "", new JsonObject(), "", new JsonObject(), 1, 2, 0, "", "");
 
     public Station {
         try { behaviors = behaviors == null ? new JsonObject() : validBehaviors(behaviors); }
         catch (IllegalArgumentException obsolete) { behaviors = new JsonObject(); }
+        try { sessionOptions = sessionOptions == null ? new JsonObject() : validOptions(sessionOptions); }
+        catch (IllegalArgumentException obsolete) { sessionOptions = new JsonObject(); }
         radius = Math.clamp(radius, 0, MAX_RADIUS);
         up = Math.clamp(up, 0, MAX_HEIGHT);
         down = Math.clamp(down, 0, MAX_HEIGHT);
@@ -54,9 +58,26 @@ public record Station(String id, String name, String projectId, String projectRe
     public BlockPos max(BlockPos at) { return at.offset(radius, up, radius); }
 
     @Override public JsonObject behaviors() { return behaviors.deepCopy(); }
+    @Override public JsonObject sessionOptions() { return sessionOptions.deepCopy(); }
 
     private static final Codec<JsonObject> BEHAVIORS = ExtraCodecs.JSON.xmap(
         json -> json.isJsonObject() ? json.getAsJsonObject() : new JsonObject(), json -> json);
+
+    // NBT has no booleans, so through JSON an option's true would come back as the number 1. Each value keeps its kind here.
+    private static final Codec<JsonObject> OPTIONS = Codec.unboundedMap(Codec.STRING, Codec.either(Codec.BOOL, Codec.STRING)).xmap(
+        map -> {
+            var json = new JsonObject();
+            map.forEach((id, value) -> json.add(id, value.map(JsonPrimitive::new, JsonPrimitive::new)));
+            return json;
+        },
+        json -> {
+            var map = new java.util.LinkedHashMap<String, Either<Boolean, String>>();
+            for (var entry : json.entrySet()) {
+                var value = entry.getValue().getAsJsonPrimitive();
+                map.put(entry.getKey(), value.isBoolean() ? Either.left(value.getAsBoolean()) : Either.right(value.getAsString()));
+            }
+            return map;
+        });
 
     // A codec takes at most 16 fields, so the area's are one group.
     private record Area(int radius, int up, int down) {}
@@ -78,14 +99,15 @@ public record Station(String id, String name, String projectId, String projectRe
         Codec.STRING.optionalFieldOf("reasoningLevel", "").forGetter(Station::reasoningLevel),
         Codec.STRING.optionalFieldOf("serviceTier", "").forGetter(Station::serviceTier),
         Codec.STRING.optionalFieldOf("permissionMode", "").forGetter(Station::permissionMode),
+        OPTIONS.optionalFieldOf("sessionOptions", new JsonObject()).forGetter(Station::sessionOptions),
         Codec.STRING.optionalFieldOf("instructions", "").forGetter(Station::instructions),
         BEHAVIORS.optionalFieldOf("behaviors", new JsonObject()).forGetter(Station::behaviors),
         AREA.forGetter(station -> new Area(station.radius, station.up, station.down)),
         Codec.STRING.optionalFieldOf("mob", "").forGetter(Station::mob),
         Codec.STRING.optionalFieldOf("agentId", "").forGetter(Station::agentId)
-    ).apply(instance, (id, name, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
-            behaviors, area, mob, agentId) -> new Station(id, name, "", projectRef, machine, worktree, providerId, model,
-                reasoningLevel, serviceTier, permissionMode, instructions, behaviors, area.radius(), area.up(), area.down(), mob, agentId))));
+    ).apply(instance, (id, name, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, sessionOptions,
+            instructions, behaviors, area, mob, agentId) -> new Station(id, name, "", projectRef, machine, worktree, providerId, model,
+                reasoningLevel, serviceTier, permissionMode, sessionOptions, instructions, behaviors, area.radius(), area.up(), area.down(), mob, agentId))));
 
     // Project IDs are synchronized for native UI, but never saved in world or item data.
     private static final Codec<Station> NETWORK_CODEC = RecordCodecBuilder.create(instance -> instance.group(
@@ -98,35 +120,35 @@ public record Station(String id, String name, String projectId, String projectRe
     Station settings() { return withIdentity("", ""); }
 
     Station withIdentity(String id, String agentId) {
-        return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
+        return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, sessionOptions, instructions,
             behaviors, radius, up, down, mob, agentId);
     }
 
     Station withProject(String projectId) {
-        return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
+        return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, sessionOptions, instructions,
             behaviors, radius, up, down, mob, agentId);
     }
 
     Station withProjectRef(String projectRef) {
-        return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
+        return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, sessionOptions, instructions,
             behaviors, radius, up, down, mob, agentId);
     }
 
     Station withName(String name) {
-        return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, instructions,
+        return new Station(id, name, projectId, projectRef, machine, worktree, providerId, model, reasoningLevel, serviceTier, permissionMode, sessionOptions, instructions,
             behaviors, radius, up, down, mob, agentId);
     }
 
     public boolean occupied() { return !agentId.isEmpty(); }
 
     /** What every player sees of a station: its name, area, mob and occupant. Its settings, instructions and project are its owner's. */
-    Station shown() { return new Station(id, name, "", "", "", false, "", "", "", "", "", "", new JsonObject(), radius, up, down, mob, agentId); }
+    Station shown() { return new Station(id, name, "", "", "", false, "", "", "", "", "", new JsonObject(), "", new JsonObject(), radius, up, down, mob, agentId); }
 
     /** Removes from a station's row what only its owner sees, as shown() does. */
     public static void hide(JsonObject row) { PRIVATE.forEach(row::remove); }
 
     private static final Set<String> PRIVATE = Set.of("projectId", "projectRef", "projectMissing", "machine", "worktree", "providerId", "model",
-        "reasoningLevel", "serviceTier", "permissionMode", "instructions", "behaviors");
+        "reasoningLevel", "serviceTier", "permissionMode", "sessionOptions", "instructions", "behaviors");
 
     /**
      * This station with a request's fields applied. Every field is optional. Names are only checked for shape here;
@@ -153,13 +175,14 @@ public record Station(String id, String name, String projectId, String projectRe
             text(request, "providerId", providerId, MAX_FIELD), text(request, "model", model, MAX_FIELD),
             text(request, "reasoningLevel", reasoningLevel, MAX_FIELD), text(request, "serviceTier", serviceTier, MAX_FIELD),
             text(request, "permissionMode", permissionMode, MAX_FIELD),
+            request.has("sessionOptions") ? validOptions(request.get("sessionOptions")) : sessionOptions,
             text(request, "instructions", instructions, MAX_INSTRUCTIONS), behaviors,
             number(request, "radius", radius, 0, MAX_RADIUS), number(request, "up", up, 0, MAX_HEIGHT),
             number(request, "down", down, 0, MAX_HEIGHT), mob, agentId);
     }
 
     private static final Set<String> SETTINGS = Set.of("name", "projectId", "machine", "worktree", "providerId", "model", "reasoningLevel",
-        "serviceTier", "permissionMode", "instructions", "behaviors", "radius", "up", "down", "mob");
+        "serviceTier", "permissionMode", "sessionOptions", "instructions", "behaviors", "radius", "up", "down", "mob");
 
     /**
      * Whether a character can't be in a name others read: control characters, the game's formatting sign, and the
@@ -184,6 +207,22 @@ public record Station(String id, String name, String projectId, String projectRe
         if (name.isEmpty() || name.codePointCount(0, name.length()) > MAX_NAME || name.codePoints().anyMatch(Station::unprintable))
             throw new IllegalArgumentException("Station names are 1 to " + MAX_NAME + " plain characters.");
         return name;
+    }
+
+    /** The agent's own options it pins, such as Antigravity's Mode: option ids to a value or true or false. One left out is the player's last choice. */
+    static JsonObject validOptions(JsonElement value) {
+        if (!value.isJsonObject() || value.getAsJsonObject().size() > 16)
+            throw new IllegalArgumentException("Station sessionOptions must be an object of at most 16 options.");
+        var result = new JsonObject();
+        for (var entry : value.getAsJsonObject().entrySet()) {
+            var option = entry.getValue();
+            boolean valid = option.isJsonPrimitive() && (option.getAsJsonPrimitive().isBoolean()
+                || option.getAsJsonPrimitive().isString() && !option.getAsString().isEmpty() && option.getAsString().length() <= MAX_FIELD);
+            if (entry.getKey().isEmpty() || entry.getKey().length() > MAX_FIELD || !valid)
+                throw new IllegalArgumentException("Station option " + entry.getKey() + " must be a value or true or false.");
+            result.add(entry.getKey(), option.deepCopy());
+        }
+        return result;
     }
 
     /** Per status, one of stand, wander, follow, jump, spin, or look at the player. Returns them as knownBehaviors keeps them. */
@@ -276,6 +315,7 @@ public record Station(String id, String name, String projectId, String projectRe
         result.addProperty("reasoningLevel", reasoningLevel);
         result.addProperty("serviceTier", serviceTier);
         result.addProperty("permissionMode", permissionMode);
+        result.add("sessionOptions", sessionOptions());
         result.addProperty("instructions", instructions);
         result.add("behaviors", behaviors());
         result.addProperty("radius", radius);

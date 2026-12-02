@@ -19,14 +19,16 @@ import toomanyagents.BodySettings;
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
- * The keyboard composer shared by spawning and chatting. How the agent works sits in a row of settings below the
- * message; who it is (face, name, behaviors, game mode) the host shows as rows beside the chat through details. Keys
+ * The keyboard composer shared by spawning and chatting. How the agent thinks and where it works sit in rows of
+ * settings below the message; who it is (face, name, behaviors, game mode) the host shows as rows beside the chat through details. Keys
  * type into the message; holding the agent key shows each setting's letter, which opens its list, and 1-9 picks from
  * the list. Esc closes a list, then goes to the host.
  */
 final class Composer {
     static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E, ERROR = 0xFFFF9A9A, SOFT = 0xFFD0D0D0;
     static final int PANEL = 0xC0000000, EDGE = 0x30FFFFFF, HOVER = 0x28FFFFFF, ROW = 12;
+    // Where the message's text starts; the identity and settings rows start their labels there too.
+    private static final int TEXT = 6;
 
     /** A row in a list. Headings group the choices below them; neither they nor notes can be picked. */
     record Option(String value, String label, int color, boolean isDefault, boolean current, Row row, String note) {
@@ -34,6 +36,8 @@ final class Composer {
         /** A heading's color is its status dot; 0 draws it hollow. */
         static Option heading(String label, int dot, String note) { return new Option("", label, dot, false, false, Row.HEADING, note); }
         static Option note(String label) { return new Option("", label, 0, false, false, Row.NOTE, ""); }
+        /** A choice whose note shows when it is hovered, such as what it does. */
+        static Option described(String value, String label, boolean current, String note) { return new Option(value, label, 0, false, current, Row.CHOICE, note); }
         /** Shown greyed out and never chosen; hovering it gives the reason. */
         static Option disabled(String value, String label, boolean current, String reason) { return new Option(value, label, 0, false, current, Row.DISABLED, reason); }
         boolean choice() { return row == Row.CHOICE; }
@@ -136,23 +140,24 @@ final class Composer {
             return id;
         }
 
-        /** "wanders, jumps when it wants you": only what differs from standing still. */
-        String summary() { return String.join(", ", parts()); }
-
-        List<String> parts() {
-            if (station) return List.of("stationed at " + stationName);
-            if (world) return List.of(switch (behavior) { case "wander" -> "wanders"; case "follow" -> "follows you"; default -> "stands still"; });
+        /** "wanders, follows you while working, jumps when it wants you". */
+        String summary() {
+            if (station) return "stationed at " + stationName;
+            if (world) return phrase(behavior);
             var parts = new ArrayList<String>();
-            for (var state : STATES) {
-                String type = state(state[0]);
-                if (type.equals("stand")) continue;
-                parts.add(verb(type) + (state[0].equals("idle") ? "" : " " + state[2]));
-            }
-            return parts.isEmpty() ? List.of("stands still") : parts;
+            for (var state : STATES) parts.add(phrase(state(state[0])) + (state[2].isEmpty() ? "" : " " + state[2]));
+            return String.join(", ", parts);
         }
 
-        private static String verb(String type) {
-            return switch (type) { case "wander" -> "wanders"; case "follow" -> "follows you"; case "jump" -> "jumps"; case "spin" -> "spins"; case "look" -> "watches you"; default -> type; };
+        /** One word for each state, idle, working and wanting you in that order: {"wanders", "follows", "jumps"}. */
+        List<String> verbs() {
+            var verbs = new ArrayList<String>();
+            for (var state : STATES) verbs.add(switch (state(state[0])) { case "wander" -> "wanders"; case "follow" -> "follows"; case "jump" -> "jumps"; case "spin" -> "spins"; case "look" -> "watches"; default -> "stands"; });
+            return verbs;
+        }
+
+        private static String phrase(String type) {
+            return switch (type) { case "wander" -> "wanders"; case "follow" -> "follows you"; case "jump" -> "jumps"; case "spin" -> "spins"; case "look" -> "watches you"; default -> "stands still"; };
         }
     }
 
@@ -166,7 +171,7 @@ final class Composer {
 
     private final Font font = Minecraft.getInstance().font;
     private final ChatInput input;
-    private final List<Control> left, right;
+    private final List<Control> thinks, works;
     final Control mob, name, behavior, mode;
     private final Supplier<String> nameValue;
     private final Consumer<String> rename;
@@ -183,14 +188,15 @@ final class Composer {
     private boolean inline;
 
     /**
-     * left and right are the settings row; the details rows edit the mob through mob's list, the name through
+     * thinks (model, reasoning, permissions) is the settings row under the message and works (project, folder) the
+     * one below it; the details rows edit the mob through mob's list, the name through
      * rename, and behaviors in place, reporting each change through behaviorsChanged.
      */
-    Composer(ChatInput input, List<Control> left, List<Control> right, Control mob, Supplier<String> nameValue, Consumer<String> rename,
+    Composer(ChatInput input, List<Control> thinks, List<Control> works, Control mob, Supplier<String> nameValue, Consumer<String> rename,
              Supplier<Behaviors> behaviors, Runnable behaviorsChanged) {
         this.input = input;
-        this.left = left;
-        this.right = right;
+        this.thinks = thinks;
+        this.works = works;
         this.mob = mob;
         this.nameValue = nameValue;
         this.rename = rename;
@@ -272,8 +278,8 @@ final class Composer {
     private List<Control> controls() {
         var all = new ArrayList<Control>();
         if (corner != null) all.add(corner);
-        all.addAll(left);
-        all.addAll(right);
+        all.addAll(thinks);
+        all.addAll(works);
         all.add(mob);
         all.add(name);
         all.add(behavior);
@@ -541,7 +547,8 @@ final class Composer {
     void render(GuiGraphicsExtractor graphics, int x0, int x1, int bottom, String prompt, String send, boolean sendReady,
                 String status, boolean error, int mouseX, int mouseY, float partial) {
         hits.clear();
-        int chipsY = bottom - ROW - 2, extra = settingsExtraHeight(x1 - x0);
+        var rows = settingsRows(x1 - x0);
+        int chipsY = bottom - ROW - 2, extra = extraHeight(rows);
         int barY1 = chipsY - extra - 3, barY0 = barY1 - input.getHeight() - 3;
         barTop = barY0;
         identityY = barY0 - (inline || cornerShown() ? 13 : 1);
@@ -553,7 +560,7 @@ final class Composer {
         panel(graphics, x0, barY0, x1, barY1, focused() ? 0x90FFFFFF : EDGE);
         boolean stopping = send.isEmpty() && stop != null && stop.shown.getAsBoolean();
         int sendWidth = !send.isEmpty() ? KeyBadge.width(ENTER) + 3 + font.width(send) : stopping ? (usable(stop) ? KeyBadge.width(stop.letter) + 3 : 0) + font.width(stop.label.get()) : 0;
-        int sendX = x1 - 6 - sendWidth, textX = x0 + 6;
+        int sendX = x1 - 6 - sendWidth, textX = x0 + TEXT;
         input.setX(textX - 4);
         input.setY(barY0 + 2);
         input.setWidth(sendX - 8 - textX + 4);
@@ -589,15 +596,17 @@ final class Composer {
             chip(graphics, corner, cornerX, identityY, mouseX, mouseY);
             identityX1 = cornerX - 10;
         }
-        if (inline) identityLine(graphics, x0 + 3, identityY, identityX1, mouseX, mouseY);
+        if (inline) identityLine(graphics, x0 + TEXT, identityY, identityX1, mouseX, mouseY);
 
-        // Settings, under the composer: where it works on the left, how it thinks on the right.
-        var left = shown(this.left);
-        int x = x0 + 2;
-        for (int i = 0; i < left.size(); i++) x = chip(graphics, left.get(i), x + lead(left, i), chipsY - extra, mouseX, mouseY);
-        var shown = shown(right);
-        x = Math.max(extra > 0 ? x0 + 2 : x + between(shown), x1 - 2 - font.lineHeight - 6 - rowWidth(shown));
-        for (int i = 0; i < shown.size(); i++) x = chip(graphics, shown.get(i), x + lead(shown, i), chipsY, mouseX, mouseY);
+        int y = chipsY - extra;
+        for (var row : rows) {
+            int x = x0 + TEXT;
+            for (int i = 0; i < row.size(); i++) {
+                var control = row.get(i);
+                x = chip(graphics, control, i == 0 ? x - hang(control) : x + gapBefore(control), y, mouseX, mouseY);
+            }
+            y += ROW + 3;
+        }
 
         var lines = statusLines(status, x1 - x0);
         for (int i = 0; i < lines.size(); i++) graphics.text(font, lines.get(i), x0 + 2, identityY - 12 * (lines.size() - i), error ? ERROR : MUTED, true);
@@ -726,16 +735,16 @@ final class Composer {
     /** For hosts without details: [B] face  [N] name  [V] behaviors  [C] game mode on one line above the message. */
     private void identityLine(GuiGraphicsExtractor graphics, int x, int y, int x1, int mouseX, int mouseY) {
         int key = 3;
-        // B: the face.
-        int w = KeyBadge.width("B") + key + 10;
+        // B: the face, its badge left of where the message's text starts.
+        int w = 10, hang = keysShown() && usable(mob) ? KeyBadge.width("B") + key : 0;
         if (usable(mob)) {
-            if (open == mob || within(mouseX, mouseY, x - 2, y - 1, x + w + 2, y + 10)) graphics.fill(x - 2, y - 1, x + w + 2, y + 10, 0x70000000);
-            hits.add(new Hit(x - 2, y - 1, x + w + 2, y + 10, () -> press(mob), mob));
+            if (open == mob || within(mouseX, mouseY, x - hang - 2, y - 1, x + w + 2, y + 10)) graphics.fill(x - hang - 2, y - 1, x + w + 2, y + 10, 0x70000000);
+            hits.add(new Hit(x - hang - 2, y - 1, x + w + 2, y + 10, () -> press(mob), mob));
         } else tipOnly(mob, x - 2, y - 1, x + w + 2, y + 10);
-        int at = x;
-        if (usable(mob)) at += badge(graphics, "B", at, y - 1) + key;
-        AgentPortraits.render(graphics, mob.markValue.get(), at, y - 1, 10);
+        if (hang > 0) badge(graphics, "B", x - hang, y - 1);
+        AgentPortraits.render(graphics, mob.markValue.get(), x, y - 1, 10);
         x += w + 8;
+        int at;
         // N: the name, edited in place.
         String shownName = editingName ? nameDraft : nameValue.get();
         w = KeyBadge.width("N") + key + Math.max(font.width(shownName), editingName ? 30 : 0);
@@ -752,13 +761,17 @@ final class Composer {
             if (System.currentTimeMillis() / 500 % 2 == 0) graphics.text(font, "_", at + font.width(nameDraft), y + 1, WHITE, false);
         } else graphics.text(font, shownName, at, y + 1, WHITE, true);
         x += w + 8;
-        // V: behaviors, as a sentence.
+        // V: behaviors, a world agent's as a phrase and any other's as each state's icon and word.
         var b = behaviors.get();
         // The game mode's hidden badge goes before it, as in the settings row.
         int modeLead = gapBefore(mode) - 6, extrasWidth = mode.shown.getAsBoolean() ? modeLead + chipWidth(mode) + 10 : 0;
-        String summary = font.plainSubstrByWidth(b.summary(), Math.max(0, x1 - extrasWidth - x - 16));
+        int room = Math.max(0, x1 - extrasWidth - x - 16);
+        List<String> words = b.world || b.station ? List.of(b.summary()) : b.verbs();
+        boolean icons = words.size() == STATE_ICONS.length;
+        int full = 0;
+        for (int i = 0; i < words.size(); i++) full += (i > 0 ? 8 : 0) + (icons ? 10 : 0) + font.width(words.get(i));
         boolean editable = !b.station;
-        w = (!editable ? 0 : KeyBadge.width("V") + key) + font.width(summary);
+        w = (!editable ? 0 : KeyBadge.width("V") + key) + Math.min(full, room);
         if (editable) {
             if (behaviorsOpen || within(mouseX, mouseY, x - 2, y - 1, x + w + 2, y + 10)) graphics.fill(x - 2, y - 1, x + w + 2, y + 10, 0x70000000);
             hits.add(new Hit(x - 2, y - 1, x + w + 2, y + 10, () -> press(behavior), behavior));
@@ -766,9 +779,34 @@ final class Composer {
         at = x;
         if (editable) at += badge(graphics, "V", at, y - 1) + key;
         behaviorX = at;
-        graphics.text(font, summary, at, y + 1, MUTED, true);
+        int end = at + room;
+        for (int i = 0; i < words.size() && at < end; i++) {
+            if (i > 0) at += 8;
+            if (icons) { stateIcon(graphics, STATE_ICONS[i], at, y + 1); at += 10; }
+            String word = words.get(i);
+            if (at + font.width(word) > end) word = font.plainSubstrByWidth(word, Math.max(0, end - at - font.width("…"))).stripTrailing() + "…";
+            graphics.text(font, word, at, y + 1, MUTED, true);
+            at += font.width(word);
+        }
         // C: a world agent's game mode.
         if (mode.shown.getAsBoolean()) chip(graphics, mode, x + w + 10 + modeLead, y, mouseX, mouseY);
+    }
+
+    /** Idle, working and wanting you, as the faces show them: a still frame, a frame with its light running, a call. */
+    private static final String[][] STATE_ICONS = {
+        {"+++++++", "+.....+", "+.....+", "+.....+", "+.....+", "+.....+", "+++++++"},
+        {"####+++", "#.....+", "#.....+", "+.....+", "+.....+", "+.....+", "+++++++"},
+        {"+++++++", "+..#..+", "+..#..+", "+..#..+", "+.....+", "+..#..+", "+++++++"}};
+
+    /** '#' is drawn solid, with the text's shadow, and '+' faint. */
+    private static void stateIcon(GuiGraphicsExtractor graphics, String[] icon, int x, int y) {
+        for (int row = 0; row < icon.length; row++)
+            for (int col = 0; col < icon[row].length(); col++) if (icon[row].charAt(col) == '#') graphics.fill(x + col + 1, y + row + 1, x + col + 2, y + row + 2, 0xFF3F3F3F);
+        for (int row = 0; row < icon.length; row++)
+            for (int col = 0; col < icon[row].length(); col++) {
+                char c = icon[row].charAt(col);
+                if (c != '.') graphics.fill(x + col, y + row, x + col + 1, y + row + 1, c == '#' ? WHITE : 0x50FFFFFF);
+            }
     }
 
     int chipWidth(Control control) {
@@ -804,25 +842,43 @@ final class Composer {
         return 6 + (badged(control) ? 0 : KeyBadge.width(control.keyed() ? control.letter : "F") + 4);
     }
 
-    /** The space before the i-th chip of a row; the first has no gap, only its hidden badge's space. */
-    private int lead(List<Control> row, int i) { return gapBefore(row.get(i)) - (i == 0 ? 6 : 0); }
+    /** How far a row's first chip reaches left of the message's text: its badge, while shown. */
+    private int hang(Control control) { return badged(control) ? KeyBadge.width(control.letter) + 4 : 0; }
+
+    /** How far badges reach left of the composer, for a host that backs it with a panel. */
+    static int gutter() { return KeyBadge.width("W") + 4 - TEXT; }
 
     private static List<Control> shown(List<Control> controls) { return controls.stream().filter(control -> control.shown.getAsBoolean()).toList(); }
 
-    private int rowWidth(List<Control> shown) {
-        int width = 0;
-        for (int i = 0; i < shown.size(); i++) width += chipWidth(shown.get(i)) + lead(shown, i);
-        return width;
+    /**
+     * The settings under the message, left aligned: how it thinks, then where it works on a row of its own. A row too
+     * long for the chat carries on below. The context meter keeps the right end.
+     */
+    private List<List<Control>> settingsRows(int width) {
+        int room = width - TEXT - 2 - font.lineHeight - 6;
+        var rows = new ArrayList<List<Control>>();
+        for (var group : List.of(thinks, works)) {
+            List<Control> row = new ArrayList<>();
+            int used = 0;
+            for (var control : shown(group)) {
+                int step = gapBefore(control) + chipWidth(control);
+                if (!row.isEmpty() && used + step > room) {
+                    rows.add(row);
+                    row = new ArrayList<>();
+                    used = 0;
+                }
+                used += row.isEmpty() ? chipWidth(control) - hang(control) : step;
+                row.add(control);
+            }
+            if (!row.isEmpty()) rows.add(row);
+        }
+        return rows;
     }
 
-    /** The least space between the two groups. */
-    private int between(List<Control> right) { return right.isEmpty() ? 12 : 18; }
+    /** The height of the settings rows past the first. */
+    int settingsExtraHeight(int width) { return extraHeight(settingsRows(width)); }
 
-    /** Narrow chats keep all settings reachable by putting the two groups on separate rows. */
-    int settingsExtraHeight(int width) {
-        var right = shown(this.right);
-        return rowWidth(shown(left)) + between(right) + rowWidth(right) > width - 4 - font.lineHeight - 6 ? ROW + 3 : 0;
-    }
+    private static int extraHeight(List<List<Control>> rows) { return Math.max(0, rows.size() - 1) * (ROW + 3); }
 
     private int chip(GuiGraphicsExtractor graphics, Control control, int x, int y, int mouseX, int mouseY) {
         int width = chipWidth(control), x1 = x + width;
@@ -927,7 +983,10 @@ final class Composer {
                 continue;
             }
             // The mouse takes the highlight only when it moves, so a resting cursor doesn't fight the arrow keys.
-            if (mouseMoved && within(mouseX, mouseY, x0 + 2, rowY, x1 - 2, rowY + ROW)) highlight = index;
+            if (within(mouseX, mouseY, x0 + 2, rowY, x1 - 2, rowY + ROW)) {
+                if (mouseMoved) highlight = index;
+                reason = option.note();
+            }
             if (index == highlight) graphics.fill(x0 + 2, rowY, x1 - 2, rowY + ROW, HOVER);
             hits.add(new Hit(x0 + 2, rowY, x1 - 2, rowY + ROW, () -> pick(index), null));
             int at = x0 + 6;

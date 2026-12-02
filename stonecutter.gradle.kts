@@ -159,7 +159,6 @@ tasks.register<Exec>("packageBbPlugin") {
     inputs.files(fileTree("bb-plugin") { exclude("node_modules/**", "dist/**") }, file("tools/package-plugin"), bbRuntimePins)
     outputs.file(layout.buildDirectory.file("bb-plugin.zip"))
     outputs.file(file("bb-plugin/dist/server.js"))
-    outputs.file(file("bb-plugin/dist/host.js"))
     outputs.file(file("bb-plugin/dist/scripting/bot.js"))
     outputs.file(file("bb-plugin/dist/scripting/licenses.txt"))
     outputs.dir(layout.buildDirectory.dir("generated/files-view"))

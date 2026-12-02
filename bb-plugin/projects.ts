@@ -324,6 +324,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
         environmentProviderId: "project-checkout",
         hostId: folder.hostId,
         path: folder.path,
+        limit: 1,
       });
       environment = existing
         ? { type: "reuse", environmentId: existing.id }

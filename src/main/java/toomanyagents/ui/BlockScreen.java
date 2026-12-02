@@ -402,6 +402,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             if (!AgentModels.text(row, key).isBlank()) settings.addProperty(key, AgentModels.text(row, key));
         settings.addProperty("worktree", worktree());
         settings.add("behaviors", AgentModels.object(row, "behaviors").deepCopy());
+        if (!AgentModels.object(row, "sessionOptions").isEmpty()) settings.add("sessionOptions", AgentModels.object(row, "sessionOptions").deepCopy());
         InventoryAgents.leaveContainer();
         minecraft.gui.setScreen(null);
         SpawnGhost.place(settings, block.pos().above());
@@ -440,7 +441,10 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         String provider = AgentModels.text(stationRow(), "providerId");
         var row = machineRow(machine);
         boolean reset = !provider.isBlank() && AgentModels.flag(row, "connected") && !AgentModels.array(row, "providers").contains(new com.google.gson.JsonPrimitive(provider));
-        if (reset) for (String key : new String[]{"providerId", "model", "reasoningLevel", "serviceTier", "permissionMode"}) fields.addProperty(key, "");
+        if (reset) {
+            for (String key : new String[]{"providerId", "model", "reasoningLevel", "serviceTier", "permissionMode"}) fields.addProperty(key, "");
+            fields.add("sessionOptions", new JsonObject());
+        }
         action(block, "save", fields).whenComplete((result, error) -> minecraft.execute(() -> {
             busy = false;
             String said = error != null ? Errors.sentence(error) : reset ? "That provider isn't on " + AgentModels.text(row, "name") + ", so BB's default is used." : "";

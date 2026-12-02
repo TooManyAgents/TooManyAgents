@@ -153,7 +153,7 @@ public final class ModSettings {
         modes.add(new Option("world", "Match world"));
         for (var mode : BodySettings.Mode.values())
             if (BodySettings.pickable(cap).contains(mode) || mode.id.equals(TooManyAgentsClientSettings.get().worldMode()))
-                modes.add(new Option(mode.id, mode.label, !mode.above(cap), BodySettings.aboveOwnMode(cap)));
+                modes.add(new Option(mode.id, mode.label, !mode.above(cap), mode.above(cap) ? BodySettings.aboveOwnMode(cap) : ""));
         all.add(choice("worldMode", Section.WORLD_AGENTS, "Game mode", "Gamemasters can create and load resource and data packs.", modes, true,
             TooManyAgentsClientSettings::worldMode, TooManyAgentsClientSettings::setWorldMode));
         var keepGoing = new ArrayList<Option>();

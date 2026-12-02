@@ -75,12 +75,10 @@ def main():
     packages = subprocess.check_output([npm, 'ls', '--omit=dev', '--all', '--parseable'], cwd=PLUGIN, env=env, encoding='utf-8').splitlines()
     manifest = json.loads((PLUGIN / 'package.json').read_text(encoding='utf-8'))
     manifest['bb']['server'] = './server.js'
-    manifest['bb']['host'] = './host.js'
     manifest.pop('devDependencies', None)
     manifest.pop('scripts', None)
     files = {'package.json': (json.dumps(manifest, indent=2) + '\n').encode(),
-             'server.js': (PLUGIN / 'dist/server.js').read_bytes(),
-             'host.js': (PLUGIN / 'dist/host.js').read_bytes()}
+             'server.js': (PLUGIN / 'dist/server.js').read_bytes()}
     for item in ['skills', 'surface', 'scripting', 'dist/scripting', 'dist/diagram', 'icons']:
         path = PLUGIN / item
         for source in sorted(path.rglob('*')) if path.is_dir() else [path]:

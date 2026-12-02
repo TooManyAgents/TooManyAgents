@@ -78,7 +78,7 @@ export function composerSuggestions(bb: BbPluginApi) {
             ...(where.environmentId ? { environmentId: where.environmentId } : {}),
           } as Args<Sdk["projects"]["paths"]>).then((result) => (result.paths as unknown as ObjectValue[]), () => [])
         : Promise.resolve([]),
-      bb.sdk.threads.list({ limit: 300 } as Args<Sdk["threads"]["list"]>).then((rows) => rows as unknown as ObjectValue[], () => []),
+      bb.sdk.threads.list({ limit: 300 }).then((rows) => rows as unknown as ObjectValue[], () => []),
       bb.sdk.projects.list().then((result) => {
         const value = result as unknown as ObjectValue;
         return [...((value.projects ?? []) as ObjectValue[]), ...(value.personalProject ? [value.personalProject as ObjectValue] : [])];

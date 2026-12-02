@@ -20,7 +20,9 @@ public final class StationScreen extends SettingsFormScreen {
     private final String dimension, id;
     private JsonObject draft, saved;
     private JsonObject catalog = new JsonObject();
-    private String catalogKey = null, effectiveProvider = "", inheritedModel = "", liveLinks = "";
+    private String catalogKey = null, effectiveProvider = "", liveLinks = "";
+    // The project's choices a spawn here starts from: provider, model, reasoning and approvals.
+    private JsonObject projectDefaults = new JsonObject();
     private boolean busy, loadingCatalog;
     private int ticks;
     private final AgentModels models = new AgentModels();
@@ -29,7 +31,7 @@ public final class StationScreen extends SettingsFormScreen {
     // Kept across rebuilds, so what is being typed stays.
     private MultiLineEditBox instructions;
     private static final String[][] STATES = {{"working", "When working", "working"}, {"wants_you", "When wanting you", "wanting you"}, {"idle", "When idle", "idle"}};
-    private static final String[] FIELDS = {"providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "instructions", "behaviors", "mob"};
+    private static final String[] FIELDS = {"providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "sessionOptions", "instructions", "behaviors", "mob"};
 
     /** Back reopens the station's own container. */
     public StationScreen(AgentUiAccess access, JsonObject station, Runnable back) {
@@ -65,16 +67,16 @@ public final class StationScreen extends SettingsFormScreen {
         if (draft.has("projectMissing") && draft.get("projectMissing").getAsBoolean() && AgentModels.bbConnected(access))
             note("Project unavailable. Choose a project at this station to reconnect it.");
 
+        var mobs = new ArrayList<String>();
+        for (var mob : AgentModels.array(catalog, "mobs")) mobs.add(mob.getAsString());
+        row("Mob", "The mob it spawns as. Mod default draws one from the Mod settings' default mobs.",
+            mobDropdown(text("mob"), "Mod default", mobs, value -> { change("mob", value); rebuildForm(); }, choices), null);
         for (String[] state : STATES)
             row(state[1], "What agents at this station do when " + state[2] + ".",
                 dropdown(behaviorType(state[0]), BEHAVIORS, v -> { setBehavior(state[0], v); rebuildForm(); }, enabled), null);
 
         if (!occupant().isBlank()) note("These are for the next agent here. The one here now keeps its own.");
         executionRows(choices);
-        var mobs = new ArrayList<String>();
-        for (var mob : AgentModels.array(catalog, "mobs")) mobs.add(mob.getAsString());
-        row("Mob", "The mob it spawns as. Mod default draws one from the Mod settings' default mobs.",
-            mobDropdown(text("mob"), "Mod default", mobs, value -> { change("mob", value); rebuildForm(); }, choices), null);
         row("Instructions", "Added before its first task.", null);
         if (instructions == null) {
             //? if >=1.21.6 {
@@ -109,31 +111,80 @@ public final class StationScreen extends SettingsFormScreen {
         draft.add("behaviors", all);
     }
 
-    // Provider, model, reasoning and approvals; blank is whatever BB would choose.
+    /**
+     * Provider, model, reasoning, approvals and the agent's own options, each showing what a spawn here gets: the
+     * station's pin, else the project's choice or the provider's own default, which reset goes back to. Without a
+     * provider there is nothing below it to choose.
+     */
     private void executionRows(boolean enabled) {
-        var providers = defaults("BB default");
+        var providers = new ArrayList<Choice>();
         for (var item : AgentModels.array(catalog, "providers")) {
             var provider = item.getAsJsonObject();
             providers.add(new Choice(AgentModels.text(provider, "id"), AgentModels.text(provider, "displayName"), provider.has("available") && provider.get("available").getAsBoolean()));
         }
-        pinned("Provider", "Who runs it. BB default is the project's provider.", "providerId", providers, enabled);
-        // A blank model is the one BB would pick, so its reasoning choices apply.
-        models.model = text("model").isBlank() ? inheritedModel : text("model"); models.load(catalog);
-        var modelChoices = defaults("BB default");
+        String projectProvider = AgentModels.text(projectDefaults, "providerId");
+        if (effectiveProvider.isBlank() && text("projectId").isBlank()) note("Choose this station's project to see what its agents start with.");
+        pinned("Provider", "Who runs it. The default is the project's provider.", "providerId", projectProvider, providers, enabled);
+        boolean known = enabled && !effectiveProvider.isBlank();
+        // As at spawn: the project's model and reasoning carry over only on the project's own provider.
+        boolean projects = effectiveProvider.equals(projectProvider);
+        models.model = projects ? AgentModels.text(projectDefaults, "model") : ""; models.effort = projects ? AgentModels.text(projectDefaults, "reasoningLevel") : "";
+        // Without a provider the catalog is only BB's fallback, which no spawn here would use.
+        models.load(effectiveProvider.isBlank() ? new JsonObject() : catalog);
+        String defaultModel = models.model, defaultEffort = models.effort;
+        if (!text("model").isBlank() && !effectiveProvider.isBlank()) { models.model = text("model"); models.effort = ""; models.load(catalog); defaultEffort = models.defaultEffort(); }
+        var modelChoices = new ArrayList<Choice>();
         for (var model : models.choices()) {
             String id = AgentModels.text(model, "model"), name = AgentModels.text(model, "displayName");
             modelChoices.add(new Choice(id, name.isBlank() ? id : name));
         }
-        pinned("Model", "", "model", modelChoices, enabled);
-        var reasoning = defaults("BB default"); for (String effort : models.efforts()) reasoning.add(new Choice(effort, effort));
-        pinned("Reasoning", "", "reasoningLevel", reasoning, enabled);
-        var approvals = defaults("BB default");
-        for (var item : AgentModels.array(catalog, "providers")) {
-            var provider = item.getAsJsonObject(); if (!AgentModels.text(provider, "id").equals(effectiveProvider)) continue;
-            for (String mode : AgentModels.permissionModes(provider)) approvals.add(new Choice(mode, AgentModels.permissionLabel(mode)));
-        }
-        pinned("Approvals", "Which of its actions wait for you to approve them.", "permissionMode", approvals, enabled);
+        pinned("Model", "", "model", defaultModel, modelChoices, known);
+        var reasoning = new ArrayList<Choice>(); for (String effort : models.efforts()) reasoning.add(new Choice(effort, effort));
+        if (!reasoning.isEmpty() || !text("reasoningLevel").isBlank()) pinned("Reasoning", "", "reasoningLevel", defaultEffort, reasoning, known);
+        var modes = new ArrayList<String>();
+        for (var item : AgentModels.array(catalog, "providers"))
+            if (AgentModels.text(item.getAsJsonObject(), "id").equals(effectiveProvider)) modes.addAll(AgentModels.permissionModes(item.getAsJsonObject()));
+        var approvals = new ArrayList<Choice>();
+        for (String mode : modes) approvals.add(new Choice(mode, AgentModels.permissionLabel(mode), true, AgentModels.permissionDescription(mode)));
+        // The project's approvals, or the closest with less access this provider has.
+        String projectMode = AgentModels.text(projectDefaults, "permissionMode");
+        pinned("Approvals", "Which of its actions wait for you to approve them.", "permissionMode", AgentModels.atMost(projectMode.isBlank() ? "auto" : projectMode, modes), approvals, known);
+        agentOptionRows(known);
     }
+
+    /** The agent's own options its model offers, such as Antigravity's Mode. The default is what you last picked for its provider. */
+    private void agentOptionRows(boolean enabled) {
+        for (var item : models.sessionOptions()) {
+            var option = item.getAsJsonObject();
+            String id = AgentModels.text(option, "id");
+            boolean flag = AgentModels.text(option, "type").equals("boolean");
+            var choices = new ArrayList<Choice>();
+            var pins = AgentModels.object(draft, "sessionOptions");
+            String pinned = pins.has(id) ? pins.get(id).getAsString() : "", fallback = option.has("value") ? option.get("value").getAsString() : "";
+            if (flag) {
+                boolean fixed = AgentModels.fixed(option);
+                choices.add(new Choice("true", "On", !fixed || fallback.equals("true"), fixed ? AgentModels.FIXED : ""));
+                choices.add(new Choice("false", "Off", !fixed || fallback.equals("false"), fixed ? AgentModels.FIXED : ""));
+            }
+            else for (var value : AgentModels.array(option, "values")) {
+                var row = value.getAsJsonObject();
+                choices.add(new Choice(AgentModels.text(row, "id"), AgentModels.text(row, "label"), true, AgentModels.text(row, "description")));
+            }
+            String description = AgentModels.text(option, "description");
+            row(AgentModels.text(option, "label"), description.isBlank() ? "The agent's own setting. The default is what you last picked for this provider." : description,
+                dropdown(pinned.isBlank() ? fallback : pinned, choices, value -> pinOption(id, flag ? new com.google.gson.JsonPrimitive(Boolean.parseBoolean(value)) : new com.google.gson.JsonPrimitive(value)), enabled),
+                new Reset(() -> !AgentModels.object(draft, "sessionOptions").has(id), label(choices, fallback), () -> pinOption(id, null)));
+        }
+    }
+
+    /** Pins one of the agent's own options, or unpins it for null. */
+    private void pinOption(String id, com.google.gson.JsonElement value) {
+        var next = AgentModels.object(draft, "sessionOptions").deepCopy();
+        if (value == null) next.remove(id); else next.add(id, value);
+        draft.add("sessionOptions", next);
+        rebuildForm();
+    }
+
     private void screens() {
         var links = new ArrayList<JsonObject>();
         for (var item : AgentModels.array(AgentModels.object(access.projects(), "world"), "screenLinks"))
@@ -167,17 +218,21 @@ public final class StationScreen extends SettingsFormScreen {
         } catch (IllegalArgumentException ignored) {}
         return url.replaceFirst("^https?://", "");
     }
-    private ArrayList<Choice> defaults(String label) { var choices = new ArrayList<Choice>(); choices.add(new Choice("", label)); return choices; }
-    // A saved value the catalog no longer lists stays visible. Blank is BB's own choice.
-    private void pinned(String label, String description, String field, List<Choice> choices, boolean enabled) {
+    /** A pinned value, or the default a spawn takes without one. A saved value the catalog no longer lists stays visible. */
+    private void pinned(String label, String description, String field, String fallback, List<Choice> choices, boolean enabled) {
         if (!text(field).isBlank() && choices.stream().noneMatch(c -> c.id().equals(text(field)))) choices.add(new Choice(text(field), text(field)));
-        row(label, description, dropdown(text(field), choices, value -> pin(field, value), enabled), null);
+        row(label, description, dropdown(text(field).isBlank() ? fallback : text(field), choices, value -> pin(field, value), enabled),
+            new Reset(() -> text(field).isBlank(), label(choices, fallback), () -> pin(field, "")));
     }
+    private static String label(List<Choice> choices, String id) { return choices.stream().filter(c -> c.id().equals(id)).map(Choice::label).findFirst().orElse(id); }
 
     // Changing a provider or model resets what depends on it.
     private void pin(String field, String value) {
         change(field, value);
-        if (field.equals("providerId")) for (String dependent : new String[]{"model", "reasoningLevel", "serviceTier", "permissionMode"}) change(dependent, "");
+        if (field.equals("providerId")) {
+            for (String dependent : new String[]{"model", "reasoningLevel", "serviceTier", "permissionMode"}) change(dependent, "");
+            draft.add("sessionOptions", new JsonObject());
+        }
         if (field.equals("model")) { change("reasoningLevel", ""); change("serviceTier", ""); }
         rebuildForm();
     }
@@ -188,15 +243,13 @@ public final class StationScreen extends SettingsFormScreen {
         // The answer is queued even when it has already failed, so the form never rebuilds while it is being built.
         defaults.thenCompose(options -> {
             String provider = pinned.isBlank() ? AgentModels.text(options, "providerId") : pinned;
-            // As at spawn: the project's model is inherited only on the project's own provider.
-            String model = provider.equals(AgentModels.text(options, "providerId")) ? AgentModels.text(options, "model") : "";
             // Providers not set up on the station's machine show, but can't be chosen.
             return access.catalog(provider, "", machine).thenApply(result -> {
-                var copy = result.deepCopy(); copy.addProperty("stationCatalogProvider", provider); copy.addProperty("stationInheritedModel", model); return copy;
+                var copy = result.deepCopy(); copy.addProperty("stationCatalogProvider", provider); copy.add("stationProjectDefaults", options); return copy;
             });
         }).whenComplete((result, error) -> Minecraft.getInstance().schedule(() -> {
             if (!key.equals(catalogKey)) return; loadingCatalog = false;
-            if (error == null) { catalog = result; effectiveProvider = AgentModels.text(result, "stationCatalogProvider"); inheritedModel = AgentModels.text(result, "stationInheritedModel"); }
+            if (error == null) { catalog = result; effectiveProvider = AgentModels.text(result, "stationCatalogProvider"); projectDefaults = AgentModels.object(result, "stationProjectDefaults"); }
             else feedback = Errors.couldNot("load models", error);
             if (minecraft != null && minecraft.gui.screen() == this) rebuildForm();
         }));

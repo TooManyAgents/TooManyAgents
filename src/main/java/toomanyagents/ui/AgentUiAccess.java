@@ -75,6 +75,10 @@ public interface AgentUiAccess {
     CompletableFuture<JsonObject> timelineTurnSummaryDetails(String agentId, JsonObject query);
     CompletableFuture<Void> checkBody(String agentId);
     CompletableFuture<Void> interrupt(String agentId);
+    /** Sets a started agent's own options, such as Antigravity's Mode, by option id; it takes them at its next turn. */
+    CompletableFuture<Void> agentOptions(String agentId, JsonObject sessionOptions);
+    /** Remembers options picked for a provider's new agents, as a draft picks them. */
+    CompletableFuture<Void> rememberAgentOptions(String providerId, JsonObject sessionOptions);
     /** Puts back the blocks a world agent changed in its latest turn: {undone, left}. */
     CompletableFuture<JsonObject> undo(String agentId);
     CompletableFuture<Void> remove(String agentId, boolean archiveThread);

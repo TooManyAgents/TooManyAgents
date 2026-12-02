@@ -270,6 +270,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
         int viewport = listBottom() - TOP;
         scroll = Math.clamp(scroll, 0, Math.max(0, layout.bottom() - TOP + 4 - viewport));
         g.enableScissor(0, CLIP, w, listBottom());
+        int listHits = hits.size();
         if (text > 0) for (var header : layout.headers()) headerRow(g, header, header.y() - scroll, w, text * (sorting < 1 ? u : 1), mouseX, mouseY);
         Row hovered = null;
         drawnY.clear();
@@ -284,6 +285,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
             agentRow(g, row, y, w, e, text * (moving ? Math.abs(1 - 2 * u) : 1), over, keys, mouseX, mouseY, now);
         }
         g.disableScissor();
+        clipHits(listHits, CLIP, listBottom());
         if (layout.rows().isEmpty() && text > 0) label(g, "No agents here", 8, TOP + 20, alpha(DIM, text), type(), false);
         if (layout.bottom() - TOP > viewport && text > 0) {
             int thumb = Math.max(14, viewport * viewport / (layout.bottom() - TOP));
@@ -637,6 +639,15 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
         }
         result.add("rows", rows);
         return result;
+    }
+
+    /** The scrolled list's hits take clicks only where the list shows, so rows under the header or footer don't. */
+    private void clipHits(int from, int top, int bottom) {
+        for (int i = hits.size() - 1; i >= from; i--) {
+            var hit = hits.get(i);
+            if (hit.y1() <= top || hit.y0() >= bottom) hits.remove(i);
+            else hits.set(i, new Hit(hit.x0(), Math.max(top, hit.y0()), hit.x1(), Math.min(bottom, hit.y1()), hit.action()));
+        }
     }
 
     @Override public boolean mouseClicked(double x, double y, int button) {

@@ -124,6 +124,8 @@ final class SideChatAccess implements AgentUiAccess {
     @Override public CompletableFuture<Void> remove(String id, boolean archiveThread) { return unsupported(); }
     @Override public CompletableFuture<Void> archiveConversation(String id, boolean archived) { return unsupported(); }
     @Override public CompletableFuture<JsonObject> createSideChat(String id, String anchorText, long sourceSeqEnd) { return unsupported(); }
+    @Override public CompletableFuture<Void> agentOptions(String id, JsonObject sessionOptions) { return unsupported(); }
+    @Override public CompletableFuture<Void> rememberAgentOptions(String providerId, JsonObject sessionOptions) { return unsupported(); }
     @Override public CompletableFuture<JsonElement> sideChat(String id, String sideChatId, String op, JsonObject arguments) { return unsupported(); }
     private static <T> CompletableFuture<T> unsupported() { return CompletableFuture.failedFuture(new UnsupportedOperationException("Not in a side chat")); }
 

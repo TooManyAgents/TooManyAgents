@@ -18,12 +18,29 @@ final class AgentModels {
         return result;
     }
 
+    /** The most access these modes allow without going past the one wanted, or blank, as the plugin fits a spawn's mode. */
+    static String atMost(String wanted, List<String> modes) {
+        var order = List.of("accept-edits", "auto", "full");
+        for (int i = order.indexOf(wanted); i >= 0; i--) if (modes.contains(order.get(i))) return order.get(i);
+        return "";
+    }
+
     static String permissionLabel(String mode) {
         return switch (mode) {
             case "accept-edits" -> "Ask for extra access";
             case "auto" -> "Approve for me";
             case "full" -> "Full access";
             default -> mode;
+        };
+    }
+
+    /** What a mode lets the agent do, as BB's app says it. */
+    static String permissionDescription(String mode) {
+        return switch (mode) {
+            case "accept-edits" -> "Edits inside the workspace apply on their own. Anything beyond it asks you first.";
+            case "auto" -> "Requests are reviewed for you in the same workspace sandbox. Risky ones can still come to you.";
+            case "full" -> "No sandbox and no approvals. The agent can run anything on your computer.";
+            default -> "";
         };
     }
 
@@ -141,6 +158,13 @@ final class AgentModels {
         return models.stream().filter(item -> text(item, "model").equals(model)).findFirst().orElseGet(JsonObject::new);
     }
 
+    /** The agent's own options, such as Antigravity's Mode, that the chosen model offers. */
+    JsonArray sessionOptions() { return array(selected(), "sessionOptions"); }
+
+    /** An On or Off option the model keeps as it is, and why its other side can't be chosen. */
+    static boolean fixed(JsonObject option) { return text(option, "type").equals("boolean") && option.has("fixed") && option.get("fixed").getAsBoolean(); }
+    static final String FIXED = "This model doesn't let you change it.";
+
     List<String> efforts() {
         var result = new ArrayList<String>();
         for (var item : array(selected(), "supportedReasoningEfforts")) result.add(text(item.getAsJsonObject(), "reasoningEffort"));
@@ -148,10 +172,14 @@ final class AgentModels {
     }
 
     private void normalizeEffort() {
+        if (!efforts().contains(effort)) effort = defaultEffort();
+    }
+
+    /** The chosen model's own reasoning, else its first, else blank. */
+    String defaultEffort() {
         var choices = efforts();
-        if (choices.contains(effort)) return;
         String preferred = text(selected(), "defaultReasoningEffort");
-        effort = choices.contains(preferred) ? preferred : choices.isEmpty() ? "" : choices.getFirst();
+        return choices.contains(preferred) ? preferred : choices.isEmpty() ? "" : choices.getFirst();
     }
 
     static String text(JsonObject object, String key) {
