@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 final class ChatAttachments {
     private static final long MAX_BYTES = 5 * 1024 * 1024;
     private static final boolean MAC = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac");
+    private static final boolean WINDOWS = System.getProperty("os.name", "").startsWith("Windows");
 
     static boolean isImage(Path path) {
         var name = path.getFileName();
@@ -90,10 +91,13 @@ final class ChatAttachments {
             throw new Errors.Told("Unsupported image format.");
     }
 
-    /** What the macOS clipboard holds besides text: copied files (Finder) or image data (Preview, browsers). */
+    /** What the clipboard holds besides text: copied files (Finder, Explorer) or image data (a screenshot, browsers). */
     record Pasted(List<Path> files, String image) {}
 
-    /** Finder and browsers put bare file names or a URL beside the real files or image; other text is just text. */
+    /**
+     * Finder and browsers put bare file names or a URL beside the real files or image; other text is just text.
+     * Windows puts no text beside copied files or a screenshot, and reading its clipboard is too slow to try for text.
+     */
     static boolean mayHoldFiles(String clipboard) {
         String value = clipboard.strip();
         if (value.isEmpty()) return true;
@@ -128,15 +132,38 @@ final class ChatAttachments {
         }
         """;
 
+    // Windows PowerShell, which every Windows has, for the same reason. The image's path comes in TMA_IMAGE. A browser's
+    // PNG keeps the transparency its bitmap loses.
+    private static final String CLIPBOARD = """
+        [Console]::OutputEncoding = [Text.Encoding]::UTF8
+        Add-Type -AssemblyName System.Windows.Forms
+        $files = [Windows.Forms.Clipboard]::GetFileDropList()
+        if ($files.Count) { foreach ($file in $files) { 'file' + [char]9 + $file }; exit }
+        $png = [Windows.Forms.Clipboard]::GetData('PNG')
+        if ($png -is [IO.MemoryStream]) { [IO.File]::WriteAllBytes($env:TMA_IMAGE, $png.ToArray()); 'image'; exit }
+        $image = [Windows.Forms.Clipboard]::GetImage()
+        if ($image -eq $null) { 'none'; exit }
+        $image.Save($env:TMA_IMAGE, [Drawing.Imaging.ImageFormat]::Png)
+        'image'
+        """;
+
     static Pasted pasteboard() throws Exception {
-        if (!MAC) return new Pasted(List.of(), null);
+        if (!MAC && !WINDOWS) return new Pasted(List.of(), null);
         Path image = temporaryImage(".png");
         Path output = Files.createTempFile("too-many-agents-pasteboard-", ".txt");
         boolean keep = false;
         try {
-            Process process = new ProcessBuilder("/usr/bin/osascript", "-l", "JavaScript", "-e", PASTEBOARD, image.toString())
-                .redirectOutput(output.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
-            if (!process.waitFor(5, TimeUnit.SECONDS)) {
+            // Encoded, since a command line can't carry the script's quotes and line breaks to PowerShell as written.
+            var reader = MAC ? new ProcessBuilder("/usr/bin/osascript", "-l", "JavaScript", "-e", PASTEBOARD, image.toString())
+                : new ProcessBuilder(Path.of(System.getenv().getOrDefault("SystemRoot", "C:\\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe").toString(),
+                    "-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand",
+                    java.util.Base64.getEncoder().encodeToString(CLIPBOARD.getBytes(java.nio.charset.StandardCharsets.UTF_16LE)));
+            reader.environment().put("TMA_IMAGE", image.toString());
+            Process process = reader.redirectOutput(output.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            // PowerShell waits on an open input.
+            process.getOutputStream().close();
+            // PowerShell's first start after the computer does can take seconds.
+            if (!process.waitFor(MAC ? 5 : 15, TimeUnit.SECONDS)) {
                 process.destroyForcibly();
                 process.waitFor();
                 throw new Errors.Told("Could not read the clipboard.");
