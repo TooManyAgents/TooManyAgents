@@ -65,7 +65,6 @@ final class AgentActions {
     private int windowTicks, walkedAt;
     private Vec3 windowStart;
     private BlockPos walkingTo;
-    private BlockPos openedDoor;
     private BlockState original;
     private boolean mining;
     private boolean travelled;
@@ -128,7 +127,7 @@ final class AgentActions {
         this.tabComplete = tabComplete;
         hands = new AgentHands(mob, mode);
         flight = new Flight(mob);
-        // Paths may go through wooden doors; walking opens them (useDoors). They may cross water, and steering floats
+        // Paths may go through wooden doors; walking opens them (Doorways). They may cross water, and steering floats
         // the body up (GameAccess.steer). A body swims about half as fast as it walks, so a block of water costs as three
         // of land, and a walk goes a dry way round when that is not much longer. Land beside water costs as other land,
         // where vanilla's mobs keep off it. A species that keeps out of water or swims cheaper keeps its own cost.
@@ -1233,7 +1232,6 @@ final class AgentActions {
         if (path != null && !path.isDone() && !level.hasChunkAt(path.getNextNodePos())) throw error("path_enters_unloaded_chunk");
         if (path != null && !path.isDone() && !level.isPositionEntityTicking(path.getNextNodePos())) throw error("path_leaves_simulated_chunks");
         mob.getLookControl().setLookAt(target.x,target.y,target.z,30,30);
-        useDoors(path);
         GameAccess.steer(mob, Gait.travel(mob));
         climb();
         travelled = true;
@@ -1320,39 +1318,6 @@ final class AgentActions {
         for (var entity : level.getEntities(mob, box, entity -> entity.isAlive() && (entity.canBeCollidedWith(/*? if >=1.21.6 {*/ mob /*?}*/) || entity.isPushable())))
             return text + ": " + entity.getName().getString() + " is in the way";
         return text;
-    }
-
-    // Goes through a door as a player does: opens it on reaching it and shuts it once through.
-    private void useDoors(net.minecraft.world.level.pathfinder.Path path) {
-        var level = (ServerLevel) mob.level();
-        boolean onPath = path != null && !path.isDone();
-        if (openedDoor != null && mob.position().distanceToSqr(Vec3.atBottomCenterOf(openedDoor)) > 2.25 && !(onPath && path.getNextNodePos().equals(openedDoor))) {
-            var state = level.getBlockState(openedDoor);
-            if (state.getBlock() instanceof net.minecraft.world.level.block.DoorBlock door && door.isOpen(state)) door.setOpen(mob, level, state, openedDoor, false);
-            openedDoor = null;
-        }
-        if (!onPath) return;
-        for (var cell : List.of(path.getNextNodePos(), mob.blockPosition())) {
-            var state = level.getBlockState(cell);
-            if (!(state.getBlock() instanceof net.minecraft.world.level.block.DoorBlock door) || mob.position().distanceToSqr(Vec3.atBottomCenterOf(cell)) > 2.25) continue;
-            if (!door.isOpen(state)) {
-                if (!net.minecraft.world.level.block.DoorBlock.isWoodenDoor(state) || !level.mayInteract(hands, cell)) return;
-                Compat.swing(mob, InteractionHand.MAIN_HAND);
-                door.setOpen(mob, level, state, cell, true);
-                if (openedDoor == null) openedDoor = cell.immutable();
-                state = level.getBlockState(cell);
-            }
-            // Walk the open gap beside the door's leaf rather than the cell's middle, so wider bodies fit.
-            var shape = state.getCollisionShape(level, cell);
-            if (shape.isEmpty()) return;
-            var axis = shape.max(Direction.Axis.X) - shape.min(Direction.Axis.X) < 0.5
-                ? Direction.Axis.X : Direction.Axis.Z;
-            double low = shape.min(axis) < 0.01 ? shape.max(axis) : 0, high = shape.min(axis) < 0.01 ? 1 : shape.min(axis);
-            double middle = cell.get(axis) + (low + high) / 2;
-            if (axis == Direction.Axis.X) mob.setPos(middle, mob.getY(), mob.getZ());
-            else mob.setPos(mob.getX(), mob.getY(), middle);
-            return;
-        }
     }
 
     /**
@@ -1692,11 +1657,10 @@ final class AgentActions {
         }
     }
 
-    // A vanilla jump's rise, tick by tick. Pillaring replays it instead of timing a real jump,
-    // so every body clears the block, whatever its jump, gravity or AI.
-    private static final double[] JUMP = {0.42, 0.333, 0.248, 0.165, 0.083};
-
-    /** One block of a pillar at cell, under the body: rise as a jump does, set the block underfoot once the feet clear it, land on it. True once landed. */
+    /**
+     * One block of a pillar at cell, under the body: rise as a jump does, set the block underfoot once the feet clear it, land on it. True once landed.
+     * It replays a player's jump (Doorways.JUMP) instead of timing a real one, so every body clears the block, whatever its jump, gravity or AI.
+     */
     private boolean pillarStep(BlockPos cell, BlockState block) {
         var level = (ServerLevel) mob.level();
         mob.getNavigation().stop();
@@ -1722,12 +1686,12 @@ final class AgentActions {
             Building.set(level, hands, cell, block, hands.mode().creative);
             placed = true;
         }
-        if (lift < JUMP.length) { mob.setDeltaMovement(0, JUMP[lift++] * liftScale, 0); return false; }
+        if (lift < Doorways.JUMP.length) { mob.setDeltaMovement(0, Doorways.JUMP[lift++] * liftScale, 0); return false; }
         if (!placed) { lift = -1; throw error("pillar_blocked_overhead: you couldn't rise above " + at(cell)); }
         if (mob.onGround()) { lift = -1; return true; }
         // Settle onto the block; this lands flying and floating bodies too.
         mob.setDeltaMovement(0, -0.2, 0);
-        if (++lift > JUMP.length + 40) { lift = -1; throw error("pillar_did_not_land on " + at(cell)); }
+        if (++lift > Doorways.JUMP.length + 40) { lift = -1; throw error("pillar_did_not_land on " + at(cell)); }
         return false;
     }
 

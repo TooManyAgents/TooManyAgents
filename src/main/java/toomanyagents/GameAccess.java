@@ -2607,6 +2607,7 @@ final class GameAccess {
         mob.getMoveControl().tick();
         Gait.set(mob, pace);
         mob.getLookControl().tick(); mob.getJumpControl().tick();
+        Doorways.walk(mob);
     }
 
     // Mob.stopInPlace, keeping the body's motion: 26.3's also zeroes it, which takes a standing body off the ground
