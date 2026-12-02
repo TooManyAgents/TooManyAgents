@@ -10,6 +10,7 @@ assemble any platform's runtime.
     <platform>.zip              the rest of each platform's runtime, chiefly Node
     runtime.json                what the JAR says about them
 """
+import base64
 import hashlib
 import json
 import os
@@ -103,6 +104,29 @@ def _foreign(path, pin):
     return False
 
 
+def _executables(directory, pin):
+    """The runtime's executable files, as an install on macOS or Linux marks them: what each package's archive marks
+    executable, the commands its package.json names, and Node. They are read from the archives npm installed from, not
+    from the files, since Windows keeps no file modes and a runtime built there must still run everywhere."""
+    npm_cache = subprocess.run([_npm(), 'config', 'get', 'cache'], capture_output=True, encoding='utf-8', check=True)
+    content = Path(npm_cache.stdout.strip()) / '_cacache/content-v2'
+    found = {node_name(pin)} if pin['os'] != 'win32' else set()
+    for place, package in json.loads((directory / 'package-lock.json').read_text(encoding='utf-8'))['packages'].items():
+        if not place or not (directory / place).is_dir():
+            continue
+        # A bundled package has no integrity of its own: it came in its parent's archive.
+        if 'integrity' in package:
+            algorithm, digest = package['integrity'].split()[0].split('-', 1)
+            digest = base64.b64decode(digest).hex()
+            with tarfile.open(content / algorithm / digest[:2] / digest[2:4] / digest[4:]) as archive:
+                found.update(f'{place}/{member.name.split("/", 1)[1]}' for member in archive
+                             if member.isfile() and member.mode & stat.S_IXUSR)
+        found.update(f'{place}/{command}' for command in package.get('bin', {}).values())
+    if pin['os'] == 'darwin':
+        found.add(f'node_modules/node-pty/prebuilds/darwin-{pin["cpu"]}/spawn-helper')
+    return sorted(path for path in found if (directory / path).is_file())
+
+
 def _fingerprint(name):
     digest = hashlib.sha256(name.encode())
     for path in INPUTS:
@@ -134,7 +158,9 @@ def assemble(name=None):
     done = subprocess.run(command, cwd=directory, capture_output=True, encoding='utf-8', errors='replace')
     if done.returncode != 0:
         raise RuntimeError('npm could not install BB: ' + (done.stderr.strip().splitlines() or ['unknown error'])[-1])
-    shutil.rmtree(directory / 'node_modules/.bin', ignore_errors=True)
+    # npm links packages' commands into .bin folders: symlinks, which go below, but on Windows script files.
+    for commands in [path for path in (directory / 'node_modules').rglob('.bin') if path.is_dir()]:
+        shutil.rmtree(commands)
     for path in sorted((directory / 'node_modules').rglob('*'), reverse=True):
         if path.is_symlink() or path.is_file() and _foreign(path.relative_to(directory), pin):
             path.unlink()
@@ -147,6 +173,7 @@ def assemble(name=None):
     _extract_node(_node_archive(pin, pinned['node']), pin, directory)
     if not (directory / 'node_modules/bb-app/dist/bb-app.js').is_file():
         raise RuntimeError('The installed bb-app package has no dist/bb-app.js.')
+    (WORK / f'{name}.executables.json').write_text(json.dumps(_executables(directory, pin)))
     stamp.write_text(fingerprint)
     return directory
 
@@ -155,8 +182,10 @@ def _zip(path, directory, names):
     pending = path.with_name(path.name + '.part')
     with zipfile.ZipFile(pending, 'w', zipfile.ZIP_DEFLATED) as output:
         for name in names:
-            # A fixed date keeps the archive, and so the runtime's id, the same for the same files.
+            # A fixed date keeps the archive, and so the runtime's id, the same for the same files, and so does a
+            # fixed system: Python records Windows' on Windows and Unix's elsewhere.
             info = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            info.create_system = 3
             info.compress_type = zipfile.ZIP_DEFLATED
             output.writestr(info, (directory / name).read_bytes())
     digest = hashlib.sha256(pending.read_bytes()).hexdigest()
@@ -175,11 +204,13 @@ def package():
     shutil.rmtree(output, ignore_errors=True)
     output.mkdir(parents=True)
 
-    def files(directory):
-        # A file's mode counts too, so a shared file is executable on every platform or none.
-        return {path.relative_to(directory).as_posix(): (hashlib.sha256(path.read_bytes()).digest(), path.stat().st_mode & stat.S_IXUSR)
+    executables = {name: json.loads((WORK / f'{name}.executables.json').read_text()) for name in directories}
+
+    def files(directory, executable):
+        # Whether a file is executable counts too, so a shared file is executable on every platform or none.
+        return {path.relative_to(directory).as_posix(): (hashlib.sha256(path.read_bytes()).digest(), path.relative_to(directory).as_posix() in executable)
                 for path in directory.rglob('*') if path.is_file()}
-    contents = {name: files(directory) for name, directory in directories.items()}
+    contents = {name: files(directory, set(executables[name])) for name, directory in directories.items()}
     first, *others = contents.values()
     common = sorted(name for name, content in first.items() if all(other.get(name) == content for other in others))
     some = next(iter(directories.values()))
@@ -191,7 +222,7 @@ def package():
         platforms[name] = {
             'id': f'{bb_version()}-{digest[:12]}', 'label': pinned['platforms'][name]['label'],
             # Zip readers drop Unix permissions, so whoever extracts the archives restores these.
-            'executables': sorted(path for path, (_, executable) in contents[name].items() if executable),
+            'executables': executables[name],
         }
     manifest.write_text(json.dumps({'platforms': platforms, 'source': source}, indent=2) + '\n', newline='\n')
     return output
