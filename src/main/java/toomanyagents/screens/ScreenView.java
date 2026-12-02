@@ -33,9 +33,14 @@ import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.GlTexture;
 import java.util.Optional;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.RenderPipelines;
+import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL30;
 //?} else {
 /*import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import java.nio.IntBuffer;
@@ -1456,16 +1461,26 @@ final class ScreenView implements ScreenBrowser.View {
         void updateMipmaps() {
             if (!mipmapsStale) return;
             //? if >=26.3 {
-            // Each level is drawn from the one above, filtered linearly: the average of four texels, as OpenGL generates them.
-            var device = RenderSystem.getDevice();
-            var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-            for (int level = 1; level < levels.length; level++)
-                try (var pass = device.createCommandEncoder().createRenderPass(() -> location + " mipmap", levels[level], Optional.empty())) {
-                    RenderSystem.bindDefaultUniforms(pass);
-                    pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.TRACY_BLIT));
-                    pass.setUniform("InSampler", levels[level - 1], sampler);
-                    pass.draw(3, 1, 0, 0);
-                }
+            if (texture instanceof GlTexture gl) {
+                // OpenGL's views are only a level range set on the texture itself, so a pass would draw into a level
+                // outside the range it samples, an incomplete framebuffer to strict drivers such as AMD's. The driver makes them.
+                GlStateManager._bindTexture(gl.glId());
+                // The range is left as the last view sampled set it.
+                GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_BASE_LEVEL, 0);
+                GlStateManager._texParameter(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, levels.length - 1);
+                GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+            } else {
+                // Each level is drawn from the one above, filtered linearly: the average of four texels, as OpenGL generates them.
+                var device = RenderSystem.getDevice();
+                var sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+                for (int level = 1; level < levels.length; level++)
+                    try (var pass = device.createCommandEncoder().createRenderPass(() -> location + " mipmap", levels[level], Optional.empty())) {
+                        RenderSystem.bindDefaultUniforms(pass);
+                        pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.TRACY_BLIT));
+                        pass.setUniform("InSampler", levels[level - 1], sampler);
+                        pass.draw(3, 1, 0, 0);
+                    }
+            }
             //?} else {
             /*GlStateManager._bindTexture(getId());
             GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
