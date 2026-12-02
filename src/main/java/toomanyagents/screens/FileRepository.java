@@ -118,10 +118,12 @@ public final class FileRepository {
 
     private Config config(Budget budget) throws IOException {
         var user = userConfig(ConfinedFiles.grant(Path.of(System.getProperty("user.home"))), budget, watches);
+        var system = systemConfig(budget);
         var defaults = new Config();
         // Only these data-only settings can affect comparisons. User helpers/includes never reach JGit.
         for (String key : List.of("autocrlf", "eol", "filemode")) {
             String value = user.getString("core", null, key);
+            if (value == null) value = system.getString("core", null, key);
             if (value != null) defaults.setString("core", null, key, value);
         }
         var config = new Config(defaults);
@@ -773,6 +775,57 @@ public final class FileRepository {
             note("Settings from included Git config files are not loaded, so ignore rules and line endings may differ from Git.");
         return user;
     }
+
+    /**
+     * Git for Windows' installer sets core.autocrlf in its system file, so a clone has CRLF files and no setting of its
+     * own. Read as data like the user's files, and only on Windows, where the installer puts it. Not watched: the
+     * periodic reconcile reads it again.
+     */
+    private static Config systemConfig(Budget budget) throws IOException {
+        Path file = systemConfigFile();
+        if (file == null || file.getParent() == null || file.getFileName() == null) return new Config();
+        try {
+            var content = ConfinedFiles.read(ConfinedFiles.grant(file.getParent()), file.getFileName().toString());
+            if (content.bytes() == null) { note("The system Git configuration exceeds 2 MB, so it is not loaded."); return new Config(); }
+            budget.bytes(content.bytes().length);
+            var system = new Config();
+            system.fromText(text(content.bytes()));
+            return system;
+        } catch (InterruptedIOException | Limit stop) { throw stop; }
+        catch (NoSuchFileException | java.nio.file.NotDirectoryException missing) { return new Config(); }
+        catch (IOException | org.eclipse.jgit.errors.ConfigInvalidException | IllegalArgumentException unreadable) {
+            note("The system Git configuration " + file + " can't be read, so its line ending settings are not used.");
+            return new Config();
+        }
+    }
+
+    /** Where Git for Windows keeps its system file, found as Git itself would without running it. */
+    private static Path systemConfigFile() {
+        if (!com.sun.jna.Platform.isWindows()) return null;
+        String disabled = System.getenv("GIT_CONFIG_NOSYSTEM");
+        if (disabled != null && List.of("1", "true", "yes", "on").contains(disabled.strip().toLowerCase(Locale.ROOT))) return null;
+        try {
+            String named = System.getenv("GIT_CONFIG_SYSTEM");
+            if (named != null && !named.isEmpty()) return local(named) ? Path.of(named) : null;
+            String path = System.getenv("PATH");
+            if (path != null) for (String entry : path.split(java.io.File.pathSeparator)) {
+                // Only local folders: looking in a network folder could wait on the network.
+                if (!local(entry) || !Files.isRegularFile(Path.of(entry, "git.exe"))) continue;
+                Path folder = Path.of(entry).normalize();
+                String name = folder.getFileName() == null ? "" : folder.getFileName().toString().toLowerCase(Locale.ROOT);
+                Path parent = folder.getParent();
+                // <prefix>\cmd, <prefix>\bin or <prefix>\mingw64\bin.
+                if (name.equals("bin") && parent != null && parent.getFileName() != null
+                    && parent.getFileName().toString().toLowerCase(Locale.ROOT).matches("mingw(32|64)|clangarm64|ucrt64")) parent = parent.getParent();
+                else if (!name.equals("cmd") && !name.equals("bin")) continue;
+                return parent == null ? null : parent.resolve("etc").resolve("gitconfig");
+            }
+            String programs = System.getenv("ProgramFiles");
+            return programs != null && local(programs) ? Path.of(programs, "Git", "etc", "gitconfig") : null;
+        } catch (java.nio.file.InvalidPathException invalid) { return null; }
+    }
+
+    private static boolean local(String path) { return path.matches("[A-Za-z]:\\\\[^\"<>|?*:]*"); }
 
     private static String userGitDirectory(ConfinedFiles.Root home) {
         String xdg = System.getenv("XDG_CONFIG_HOME");
