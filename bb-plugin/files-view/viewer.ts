@@ -71,6 +71,7 @@ const bytes = (content: Content) =>
   Uint8Array.from(atob(content.base64 ?? ""), (c) => c.charCodeAt(0));
 const text = (content: Content) =>
   new TextDecoder("utf-8", { fatal: true }).decode(bytes(content));
+const lf = (source: string) => source.replace(/\r\n/g, "\n");
 const imageType = (path: string) =>
   ({
     png: "image/png",
@@ -1263,14 +1264,17 @@ function mount(element: HTMLElement, state: State) {
           next.tooLarge || old.tooLarge ? { ...next, tooLarge: true } : next,
           "Binary or unavailable diff",
         );
-      } else if (before === after) {
+      } else if (lf(before) === lf(after)) {
         const label = old.deleted
           ? "Empty file added"
           : next.deleted
             ? "Empty file deleted"
-            : "No text changes";
+            : before === after
+              ? "No text changes"
+              : "Only line endings changed";
         row.content.append(el("div", "fv-empty-diff", label));
         if (
+          before === after &&
           !old.deleted &&
           !next.deleted &&
           row.change.kind === "modified" &&
@@ -1283,6 +1287,8 @@ function mount(element: HTMLElement, state: State) {
           ...lineOptions(path),
           diffStyle: split ? "split" : "unified",
           disableFileHeader: true,
+          // A Windows checkout's CRLF lines would otherwise all differ from the LF lines Git stores.
+          parseDiffOptions: { stripTrailingCr: true },
           onPostRender: (_host, instance, phase) => {
             if (
               phase === "unmount" ||
