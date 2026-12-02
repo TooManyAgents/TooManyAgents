@@ -70,7 +70,7 @@ final class HtmlPages {
     static FilePages.Opened page(FilePages.Opened files) throws IOException {
         String open = FilePages.query(URI.create(files.url())).getOrDefault("open", "");
         if (!open.matches("(?i).+\\.html?")) throw new Errors.Told("Not an HTML file.");
-        if (hidden(open)) throw new Errors.Told("Hidden files can't be shown.");
+        if (files.remote() != null ? hidden(open) : ConfinedFiles.hidden(files.root(), open)) throw new Errors.Told("Hidden files can't be shown.");
         String fragment = URI.create(files.url()).getRawFragment();
         fragment = fragment == null ? "" : "#" + fragment;
         var remote = files.remote();
@@ -229,7 +229,7 @@ final class HtmlPages {
                 : access.root() == null ? CompletableFuture.failedFuture(new IOException("This page has no file access."))
                 : FilePages.submit(() -> {
                     var content = ConfinedFiles.read(access.root(), FilePages.path(url).toString());
-                    if (hidden(content.info().relative())) throw new IOException("Hidden files aren't served.");
+                    if (ConfinedFiles.hidden(access.root(), content.info().relative())) throw new IOException("Hidden files aren't served.");
                     if (content.bytes() == null) throw new IOException("This file is too large to show.");
                     var real = Path.of(content.info().path());
                     watch(access, real.toString(), modified(real));

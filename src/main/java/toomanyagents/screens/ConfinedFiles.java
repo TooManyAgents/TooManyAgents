@@ -76,8 +76,13 @@ public final class ConfinedFiles {
     /** Entries are in directory order; {@code truncated} means there were more than requested. */
     public record Listing(Info info, List<Entry> entries, boolean truncated) {}
 
-    /** A link's kind is the link itself; resolve it with {@link #info}. */
-    public record Entry(String name, Kind kind) {}
+    /**
+     * A link's kind is the link itself; resolve it with {@link #info}. {@code hidden} is a dot name or, on Windows,
+     * where folders such as AppData are hidden by attribute instead, the hidden or system attribute.
+     */
+    public record Entry(String name, Kind kind, boolean hidden) {
+        Entry(String name, Kind kind) { this(name, kind, name.startsWith(".")); }
+    }
 
     /** The request resolved outside the root. The message names only the requested path. */
     public static final class OutsideRoot extends FileSystemException {
@@ -192,6 +197,21 @@ public final class ConfinedFiles {
         }
     }
 
+    /** Whether a name on the way from the root to {@code relative} is hidden, as {@link Entry#hidden} tells. */
+    public static boolean hidden(Root root, String relative) throws IOException {
+        String walked = "";
+        for (String part : relative.split("/")) {
+            if (part.isEmpty()) continue;
+            if (part.startsWith(".")) return true;
+            walked = walked.isEmpty() ? part : walked + "/" + part;
+            if (Platform.isWindows()) try (var handle = openInside(root, walked)) {
+                checkInside(root, walked, handle);
+                if (handle.hidden()) return true;
+            } catch (NoSuchFileException missing) { /* Nothing there to hide; the caller's own read says so. */ }
+        }
+        return false;
+    }
+
     /** A regular file's bytes, up to {@link #MAX_BYTES}. */
     public static Content read(Root root, String path) throws IOException {
         int limit = MAX_BYTES;
@@ -216,7 +236,7 @@ public final class ConfinedFiles {
             for (int i = 0; i < entries.size(); i++) {
                 var entry = entries.get(i);
                 // Some filesystems don't report a type; ask for it through a checked child handle instead.
-                if (entry.kind() == null) entries.set(i, new Entry(entry.name(), childKind(root, info.path(), entry.name())));
+                if (entry.kind() == null) entries.set(i, new Entry(entry.name(), childKind(root, info.path(), entry.name()), entry.hidden()));
             }
             checkInside(root, path, handle);
             boolean truncated = entries.size() > maxEntries;
@@ -254,7 +274,7 @@ public final class ConfinedFiles {
             var entries = cursor.next(max);
             for (int i = 0; i < entries.size(); i++) {
                 var entry = entries.get(i);
-                if (entry.kind() == null) entries.set(i, new Entry(entry.name(), childKind(root, found.path(), entry.name())));
+                if (entry.kind() == null) entries.set(i, new Entry(entry.name(), childKind(root, found.path(), entry.name()), entry.hidden()));
             }
             checkInside(root, path, handle);
             return new DirectoryBatch(found, List.copyOf(entries), cursor.done());
@@ -351,6 +371,9 @@ public final class ConfinedFiles {
         default byte[] readLink(String name) throws IOException {
             throw new IOException("Symbolic link comparison is unavailable on this platform");
         }
+
+        /** Hidden by attribute rather than by name. */
+        default boolean hidden() throws IOException { return false; }
 
         /** Reads to the end or to {@code limit + 1} bytes, so the caller can tell the file was larger. */
         byte[] read(int limit) throws IOException;
@@ -716,6 +739,15 @@ public final class ConfinedFiles {
             return new Stamp(size(), info.LastWriteTime.getValue(), false);
         }
 
+        @Override
+        public boolean hidden() throws IOException {
+            var info = new WinBase.FILE_BASIC_INFO();
+            if (!Kernel32.INSTANCE.GetFileInformationByHandleEx(handle, WinBase.FileBasicInfo, info.getPointer(),
+                new WinDef.DWORD(info.size()))) throw windowsError(requested, Kernel32.INSTANCE.GetLastError());
+            info.read();
+            return windowsHidden(info.FileAttributes);
+        }
+
         /**
          * The link itself is opened, never its target, and must be this folder's child. The text is the substitute name
          * without its \??\ prefix and with / separators, as Git for Windows reads it. Git adds a junction as a folder,
@@ -803,8 +835,9 @@ public final class ConfinedFiles {
                             int length = buffer.getInt(offset + 60);
                             if (length < 0 || offset + 68L + length > buffer.size()) throw new IOException("Invalid directory record");
                             var name = new String(buffer.getCharArray(offset + 68, length / 2));
+                            int attributes = buffer.getInt(offset + 56);
                             if (!name.equals(".") && !name.equals(".."))
-                                pending.add(new Entry(name, windowsKind(buffer.getInt(offset + 56), buffer.getInt(offset + 64))));
+                                pending.add(new Entry(name, windowsKind(attributes, buffer.getInt(offset + 64)), name.startsWith(".") || windowsHidden(attributes)));
                             if (next == 0) break;
                             if (next < 68 || offset + next + 68 > buffer.size()) throw new IOException("Invalid directory record");
                             offset += next;
@@ -821,6 +854,10 @@ public final class ConfinedFiles {
         public void close() {
             Kernel32.INSTANCE.CloseHandle(handle);
         }
+    }
+
+    private static boolean windowsHidden(int attributes) {
+        return (attributes & (WinNT.FILE_ATTRIBUTE_HIDDEN | WinNT.FILE_ATTRIBUTE_SYSTEM)) != 0;
     }
 
     /** Symlinks and junctions are links. Other reparse points (cloud placeholders, dedup) behave as files or folders. */

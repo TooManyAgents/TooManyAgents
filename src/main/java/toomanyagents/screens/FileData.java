@@ -161,7 +161,7 @@ final class FileData implements AutoCloseable {
                         catch (IOException unavailable) { /* A broken link lists as a link. */ }
                     }
                     item.addProperty("kind", kind.name().toLowerCase(Locale.ROOT));
-                    item.addProperty("hidden", entry.name().startsWith("."));
+                    item.addProperty("hidden", entry.hidden());
                     item.addProperty("ignored", entry.name().equals(".git") || (listing.rules() != null && listing.rules().ignored(child, kind == ConfinedFiles.Kind.DIRECTORY)));
                     entries.add(item);
                 }

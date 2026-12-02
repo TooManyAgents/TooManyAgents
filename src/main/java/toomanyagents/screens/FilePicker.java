@@ -106,7 +106,9 @@ final class FilePicker {
         ".#######."};
     enum Focus { NONE, PATH, LIST }
     /** A link is one that leads outside this folder, so its kind is unknown here. */
-    record Row(String name, boolean directory, boolean link) {}
+    record Row(String name, boolean directory, boolean link, boolean hidden) {
+        Row(String name, boolean directory, boolean link) { this(name, directory, link, name.startsWith(".")); }
+    }
     record Box(int x, int y, int width, int height) {
         boolean contains(double px, double py) { return px >= x && py >= y && px < x + width && py < y + height; }
     }
@@ -256,16 +258,16 @@ final class FilePicker {
 
     /** A link within the folder lists as what it leads to. Others stay links, opened only if the player chooses them. */
     private static Row row(ConfinedFiles.Root root, ConfinedFiles.Entry entry) throws InterruptedIOException {
-        if (entry.kind() != ConfinedFiles.Kind.LINK) return new Row(entry.name(), entry.kind() == ConfinedFiles.Kind.DIRECTORY, false);
-        try { return new Row(entry.name(), ConfinedFiles.info(root, entry.name()).kind() == ConfinedFiles.Kind.DIRECTORY, false); }
+        if (entry.kind() != ConfinedFiles.Kind.LINK) return new Row(entry.name(), entry.kind() == ConfinedFiles.Kind.DIRECTORY, false, entry.hidden());
+        try { return new Row(entry.name(), ConfinedFiles.info(root, entry.name()).kind() == ConfinedFiles.Kind.DIRECTORY, false, entry.hidden()); }
         catch (InterruptedIOException cancelled) { throw cancelled; }
-        catch (IOException outside) { return new Row(entry.name(), false, true); }
+        catch (IOException outside) { return new Row(entry.name(), false, true, entry.hidden()); }
     }
 
     /** Applies Show hidden files, keeping the chosen row if it is still shown. */
     private void filter() {
         String chosen = selected >= 0 && selected < shown.size() ? shown.get(selected).name() : null;
-        shown = hidden ? all : all.stream().filter(row -> !row.name().startsWith(".")).toList();
+        shown = hidden ? all : all.stream().filter(row -> !row.hidden()).toList();
         selected = -1;
         if (chosen != null) for (int i = 0; i < shown.size(); i++) if (shown.get(i).name().equals(chosen)) selected = i;
         if (selected < 0 || !shown.get(selected).directory()) action = null;
@@ -555,7 +557,8 @@ final class FilePicker {
 
     /**
      * Completes the last name in the path field from that folder's listing. Hidden names complete when shown or when
-     * the typed name starts with a dot. The player's own typing is the intent to look there.
+     * the typed name starts with a dot, and Windows' hidden ones such as AppData once any of the name is typed. The
+     * player's own typing is the intent to look there.
      */
     private void complete() {
         String text = field.toString();
@@ -580,7 +583,7 @@ final class FilePicker {
             Row only = null;
             int count = 0;
             for (var row : result.rows()) {
-                if (!includeHidden && row.name().startsWith(".")) continue;
+                if (!includeHidden && row.hidden() && (row.name().startsWith(".") || prefix.isEmpty())) continue;
                 if (!row.name().regionMatches(true, 0, prefix, 0, prefix.length())) continue;
                 if (count++ == 0) { shared = row.name(); only = row; }
                 else while (!row.name().startsWith(shared)) shared = shared.substring(0, shared.length() - 1);
