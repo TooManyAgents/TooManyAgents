@@ -52,6 +52,8 @@ final class FilePages {
         var cause = Errors.cause(failure);
         if (cause instanceof ConfinedFiles.OutsideRoot) return "Outside this folder.";
         if (cause instanceof java.nio.file.NotDirectoryException) return "Not a folder.";
+        // Reading a folder, as through a link to one: said, not logged, since every refresh asks again.
+        if (cause instanceof java.nio.file.FileSystemException e && "not a file".equals(e.getReason())) return "Not a file.";
         if (cause instanceof TimeoutException) return "Timed out.";
         if (cause instanceof ConfinedGitObjects.ObjectLimit) return "Too large to show.";
         if (cause instanceof CancellationException || cause instanceof java.io.InterruptedIOException) return fallback;

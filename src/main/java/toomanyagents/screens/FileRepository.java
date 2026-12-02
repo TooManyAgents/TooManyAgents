@@ -121,7 +121,7 @@ public final class FileRepository {
         var system = systemConfig(budget);
         var defaults = new Config();
         // Only these data-only settings can affect comparisons. User helpers/includes never reach JGit.
-        for (String key : List.of("autocrlf", "eol", "filemode")) {
+        for (String key : List.of("autocrlf", "eol", "filemode", "symlinks")) {
             String value = user.getString("core", null, key);
             if (value == null) value = system.getString("core", null, key);
             if (value != null) defaults.setString("core", null, key, value);
@@ -221,8 +221,12 @@ public final class FileRepository {
                     }
                     String filter = value(attributes.get("filter"));
                     String notice = filter == null ? null : "Shown without Git filters";
-                    var actual = workingHash(path, attributes, config, budget, "lfs".equals(filter));
-                    boolean modeChanged = old.mode() == FileMode.SYMLINK.getBits()
+                    // Without core.symlinks, Git checks a link out as a file holding its target and compares its bytes.
+                    boolean placeholder = old.mode() == FileMode.SYMLINK.getBits()
+                        && !config.getBoolean("core", null, "symlinks", !com.sun.jna.Platform.isWindows());
+                    var actual = placeholder ? workingHash(path, Map.of(), new Config(), budget, false)
+                        : workingHash(path, attributes, config, budget, "lfs".equals(filter));
+                    boolean modeChanged = (old.mode() == FileMode.SYMLINK.getBits() && !placeholder)
                         || (config.getBoolean("core", null, "filemode", !com.sun.jna.Platform.isWindows())
                             && (old.mode() == FileMode.EXECUTABLE_FILE.getBits()) != actual.executable());
                     if ("lfs".equals(filter)) {

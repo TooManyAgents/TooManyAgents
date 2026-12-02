@@ -716,6 +716,43 @@ public final class ConfinedFiles {
             return new Stamp(size(), info.LastWriteTime.getValue(), false);
         }
 
+        /**
+         * The link itself is opened, never its target, and must be this folder's child. The text is the substitute name
+         * without its \??\ prefix and with / separators, as Git for Windows reads it. Git adds a junction as a folder,
+         * so only symbolic links are read.
+         */
+        @Override
+        public byte[] readLink(String name) throws IOException {
+            if (name.isEmpty() || name.equals(".") || name.equals("..") || name.matches(".*[\\\\/:].*")) throw new NoSuchFileException(name);
+            String parent = realPath();
+            String expected = parent.endsWith("\\") ? parent + name : parent + "\\" + name;
+            var link = Kernel32.INSTANCE.CreateFile("\\\\?\\" + expected, WinNT.FILE_READ_ATTRIBUTES,
+                WinNT.FILE_SHARE_READ | WinNT.FILE_SHARE_WRITE | WinNT.FILE_SHARE_DELETE, null, WinNT.OPEN_EXISTING,
+                WinNT.FILE_FLAG_BACKUP_SEMANTICS | WinNT.FILE_FLAG_OPEN_REPARSE_POINT | 0x00100000 | 0x00010000 /* SECURITY_SQOS_PRESENT, SECURITY_IDENTIFICATION */,
+                null);
+            if (WinBase.INVALID_HANDLE_VALUE.equals(link)) throw windowsError(name, Kernel32.INSTANCE.GetLastError());
+            var held = new WindowsHandle(link, name);
+            try (var buffer = new Memory(16 * 1024)) { // MAXIMUM_REPARSE_DATA_BUFFER_SIZE
+                if (!expected.equals(held.realPath())) throw new OutsideRoot(name);
+                var count = new IntByReference();
+                if (!Kernel32.INSTANCE.DeviceIoControl(link, 0x000900A8 /* FSCTL_GET_REPARSE_POINT */, null, 0, buffer, (int) buffer.size(), count, null)) {
+                    int error = Kernel32.INSTANCE.GetLastError();
+                    throw error == 4390 /* ERROR_NOT_A_REPARSE_POINT */ ? new FileSystemException(name, null, "not a link") : windowsError(name, error);
+                }
+                // REPARSE_DATA_BUFFER: the tag at 0, then the substitute name's offset and length in bytes at 8 and
+                // 10, into a PathBuffer at 20, after the symlink's Flags.
+                if (buffer.getInt(0) != WinNT.IO_REPARSE_TAG_SYMLINK) throw new FileSystemException(name, null, "not a link");
+                int names = 20, offset = buffer.getShort(8) & 0xffff, length = buffer.getShort(10) & 0xffff;
+                if (length % 2 != 0 || names + offset + length > count.getValue()) throw new IOException("Invalid link data");
+                String target = new String(buffer.getCharArray(names + offset, length / 2));
+                if (target.startsWith("\\??\\") || target.startsWith("\\\\?\\")) {
+                    target = target.substring(4);
+                    if (target.regionMatches(true, 0, "UNC\\", 0, 4)) target = "\\" + target.substring(3);
+                }
+                return target.replace('\\', '/').getBytes(StandardCharsets.UTF_8);
+            } finally { held.close(); }
+        }
+
         @Override
         public int readAt(long offset, byte[] bytes) throws IOException {
             if (!Windows.PATHS.SetFilePointerEx(handle, offset, null, 0))
