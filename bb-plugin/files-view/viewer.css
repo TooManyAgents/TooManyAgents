@@ -13,6 +13,11 @@
 .files-view * {
   box-sizing: border-box;
 }
+/* The tree's own :host rule asks for light and dark, so a light system theme lit it. A page's rule for the host
+   outranks the host's own. */
+.files-view file-tree-container {
+  color-scheme: dark;
+}
 .files-view button,
 .files-view input,
 .files-view select {
