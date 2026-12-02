@@ -169,6 +169,8 @@ def take_lock(path, message, *, record=False):
 # Keeps a launched process running after the command that launched it returns, without a console window of its own on Windows.
 DETACHED = ({'creationflags': subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
             if sys.platform == 'win32' else {'start_new_session': True})
+# What stopping a process by force does. Windows has no signal a detached JVM can catch: os.kill ends it at once.
+FORCE = 'ending pid {pid} without saving' if sys.platform == 'win32' else 'sending SIGTERM to pid {pid}'
 
 
 def process_info(pid):
@@ -294,7 +296,7 @@ class Game:
             raise RuntimeError(f'The game refused {action}: {detail or failure.code}') from None
 
     def terminate(self):
-        """SIGTERM for an explicit --force only, after re-checking identity."""
+        """SIGTERM, or on Windows an end without saving, for an explicit --force only, after re-checking identity."""
         if not same_process(self.identity(), self.marker):
             raise RuntimeError(f'Process {self.pid} is no longer this client\'s game; not signalling it.')
         os.kill(self.pid, signal.SIGTERM)
@@ -520,7 +522,7 @@ class Supervisor:
             if not force:
                 raise RuntimeError(f'{failure}. The game is still running (pid {game.pid}); '
                                    'close it in game, or use tools/dev stop --force.') from None
-            self.say(f'{failure}; sending SIGTERM to pid {game.pid} (--force).')
+            self.say(f'{failure}; {FORCE.format(pid=game.pid)} (--force).')
             game.terminate()
         self.say(f'Waiting for Minecraft (pid {game.pid}) to save and exit...', phase='stopping')
         deadline = time.monotonic() + EXIT_TIMEOUT
@@ -923,7 +925,9 @@ def main(argv):
             sub.add_argument('--plugin', action='store_true',
                              help="rebuild and reinstall only the plugin, without compiling Java; the game keeps running as it is")
         if name == 'stop':
-            sub.add_argument('--force', action='store_true', help='SIGTERM the verified game process if it will not quit')
+            sub.add_argument('--force', action='store_true', help=(
+                'end the verified game process, without saving, if it will not quit' if sys.platform == 'win32'
+                else 'SIGTERM the verified game process if it will not quit'))
     args = parser.parse_args(argv)
     if args.command == 'targets':
         names, primary = artifacts.targets(), artifacts.primary_target()

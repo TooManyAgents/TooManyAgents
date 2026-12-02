@@ -25,7 +25,7 @@ import sys
 import time
 
 import artifacts
-from launcher import DETACHED, ROOT, CHECKOUT, process_info, same_process, take_lock, write_json
+from launcher import DETACHED, FORCE, ROOT, CHECKOUT, process_info, same_process, take_lock, write_json
 
 SERVERS = ROOT / 'run/servers'
 STATE_DIR = ROOT / 'run/dev/server'
@@ -248,8 +248,8 @@ def stop():
     except Closed:
         pass  # the server may close RCON before it replies to stop
     except (OSError, RuntimeError) as failure:
-        # A dedicated server saves on SIGTERM too.
-        say(f'RCON stop failed ({failure}); sending SIGTERM to pid {pid}.')
+        # A dedicated server saves on SIGTERM too, but on Windows the process just ends.
+        say(f'RCON stop failed ({failure}); {FORCE.format(pid=pid)}.')
         if same_process(state['game'], MARKER):
             os.kill(pid, signal.SIGTERM)
     say(f'Waiting for the server (pid {pid}) to save and exit...')
