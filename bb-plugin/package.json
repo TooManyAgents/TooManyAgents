@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-tma",
-  "version": "0.16.1",
+  "version": "0.16.2",
   "repository": "toomanyagents/toomanyagents",
   "private": true,
   "type": "module",
