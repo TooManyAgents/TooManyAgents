@@ -19,7 +19,6 @@ import argparse
 import importlib.util
 import json
 import math
-import re
 from pathlib import Path
 import shutil
 import statistics
@@ -32,6 +31,7 @@ from uuid import UUID
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from console import utf8_output  # noqa: E402
 from game_client import GameClient  # noqa: E402
+from launcher import recorded_target  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = ROOT / 'tools/eval-tasks'
@@ -51,6 +51,9 @@ class Game:
         self.client = client
         self.dir = ROOT / 'run/clients' / client
         if not self.dir.is_dir(): raise SystemExit(f'No client {client}; start it with tools/dev start {client}')
+        # The Minecraft version of its worlds, which tasks and cached worlds belong to.
+        self.minecraft = recorded_target(self.dir)
+        if not self.minecraft: raise SystemExit(f'Client {client} has not run a game yet; start it with tools/dev start {client}')
 
     def call(self, *args):
         done = subprocess.run([sys.executable, ROOT / 'tools/game', '--client', self.client, *args], capture_output=True, encoding='utf-8', errors='replace')
@@ -109,23 +112,17 @@ class Game:
         self.wait(lambda: self.check(f'execute if loaded {x} {y} {z}')[0], 60, f'chunks at {x} {y} {z}')
 
 
-def cached_world(seed):
-    return RESULTS / 'worlds' / f'{seed}-{minecraft_version()}'
+def cached_world(game, seed):
+    return RESULTS / 'worlds' / f'{seed}-{game.minecraft}'
 
 
-def minecraft_version():
-    """NeoForge 21.1.x runs Minecraft 1.21.1."""
-    major, minor = re.search(r"neoForge \{\s*version = '(\d+)\.(\d+)", (ROOT / 'build.gradle').read_text()).groups()
-    return f'1.{major}' + (f'.{minor}' if minor != '0' else '')
-
-
-def check_versions(tasks):
+def check_versions(tasks, games):
     """A task's positions were chosen by hand in one version's terrain; another version may generate different terrain."""
-    built = minecraft_version()
-    stale = [task.name for task in tasks if task.minecraft != built]
-    if stale:
-        raise SystemExit(f'This checkout builds Minecraft {built}, but these tasks were set up in another version: {", ".join(stale)}. '
-                         f'Rebuild the world, check each task\'s positions in it, then update its minecraft.')
+    for game in games:
+        stale = [task.name for task in tasks if task.minecraft != game.minecraft]
+        if stale:
+            raise SystemExit(f'Client {game.client} runs Minecraft {game.minecraft}, but these tasks were set up in another version: {", ".join(stale)}. '
+                             f'Use a client of that version, or rebuild the world, check each task\'s positions in it, then update its minecraft.')
 
 
 def load_tasks(names):
@@ -156,13 +153,13 @@ def build_worlds(game, tasks):
             game.load(*task.spawn)
             game.load(*task.player)
         game.leave()
-        shutil.rmtree(cached_world(seed), ignore_errors=True)
-        shutil.copytree(game.save(), cached_world(seed))
-        print(f'Cached world {seed} at {cached_world(seed)}')
+        shutil.rmtree(cached_world(game, seed), ignore_errors=True)
+        shutil.copytree(game.save(), cached_world(game, seed))
+        print(f'Cached world {seed} at {cached_world(game, seed)}')
 
 
 def fresh_world(game, seed, tick_rate=20):
-    cache = cached_world(seed)
+    cache = cached_world(game, seed)
     if not cache.is_dir(): raise RuntimeError('Build the worlds first: tools/eval world --client ' + game.client)
     world_id = str(UUID(json.loads((cache / 'too-many-agents/world.json').read_text(encoding='utf-8'))['id']))
     game.leave()
@@ -623,8 +620,8 @@ def main():
     if args.command == 'refresh': return refresh(args.path)
     if args.command == 'judge': return judge(args.path, args.thread, args.judged, args.note)
     tasks = load_tasks(args.tasks.split(',') if getattr(args, 'tasks', None) else None)
-    check_versions(tasks)
     games = [Game(client) for client in args.client.split(',')]
+    check_versions(tasks, games)
     if args.command == 'world': return build_worlds(games[0], tasks)
     out = RESULTS / f'{time.strftime("%Y%m%d-%H%M%S")}-{args.label}'
     out.mkdir(parents=True)
