@@ -312,8 +312,8 @@ final class ResourcePacks {
             boolean replacing = Files.exists(target, LinkOption.NOFOLLOW_LINKS), aside = false;
             try {
                 Packs.delete(old);
-                if (replacing) { Files.move(target, old, StandardCopyOption.ATOMIC_MOVE); aside = true; }
-                Files.move(fresh, target, StandardCopyOption.ATOMIC_MOVE);
+                if (replacing) { Packs.move(target, old); aside = true; }
+                Packs.move(fresh, target);
             } catch (IOException failure) {
                 // Until the installed version has moved aside it is still the one in place, and putting back would remove it.
                 if (aside) putBack(target, old, true);
@@ -354,7 +354,7 @@ final class ResourcePacks {
     private static void putBack(Path target, Path old, boolean replacing) {
         try {
             Packs.delete(target);
-            if (replacing && Files.exists(old, LinkOption.NOFOLLOW_LINKS)) Files.move(old, target, StandardCopyOption.ATOMIC_MOVE);
+            if (replacing && Files.exists(old, LinkOption.NOFOLLOW_LINKS)) Packs.move(old, target);
         } catch (IOException failure) {
             LOG.error("Couldn't put resource pack {} back as it was", target.getFileName(), failure);
         }

@@ -349,8 +349,8 @@ final class Packs {
         String failure;
         try {
             Files.createDirectories(target.getParent());
-            if (replacing) Files.move(target, previous, StandardCopyOption.ATOMIC_MOVE);
-            Files.move(fresh, target, StandardCopyOption.ATOMIC_MOVE);
+            if (replacing) move(target, previous);
+            move(fresh, target);
             failure = reload(server, id, true);
         } catch (IOException | RuntimeException swap) {
             kube.undo();
@@ -391,9 +391,9 @@ final class Packs {
             boolean back = Files.exists(previous, LinkOption.NOFOLLOW_LINKS);
             if ((back || !replacing) && Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
                 delete(fresh);
-                Files.move(target, fresh, StandardCopyOption.ATOMIC_MOVE);
+                move(target, fresh);
             }
-            if (back) Files.move(previous, target, StandardCopyOption.ATOMIC_MOVE);
+            if (back) move(previous, target);
         } catch (IOException failure) {
             LOG.error("Couldn't put pack {} back as it was", target.getFileName(), failure);
             return "The previous version couldn't be put back yet (" + PackChecks.message(failure) + "); it goes back at the next pack change, or when the world next opens.";
@@ -810,6 +810,27 @@ final class Packs {
                 return FileVisitResult.CONTINUE;
             }
         });
+    }
+
+    /**
+     * Moves a pack's folder to another name. Windows refuses while anything in the folder is open, such as a virus
+     * scanner's brief look, a folder window showing part of it or a sound the game streams from it, so there a refusal
+     * is tried again for a moment and one that lasts says why. Callers hold the game's own threads, so the wait stays
+     * under half a second.
+     */
+    static void move(Path from, Path to) throws IOException {
+        for (int wait = 25; ; wait *= 2) {
+            try { Files.move(from, to, StandardCopyOption.ATOMIC_MOVE); return; }
+            catch (java.nio.file.FileSystemException refused) {
+                // A missing folder or a taken name won't change by waiting, and elsewhere a refusal is about permissions.
+                if (java.io.File.separatorChar != '\\' || Files.exists(to, LinkOption.NOFOLLOW_LINKS)
+                    || !(refused instanceof java.nio.file.AccessDeniedException || refused.getClass() == java.nio.file.FileSystemException.class)) throw refused;
+                if (wait > 200) throw new IOException("a file in this pack is open in another program, such as a folder window showing it."
+                    + " Close that, then apply the pack again.", refused);
+                try { Thread.sleep(wait); }
+                catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw refused; }
+            }
+        }
     }
 
     /** Deletes what is left over, logging when it can't: what remains is cleared at the next pack change. */

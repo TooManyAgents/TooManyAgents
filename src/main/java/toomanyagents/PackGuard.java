@@ -122,9 +122,10 @@ public final class PackGuard {
     }
 
     /**
-     * Puts the pack's last clean version in its place, keeping the changed one aside in trying/; else it is to be turned
-     * off. The clean version is copied next to it first, so each step is a rename and an open that stops midway leaves
-     * the changed version in trying/, where recover finds it.
+     * Puts the pack's last clean version in its place, keeping the changed one aside in trying/; else, without a clean
+     * version or when the changed one can't be moved, it is to be turned off. The clean version is copied next to it
+     * first, so each step is a rename and an open that stops midway leaves the changed version in trying/, where recover
+     * finds it.
      */
     private static Revert revert(Path world, String name) throws IOException {
         var clean = clean(world, name);
@@ -137,9 +138,15 @@ public final class PackGuard {
         try { copy(clean, copy); }
         catch (IOException | RuntimeException failure) { Packs.discard(copy); throw failure; }
         Files.createDirectories(aside.getParent());
-        Files.move(pack, aside, StandardCopyOption.ATOMIC_MOVE);
-        try { Files.move(copy, pack, StandardCopyOption.ATOMIC_MOVE); }
-        catch (IOException failure) { Files.move(aside, pack, StandardCopyOption.ATOMIC_MOVE); throw failure; }
+        try { Packs.move(pack, aside); }
+        catch (IOException held) {
+            // The changed version is still in place as it was, and turning it off opens the world without it all the same.
+            Packs.discard(copy);
+            LOG.warn("Couldn't move pack {} aside to put its last clean version back, so it is turned off instead: {}", name, PackChecks.message(held));
+            return new Revert(name, true);
+        }
+        try { Packs.move(copy, pack); }
+        catch (IOException failure) { Packs.move(aside, pack); throw failure; }
         return new Revert(name, false);
     }
 
@@ -151,9 +158,9 @@ public final class PackGuard {
         if (Files.exists(pack, LinkOption.NOFOLLOW_LINKS)) {
             Packs.delete(copy);
             Files.createDirectories(copy.getParent());
-            Files.move(pack, copy, StandardCopyOption.ATOMIC_MOVE);
+            Packs.move(pack, copy);
         }
-        Files.move(aside, pack, StandardCopyOption.ATOMIC_MOVE);
+        Packs.move(aside, pack);
         Packs.discard(copy);
     }
 
