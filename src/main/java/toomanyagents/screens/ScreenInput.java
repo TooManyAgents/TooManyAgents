@@ -912,7 +912,11 @@ public final class ScreenInput {
         //return down(InputConstants.KEY_F3);
     }
 
-    static boolean shortcut(int mods) { return (mods & (net.minecraft.client.input.InputQuirks.ON_OSX ? Keys.MOD_SUPER : InputConstants.MOD_CONTROL)) != 0; }
+    /** Off macOS, Ctrl with Alt is no shortcut, as in the game's own text fields: Windows reports AltGr, which types ą or @, as both. */
+    static boolean shortcut(int mods) {
+        if (net.minecraft.client.input.InputQuirks.ON_OSX) return (mods & Keys.MOD_SUPER) != 0;
+        return (mods & InputConstants.MOD_CONTROL) != 0 && (mods & Keys.MOD_ALT) == 0;
+    }
 
     private static int awtButton(int button) {
         return switch (button) {
