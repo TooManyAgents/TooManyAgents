@@ -649,10 +649,13 @@ public final class ConfinedFiles {
         }
     };
 
+    /** EndOfFile, and the Directory flag. */
+    private record Standard(long size, boolean directory) {}
+
     private static final class WindowsHandle implements Handle {
         private final WinNT.HANDLE handle;
         private final String requested;
-        private WinBase.FILE_STANDARD_INFO standard;
+        private Standard standard;
 
         WindowsHandle(WinNT.HANDLE handle, String requested) {
             this.handle = handle;
@@ -675,14 +678,18 @@ public final class ConfinedFiles {
             return real.substring(4);
         }
 
-        private WinBase.FILE_STANDARD_INFO standard() throws IOException {
+        /**
+         * FILE_STANDARD_INFO, read at its own offsets. JNA's struct maps its one-byte BOOLEANs to four-byte ints, so
+         * DeletePending took in Directory and every folder read as deleted.
+         */
+        private Standard standard() throws IOException {
             if (standard == null) {
-                var info = new WinBase.FILE_STANDARD_INFO();
-                if (!Kernel32.INSTANCE.GetFileInformationByHandleEx(handle, WinBase.FileStandardInfo, info.getPointer(),
-                    new WinDef.DWORD(info.size()))) throw windowsError(requested, Kernel32.INSTANCE.GetLastError());
-                info.read();
-                if (info.DeletePending) throw new NoSuchFileException(requested);
-                standard = info;
+                try (var info = new Memory(24)) {
+                    if (!Kernel32.INSTANCE.GetFileInformationByHandleEx(handle, WinBase.FileStandardInfo, info, new WinDef.DWORD(info.size())))
+                        throw windowsError(requested, Kernel32.INSTANCE.GetLastError());
+                    if (info.getByte(20) != 0) throw new NoSuchFileException(requested);
+                    standard = new Standard(info.getLong(8), info.getByte(21) != 0);
+                }
             }
             return standard;
         }
@@ -691,12 +698,12 @@ public final class ConfinedFiles {
         public Kind kind() throws IOException {
             // FILE_TYPE_DISK = 1: anything else (a pipe, console or device) isn't a file we show.
             if (Kernel32.INSTANCE.GetFileType(handle) != 1) return Kind.OTHER;
-            return standard().Directory ? Kind.DIRECTORY : Kind.FILE;
+            return standard().directory() ? Kind.DIRECTORY : Kind.FILE;
         }
 
         @Override
         public long size() throws IOException {
-            return standard().EndOfFile.getValue();
+            return standard().size();
         }
 
         @Override
