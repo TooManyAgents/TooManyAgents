@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import subprocess
+import sys
 
 # BB's CLI against the development BB the eval's client uses.
 BB = str(Path(__file__).resolve().parents[1] / 'bb')
@@ -110,7 +111,7 @@ def vitals(game, agent):
 def deaths(game, agent):
     """Times the agent died during its run, from what the game told it."""
     thread = game.call('get', agent)['threadId']
-    log = subprocess.run([BB, 'thread', 'log', thread, '--json', '--all'], capture_output=True, encoding='utf-8', errors='replace').stdout
+    log = subprocess.run([sys.executable, BB, 'thread', 'log', thread, '--json', '--all'], capture_output=True, encoding='utf-8', errors='replace').stdout
     return sum('You died: ' in json.dumps(event['data'].get('input')) for event in json.loads(log)
                if event['type'].startswith('client/') and (event.get('data') or {}).get('input'))
 

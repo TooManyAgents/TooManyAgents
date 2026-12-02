@@ -53,7 +53,7 @@ class Game:
         if not self.dir.is_dir(): raise SystemExit(f'No client {client}; start it with tools/dev start {client}')
 
     def call(self, *args):
-        done = subprocess.run([ROOT / 'tools/game', '--client', self.client, *args], capture_output=True, encoding='utf-8', errors='replace')
+        done = subprocess.run([sys.executable, ROOT / 'tools/game', '--client', self.client, *args], capture_output=True, encoding='utf-8', errors='replace')
         if done.returncode: raise RuntimeError(f'tools/game {args[0]} failed: {done.stderr.strip()}')
         return json.loads(done.stdout)
 
@@ -180,7 +180,7 @@ def fresh_world(game, seed, tick_rate=20):
 
 def bb(*args):
     # The development BB the eval's client uses, not a BB installed on this computer.
-    done = subprocess.run([str(ROOT / 'tools/bb'), *args], capture_output=True, encoding='utf-8', errors='replace')
+    done = subprocess.run([sys.executable, str(ROOT / 'tools/bb'), *args], capture_output=True, encoding='utf-8', errors='replace')
     if done.returncode: raise RuntimeError(f'bb {" ".join(args[:2])} failed: {done.stdout.strip()} {done.stderr.strip()}')
     return done.stdout
 

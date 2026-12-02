@@ -75,7 +75,7 @@ class Visit:
         if dev_server.running():
             return
         for _ in range(3):
-            started = subprocess.run([str(TOOLS / 'dev'), 'server', 'start', '--target', self.target], capture_output=True, encoding='utf-8', errors='replace')
+            started = subprocess.run([sys.executable, str(TOOLS / 'dev'), 'server', 'start', '--target', self.target], capture_output=True, encoding='utf-8', errors='replace')
             # Others' edits landing mid-build make the build start over.
             if 'Sources changed during the build' not in started.stderr:
                 break
