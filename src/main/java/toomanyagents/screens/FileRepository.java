@@ -187,8 +187,10 @@ public final class FileRepository {
                     else try {
                         byte[] target = ConfinedFiles.readLink(scope, path);
                         budget.bytes(target.length);
-                        ObjectId actual;
-                        try (var formatter = new ObjectInserter.Formatter()) { actual = formatter.idFor(Constants.OBJ_BLOB, target); }
+                        // Hashed here: JGit's own SHA1 reads the system Git config by running git.
+                        var sha1 = Constants.newMessageDigest();
+                        sha1.update(("blob " + target.length + "\0").getBytes(StandardCharsets.US_ASCII));
+                        ObjectId actual = ObjectId.fromRaw(sha1.digest(target));
                         if (old.mode() != FileMode.SYMLINK.getBits() || !actual.equals(old.id()))
                             changes.add(new Change(path, "modified", "Symbolic link"));
                     } catch (InterruptedIOException cancelled) { throw cancelled; }
