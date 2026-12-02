@@ -30,9 +30,10 @@ final class ChatAttachments {
         } catch (IllegalArgumentException ignored) { return null; }
     }
 
+    /** A Windows path has no quotes in it, and its backslashes are separators the agent should read as written. */
     static String fileText(Path path) {
         String value = path.toAbsolutePath().normalize().toString();
-        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+        return "\"" + (WINDOWS ? value : value.replace("\\", "\\\\").replace("\"", "\\\"")) + "\"";
     }
 
     private static Path temporaryImage(String suffix) throws IOException {
