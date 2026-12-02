@@ -183,6 +183,7 @@ public final class ScreenInput {
 
     private static void frame(float partialTick) {
         var mc = Minecraft.getInstance();
+        textInput(mc);
         ScreenDrawing.frame(opened != null ? opened : pressed != null ? pressed : aim != null ? aim.view : null);
         if (opened != null) {
             if (mc.gui.screen() instanceof ScreenGui gui && gui.view == opened) openFrame(mc, gui);
@@ -203,6 +204,14 @@ public final class ScreenInput {
         }
         hover();
         lookAway(eye, look);
+    }
+
+    /** On 26.3 typed text arrives only while text input is on, which vanilla turns on just for its own fields. */
+    private static void textInput(Minecraft mc) {
+        //? if >=26.3 {
+        if (typing != null && typing(typing)) mc.textInputManager().startTextInput(ScreenInput.class);
+        else mc.textInputManager().stopTextInput(ScreenInput.class);
+        //?}
     }
 
     /**

@@ -31,6 +31,10 @@ public final class ScreenDiagnostics {
         result.add("helpers", helpers);
         var mc = Minecraft.getInstance();
         result.addProperty("windowActive", mc.isWindowActive());
+        //? if >=26.3 {
+        // Typed text reaches the game only while this is on.
+        result.addProperty("textInput", org.lwjgl.sdl.SDLKeyboard.SDL_TextInputActive(mc.getWindow().handle()));
+        //?}
         result.addProperty("mouseGrabbed", mc.mouseHandler.isMouseGrabbed());
         if (mc.player != null) {
             var player = new JsonObject();
