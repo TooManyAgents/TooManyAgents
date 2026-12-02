@@ -1750,7 +1750,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         paragraph(text,color,replyVersion,inset,contentWidth-24-inset);
     }
 
-    private void paragraph(String text,int color,long replyVersion,int inset,int wrapWidth) {
+    private void paragraph(String raw,int color,long replyVersion,int inset,int wrapWidth) {
+        String text=lineBreaks(raw);
         font.getSplitter().splitLines(text,wrapWidth,net.minecraft.network.chat.Style.EMPTY,true,(style,start,end)-> {
             String copy=text.substring(start,end);
             String visible=copy.endsWith("\n") || copy.endsWith(" ")?copy.substring(0,copy.length()-1):copy;
@@ -1758,6 +1759,9 @@ public final class AgentChatScreen extends PlainInputScreen {
                 end==text.length() && !copy.endsWith("\n")?copy+"\n":copy));
         });
     }
+
+    /** Windows output ends its lines with \r\n, and Minecraft draws a \r as a glyph rather than breaking there. */
+    private static String lineBreaks(String text) { return text.indexOf('\r') < 0 ? text : text.replace("\r\n", "\n").replace('\r', '\n'); }
 
     private void markdown(String text, int color, long replyVersion, int inset, int wrapWidth) {
         appendMarkdown(ChatMarkdown.layout(font,textPixels(),text,wrapWidth,chatImages,maxImageHeight()),color,replyVersion,inset);
@@ -1877,7 +1881,8 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     /** Long output reads a page at a time; a diff colors what it added and removed. */
-    private void pagedOutput(String id, String text, int inset, int width, boolean diff) {
+    private void pagedOutput(String id, String raw, int inset, int width, boolean diff) {
+        String text = lineBreaks(raw);
         int page = 8000, offset = Math.clamp(outputOffsets.getOrDefault(id, 0), 0, Math.max(0, text.length() - 1));
         if (offset > 0) disclosure("↑ Previous output", () -> changeExpansion(() -> outputOffsets.put(id, Math.max(0, offset - page))), inset);
         String shown = text.substring(offset, Math.min(text.length(), offset + page));
