@@ -970,7 +970,10 @@ public final class FileRepository {
     }
 
     private static Content display(String path, byte[] bytes, long size, String notice) {
-        for (byte value : bytes) if (value == 0) return new Content(path, null, size, "Binary file");
+        // Windows tools write UTF-16 text with a byte order mark, whose ASCII has a zero in every other byte. The page decodes it.
+        boolean utf16 = bytes.length % 2 == 0 && bytes.length >= 2
+            && ((bytes[0] == (byte) 0xff && bytes[1] == (byte) 0xfe) || (bytes[0] == (byte) 0xfe && bytes[1] == (byte) 0xff));
+        if (!utf16) for (byte value : bytes) if (value == 0) return new Content(path, null, size, "Binary file");
         return new Content(path, bytes, size, notice);
     }
 

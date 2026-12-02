@@ -69,8 +69,17 @@ const el = <K extends keyof HTMLElementTagNameMap>(
 };
 const bytes = (content: Content) =>
   Uint8Array.from(atob(content.base64 ?? ""), (c) => c.charCodeAt(0));
-const text = (content: Content) =>
-  new TextDecoder("utf-8", { fatal: true }).decode(bytes(content));
+const text = (content: Content) => {
+  const data = bytes(content);
+  // Windows tools such as PowerShell write UTF-16 with a byte order mark.
+  const encoding =
+    data[0] === 0xff && data[1] === 0xfe
+      ? "utf-16le"
+      : data[0] === 0xfe && data[1] === 0xff
+        ? "utf-16be"
+        : "utf-8";
+  return new TextDecoder(encoding, { fatal: true }).decode(data);
+};
 const lf = (source: string) => source.replace(/\r\n/g, "\n");
 const imageType = (path: string) =>
   ({
