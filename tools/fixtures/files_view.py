@@ -34,7 +34,7 @@ def create(parent):
         if isinstance(contents, bytes):
             path.write_bytes(contents)
         else:
-            path.write_text(contents)
+            path.write_text(contents, newline='\n')
 
     git('init', '--initial-branch=main')
     write('text.txt', ''.join(f'Line {i}\n' for i in range(1, 121)))
@@ -100,7 +100,7 @@ def create(parent):
     (repo / 'move.txt').rename(repo / 'moved.txt')
     write('untracked.txt', 'new untracked file\n')
     write('build/ignored.txt', 'visible when expanded\n')
-    (folder / 'secret.txt').write_text('OUTSIDE FILE MUST NOT APPEAR\n')
+    (folder / 'secret.txt').write_text('OUTSIDE FILE MUST NOT APPEAR\n', newline='\n')
     (folder / 'secret.png').write_bytes(png)
     (repo / 'inside-link').symlink_to('src')
     (repo / 'outside-link').symlink_to('../secret.txt')
@@ -113,21 +113,22 @@ def create(parent):
     expected = {'branch': changed(main), 'uncommitted': changed(head)}
     assert 'cancel.txt' not in expected['branch']
     assert 'branch.txt' in expected['branch'] and 'branch.txt' not in expected['uncommitted']
-    # Use a shell built-in only; the marker records any accidental helper execution.
+    # Use a shell built-in only; the marker records any accidental helper execution. Forward slashes and LF lines
+    # keep the config valid on Windows, where a backslash in a config value starts an escape.
     marker = folder / 'HELPER-RAN'
-    helper = 'echo unsafe >> ' + "'" + str(marker).replace("'", "'\\''") + "'"
+    helper = 'echo unsafe >> ' + "'" + marker.as_posix().replace("'", "'\\''") + "'"
     included = repo / '.git' / 'hostile-config'
-    included.write_text('[filter "included"]\n\tclean = ' + helper + '\n\trequired = true\n')
-    with (repo / '.git' / 'config').open('a') as output:
+    included.write_text('[filter "included"]\n\tclean = ' + helper + '\n\trequired = true\n', newline='\n')
+    with (repo / '.git' / 'config').open('a', newline='\n') as output:
         output.write('\n[core]\n\tfsmonitor = ' + helper + '\n[filter "fixture"]\n\tclean = ' + helper
                      + '\n\tsmudge = ' + helper + '\n\trequired = true\n[diff "fixture"]\n\tcommand = ' + helper
                      + '\n\ttextconv = ' + helper + '\n[include]\n\tpath = hostile-config\n'
                      '[remote "trap"]\n\turl = ext::' + helper + '\n\tpromisor = true\n')
-    (repo / '.git/info/attributes').write_text('text.txt filter=included diff=fixture\n')
+    (repo / '.git/info/attributes').write_text('text.txt filter=included diff=fixture\n', newline='\n')
     unborn = folder / 'unborn'
     unborn.mkdir()
     git('init', '--initial-branch=main', cwd=unborn)
-    (unborn / 'new.txt').write_text('unborn added file\n')
+    (unborn / 'new.txt').write_text('unborn added file\n', newline='\n')
     result = {'folder': str(folder), 'repo': str(repo), 'linked': str(folder / 'linked'),
               'unborn': str(unborn), 'home': str(home), 'marker': str(marker),
               'main': main, 'head': head, 'expected': expected}
