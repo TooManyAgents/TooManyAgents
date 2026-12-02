@@ -26,7 +26,7 @@ final class FileWatches {
     private static final int MAX_GROUPS = 32, MAX_SUBSCRIPTIONS = 64, MAX_INPUTS = 512, MAX_EVENTS = 256;
     private static final Semaphore THREADS = new Semaphore(MAX_GROUPS);
     private static final int CONTENT = 1, STRUCTURE = 2, GIT = 4, RULES = 8, ALL = 15;
-    private static final boolean MAC = System.getProperty("os.name", "").startsWith("Mac");
+    private static final boolean MAC = System.getProperty("os.name", "").startsWith("Mac"), WINDOWS = com.sun.jna.Platform.isWindows();
     private static final ScheduledExecutorService LOOP = Executors.newSingleThreadScheduledExecutor(r -> daemon(r, "screen-file-watches"));
     // All maps belong to LOOP. Native callbacks see only immutable snapshots and bounded dirty bits.
     private static final Map<ScreenView.Access, Subscription> subscriptions = new HashMap<>();
@@ -181,12 +181,15 @@ final class FileWatches {
             for (var input : sub.inputs) {
                 // One recursive stream covers verified directories inside the viewed root, including .git.
                 // This shares notifications only; each interest retains its original grant and cancellation identity.
-                String path = MAC && Path.of(input.directory).startsWith(Path.of(sub.access.root().path()))
-                    ? sub.access.root().path() : input.directory;
-                // A global config or missing ancestor .git must not recursively watch the whole home/volume.
-                if (MAC && !path.equals(sub.access.root().path()) && Path.of(sub.access.root().path()).startsWith(Path.of(path))) {
+                // On Windows it also leaves folders inside the root renamable: a watched folder's handle locks those above it.
+                boolean inside = Path.of(input.directory).startsWith(Path.of(sub.access.root().path()));
+                String path = (MAC || WINDOWS) && inside ? sub.access.root().path() : input.directory;
+                // A global config or missing ancestor .git must not recursively watch the whole home/volume, nor on
+                // Windows hold a watch thread for every folder up to the drive.
+                if ((MAC || WINDOWS) && !path.equals(sub.access.root().path()) && Path.of(sub.access.root().path()).startsWith(Path.of(path))) {
                     continue; // These rare broad ancestor changes are reconciled quietly every 30 seconds.
                 }
+                if (WINDOWS && inside) path = "*" + path; // Kept apart from a one-folder watch of the same folder.
                 if (!desired.containsKey(path) && desired.size() >= MAX_GROUPS) { sub.limited = true; continue; }
                 desired.computeIfAbsent(path, ignored -> new ArrayList<>()).add(new Target(sub, input));
             }
@@ -198,7 +201,7 @@ final class FileWatches {
         for (var entry : desired.entrySet()) {
             var group = groups.get(entry.getKey());
             if (group == null) {
-                group = new Group(entry.getKey());
+                group = new Group(entry.getKey().startsWith("*") ? entry.getKey().substring(1) : entry.getKey(), entry.getKey().startsWith("*"));
                 groups.put(entry.getKey(), group);
                 group.targets = List.copyOf(entry.getValue());
                 group.start();
@@ -265,11 +268,12 @@ final class FileWatches {
 
     private static final class Group {
         final String path;
+        final boolean tree;
         final AtomicBoolean stopped = new AtomicBoolean(), restartQueued = new AtomicBoolean();
         volatile List<Target> targets = List.of();
         volatile WatchService service;
         volatile boolean running;
-        Group(String path) { this.path = path; }
+        Group(String path, boolean tree) { this.path = path; this.tree = tree; }
         void start() {
             if (stopped.get() || running) return;
             if (!THREADS.tryAcquire()) { targets.forEach(t -> t.subscription.limited = true); return; }
@@ -311,7 +315,10 @@ final class FileWatches {
                 service = watch;
                 if (stopped.get()) return;
                 Path directory = Path.of(path);
-                directory.register(watch, StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_DELETE, StandardWatchEventKinds.ENTRY_MODIFY);
+                var kinds = new WatchEvent.Kind<?>[] { StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_DELETE, StandardWatchEventKinds.ENTRY_MODIFY };
+                // Events then name paths below the root, so they match interests as the Mac stream's do.
+                if (tree) directory.register(watch, kinds, com.sun.nio.file.ExtendedWatchEventModifier.FILE_TREE);
+                else directory.register(watch, kinds);
                 event(path, true, true);
                 while (!stopped.get()) {
                     var key = watch.take();
