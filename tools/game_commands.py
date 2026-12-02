@@ -7,10 +7,12 @@ from pathlib import Path
 import sys
 import urllib.error
 from urllib.parse import quote
+from console import utf8_output
 from game_client import GameClient, game_directory
 
 
 def main():
+    utf8_output()
     parser = argparse.ArgumentParser(description=__doc__)
     target = parser.add_mutually_exclusive_group()
     target.add_argument('--client', help='Managed development client ID')

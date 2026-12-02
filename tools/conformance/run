@@ -8,6 +8,9 @@
 """
 import argparse
 from conformance import Game, api, compare, print_coverage, run
+from console import utf8_output
+
+utf8_output()
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument('cases', nargs='*', help='areas or AREA/CASE names; default all')

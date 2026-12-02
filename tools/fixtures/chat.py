@@ -206,7 +206,7 @@ REQUEST, REQUEST_MENTIONS = mentioned(
 
 
 def fixture():
-    reply = (FOLDER / 'reply.md').read_text()
+    reply = (FOLDER / 'reply.md').read_text(encoding='utf-8')
     rows = [
         system('Provisioned thread', 'thread-provisioning', turn=None, detail='Preparing workspace\nGenerated title (1s)'),
         message('user', REQUEST, mentions=REQUEST_MENTIONS,

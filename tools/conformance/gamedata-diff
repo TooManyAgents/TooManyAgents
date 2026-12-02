@@ -14,6 +14,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from conformance import Game, run_script, ROOT  # noqa: E402
+from console import utf8_output  # noqa: E402
 
 DATA = ROOT / 'bb-plugin/node_modules/minecraft-data/minecraft-data/data'
 TABLES = ['blocks', 'blockCollisionShapes', 'items', 'foods', 'enchantments', 'effects', 'attributes', 'entities', 'particles',
@@ -21,8 +22,8 @@ TABLES = ['blocks', 'blockCollisionShapes', 'items', 'foods', 'enchantments', 'e
 
 
 def minecraft_data(version, table):
-    folder = json.loads((DATA / 'dataPaths.json').read_text())['pc'][version][table]
-    return json.loads((DATA / folder / f'{table}.json').read_text()), folder.split('/')[-1]
+    folder = json.loads((DATA / 'dataPaths.json').read_text(encoding='utf-8'))['pc'][version][table]
+    return json.loads((DATA / folder / f'{table}.json').read_text(encoding='utf-8')), folder.split('/')[-1]
 
 
 def game_tables(client):
@@ -30,7 +31,7 @@ def game_tables(client):
     game = Game(client)
     run_script(game, "await fs.writeFile('gamedata.json', JSON.stringify(__mcGameData)); return 0", {})
     folder = Path(game.http.request(f'/v1/agents/{game.agent}')['environment']['path'])
-    return json.loads((folder / 'gamedata.json').read_text())
+    return json.loads((folder / 'gamedata.json').read_text(encoding='utf-8'))
 
 
 def show(value):
@@ -52,6 +53,7 @@ def differences(a, b, path=''):
 
 
 def main():
+    utf8_output()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--client', required=True)
     parser.add_argument('--version', default='1.21.1')

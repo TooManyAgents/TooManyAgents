@@ -131,7 +131,7 @@ def assemble(name=None):
                f'--os={pin["os"]}', f'--cpu={pin["cpu"]}']
     if pin['os'] == 'linux':
         command.append('--libc=glibc')
-    done = subprocess.run(command, cwd=directory, capture_output=True, text=True)
+    done = subprocess.run(command, cwd=directory, capture_output=True, encoding='utf-8', errors='replace')
     if done.returncode != 0:
         raise RuntimeError('npm could not install BB: ' + (done.stderr.strip().splitlines() or ['unknown error'])[-1])
     shutil.rmtree(directory / 'node_modules/.bin', ignore_errors=True)
@@ -193,7 +193,7 @@ def package():
             # Zip readers drop Unix permissions, so whoever extracts the archives restores these.
             'executables': sorted(path for path, (_, executable) in contents[name].items() if executable),
         }
-    manifest.write_text(json.dumps({'platforms': platforms, 'source': source}, indent=2) + '\n')
+    manifest.write_text(json.dumps({'platforms': platforms, 'source': source}, indent=2) + '\n', newline='\n')
     return output
 
 

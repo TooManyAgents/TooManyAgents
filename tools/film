@@ -36,6 +36,7 @@ def curve(points, t):
 
 
 def main():
+    ev.utf8_output()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--client', required=True)
     parser.add_argument('--world', help='a kept world folder to open; omit to film the world already open')

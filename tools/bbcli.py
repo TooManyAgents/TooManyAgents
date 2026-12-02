@@ -102,7 +102,7 @@ class Bb:
 
     def _node(self, *args, env=None, timeout=60):
         return subprocess.run([str(self.runtime / NODE), *args], cwd=self.runtime, env={**clean_environment(), **(env or {})},
-                              stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout)
+                              stdin=subprocess.DEVNULL, capture_output=True, encoding='utf-8', errors='replace', timeout=timeout)
 
     def ensure(self):
         """Starts BB if it isn't running. Returns its address."""

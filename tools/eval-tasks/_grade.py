@@ -110,7 +110,7 @@ def vitals(game, agent):
 def deaths(game, agent):
     """Times the agent died during its run, from what the game told it."""
     thread = game.call('get', agent)['threadId']
-    log = subprocess.run([BB, 'thread', 'log', thread, '--json', '--all'], capture_output=True, text=True).stdout
+    log = subprocess.run([BB, 'thread', 'log', thread, '--json', '--all'], capture_output=True, encoding='utf-8', errors='replace').stdout
     return sum('You died: ' in json.dumps(event['data'].get('input')) for event in json.loads(log)
                if event['type'].startswith('client/') and (event.get('data') or {}).get('input'))
 

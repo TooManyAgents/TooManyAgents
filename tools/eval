@@ -30,6 +30,7 @@ import time
 from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from console import utf8_output  # noqa: E402
 from game_client import GameClient  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,7 +53,7 @@ class Game:
         if not self.dir.is_dir(): raise SystemExit(f'No client {client}; start it with tools/dev start {client}')
 
     def call(self, *args):
-        done = subprocess.run([ROOT / 'tools/game', '--client', self.client, *args], capture_output=True, text=True)
+        done = subprocess.run([ROOT / 'tools/game', '--client', self.client, *args], capture_output=True, encoding='utf-8', errors='replace')
         if done.returncode: raise RuntimeError(f'tools/game {args[0]} failed: {done.stderr.strip()}')
         return json.loads(done.stdout)
 
@@ -163,7 +164,7 @@ def build_worlds(game, tasks):
 def fresh_world(game, seed, tick_rate=20):
     cache = cached_world(seed)
     if not cache.is_dir(): raise RuntimeError('Build the worlds first: tools/eval world --client ' + game.client)
-    world_id = str(UUID(json.loads((cache / 'too-many-agents/world.json').read_text())['id']))
+    world_id = str(UUID(json.loads((cache / 'too-many-agents/world.json').read_text(encoding='utf-8'))['id']))
     game.leave()
     shutil.rmtree(game.save(), ignore_errors=True)
     shutil.copytree(cache, game.save())
@@ -179,7 +180,7 @@ def fresh_world(game, seed, tick_rate=20):
 
 def bb(*args):
     # The development BB the eval's client uses, not a BB installed on this computer.
-    done = subprocess.run([str(ROOT / 'tools/bb'), *args], capture_output=True, text=True)
+    done = subprocess.run([str(ROOT / 'tools/bb'), *args], capture_output=True, encoding='utf-8', errors='replace')
     if done.returncode: raise RuntimeError(f'bb {" ".join(args[:2])} failed: {done.stdout.strip()} {done.stderr.strip()}')
     return done.stdout
 
@@ -249,7 +250,7 @@ def session_usage(events):
     if claude:
         # Streamed messages repeat; the last line for each message holds its final usage.
         usage = {}
-        for line in claude.read_text().splitlines():
+        for line in claude.read_text(encoding='utf-8').splitlines():
             entry = json.loads(line)
             message = entry.get('message') or {}
             if entry.get('type') == 'assistant' and message.get('usage'): usage[message['id']] = message['usage']
@@ -259,8 +260,8 @@ def session_usage(events):
     codex = next((path for folder in ('sessions', 'archived_sessions')
                   for path in (home / '.codex' / folder).rglob(f'rollout-*-{session}.jsonl*')), None)
     if codex:
-        text = (subprocess.run(['zstd', '-dc', codex], capture_output=True, text=True, check=True).stdout
-                if codex.suffix == '.zst' else codex.read_text())
+        text = (subprocess.run(['zstd', '-dc', codex], capture_output=True, encoding='utf-8', check=True).stdout
+                if codex.suffix == '.zst' else codex.read_text(encoding='utf-8'))
         # Codex logs a running total after every model call.
         totals = [entry['payload']['info']['total_token_usage'] for entry in map(json.loads, text.splitlines())
                   if entry.get('type') == 'event_msg' and entry['payload'].get('type') == 'token_count'
@@ -591,6 +592,7 @@ def compare(a, b):
 
 
 def main():
+    utf8_output()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest='command', required=True)
     world = commands.add_parser('world', help='generate and cache the eval worlds')

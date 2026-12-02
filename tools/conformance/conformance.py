@@ -28,7 +28,7 @@ REACH = 48
 
 def api():
     """{ids, schema} of the public scripting API and the physical tools."""
-    return json.loads(subprocess.run(['node', str(HERE / 'api.mjs')], check=True, capture_output=True, text=True).stdout)
+    return json.loads(subprocess.run(['node', str(HERE / 'api.mjs')], check=True, capture_output=True, encoding='utf-8').stdout)
 
 
 class Game:
@@ -138,7 +138,7 @@ class Area:
         if self.js.exists():
             self.source = ('const __raw = { bot, Vec3, Item, ChatMessage, MessageBuilder, fs };\nreturn await (async () => {\n'
                            f'const __schema = {json.dumps(schema["schema"])};\nconst __ids = {json.dumps(schema["ids"])};\n'
-                           + (HERE / 'prelude.js').read_text() + '\n' + self.js.read_text() + '\nreturn await __main(args);\n})();\n')
+                           + (HERE / 'prelude.js').read_text(encoding='utf-8') + '\n' + self.js.read_text(encoding='utf-8') + '\nreturn await __main(args);\n})();\n')
             listing = run_script(game, self.source, {'list': True, 'origin': [0, 0, 0]})
             self.options, self.cases = listing['area'], listing['cases']
         else:
@@ -321,7 +321,7 @@ def print_coverage(schema, target, verbose):
 def compare(a, b):
     """Every case's status and facts on target a against target b, less the listed version differences."""
     allowed = {entry['case'] + ('.' + entry['fact'] if entry.get('fact') else ''): entry['reason']
-               for entry in json.loads((HERE / 'differences.json').read_text())}
+               for entry in json.loads((HERE / 'differences.json').read_text(encoding='utf-8'))}
     left, right = load_results(a), load_results(b)
     failures, passed, allowed_used = [], 0, []
     for area in sorted(set(left) | set(right)):

@@ -43,13 +43,13 @@ LEGACY_TARGET = '1.21.1'
 
 def targets():
     """The Minecraft versions this checkout builds, such as 1.21.1, from settings.gradle.kts."""
-    found = re.search(r'^\s*versions\(([^)]*)\)', (ROOT / 'settings.gradle.kts').read_text(), re.M)
+    found = re.search(r'^\s*versions\(([^)]*)\)', (ROOT / 'settings.gradle.kts').read_text(encoding='utf-8'), re.M)
     return re.findall(r'"([^"]+)"', found.group(1))
 
 
 def primary_target():
     """The target src/ is committed as written for, and new clients' default."""
-    return re.search(r'vcsVersion = "([^"]+)"', (ROOT / 'settings.gradle.kts').read_text()).group(1)
+    return re.search(r'vcsVersion = "([^"]+)"', (ROOT / 'settings.gradle.kts').read_text(encoding='utf-8')).group(1)
 
 
 def target(name=None):
@@ -61,7 +61,7 @@ def target(name=None):
 
 def properties(name):
     """A target's section of stonecutter.properties.toml."""
-    return tomllib.loads((ROOT / 'stonecutter.properties.toml').read_text())[name]
+    return tomllib.loads((ROOT / 'stonecutter.properties.toml').read_text(encoding='utf-8'))[name]
 
 
 def build_directory(name):
@@ -147,7 +147,7 @@ def build(name, log_path, on_wait=None, on_ready=None):
             raise RuntimeError(f'Build failed: {failure_summary(log_path)}')
         if source_fingerprint(name) != before:
             raise RuntimeError('Sources changed during the build; reload again once edits settle.')
-        artifact = freeze(json.loads((build_directory(name) / 'dev/launch.json').read_text()), name, before)
+        artifact = freeze(json.loads((build_directory(name) / 'dev/launch.json').read_text(encoding='utf-8')), name, before)
         with open(log_path, 'a') as log:
             log.write(f'\nFrozen artifact {artifact["id"]}\n')
         if on_ready:
@@ -303,7 +303,7 @@ def stage_plugin(artifact, directory, plugin_id, client_id):
         if not node:
             raise RuntimeError('Staging the plugin requires Node.js. Add node to PATH or set TOO_MANY_AGENTS_NODE.')
         done = subprocess.run([node, str(Path(artifact['dir']) / 'stage-development.mjs'), str(pending), plugin_id, client_id],
-                              env=env, capture_output=True, text=True, timeout=120)
+                              env=env, capture_output=True, encoding='utf-8', errors='replace', timeout=120)
         if done.returncode != 0:
             raise RuntimeError('Plugin staging failed: ' + (done.stderr.strip().splitlines() or ['unknown error'])[-1])
         sidecar = json.loads(done.stdout)

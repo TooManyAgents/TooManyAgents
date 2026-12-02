@@ -19,9 +19,9 @@ PLUGIN = ROOT / 'bb-plugin'
 
 def check_versions():
     # The plugin plays exactly the Minecraft versions the mod builds for.
-    targets = re.search(r'versions\(([^)]*)\)', (ROOT / 'settings.gradle.kts').read_text())
+    targets = re.search(r'versions\(([^)]*)\)', (ROOT / 'settings.gradle.kts').read_text(encoding='utf-8'))
     built = re.findall(r'"([^"]+)"', targets.group(1)) if targets else []
-    plays = json.loads((PLUGIN / 'surface/minecraft-versions.json').read_text())
+    plays = json.loads((PLUGIN / 'surface/minecraft-versions.json').read_text(encoding='utf-8'))
     if sorted(built) != sorted(plays):
         raise RuntimeError(f'bb-plugin/surface/minecraft-versions.json lists {plays}, but settings.gradle.kts builds {built}: make them the same.')
 
@@ -32,7 +32,7 @@ def main():
     # Catch this limit here so a valid build cannot ship an unloadable plugin.
     units = lambda text: len(text.encode('utf-16-le')) // 2
     for file in ('scripting.md', 'playing.md'):
-        if units((PLUGIN / 'surface' / file).read_text()) > 4096:
+        if units((PLUGIN / 'surface' / file).read_text(encoding='utf-8')) > 4096:
             raise RuntimeError(f"surface/{file} exceeds BB's 4096-character limit for a tool's instructions.")
     # An agent's own instructions are its intro, which differs by game mode, with these files. BB silently cuts them
     # at 32768 characters. A world agent in the world's shared folder also has shared-folder.md.
@@ -42,10 +42,10 @@ def main():
         const rules = { agentKeepInventory: false, agentRespawnLikePlayers: false };
         const game = { version: '26.30.30', resourcePack: { min_format: 999, max_format: [999, 99] }, kubejs: '2601.1.99-build.999' };
         console.log(Math.max(...modes.map(mode => intro({ name: 'A'.repeat(16), settings: { mode, mob: 'minecraft:glow_squid' } }, 'P'.repeat(16), rules, game).length)));
-        """], cwd=PLUGIN, capture_output=True, text=True)
+        """], cwd=PLUGIN, capture_output=True, encoding='utf-8', errors='replace')
     if longest.returncode:
         raise RuntimeError(f"Could not measure the agent intro in notices.ts (needs Node 23.6 or newer): {longest.stderr.strip()}")
-    own = int(longest.stdout) + sum(units((PLUGIN / 'surface' / file).read_text()) for file in ('agent-instructions.md', 'shared-folder.md', 'shared-world.md', 'shared-world-playing.md')) + 8
+    own = int(longest.stdout) + sum(units((PLUGIN / 'surface' / file).read_text(encoding='utf-8')) for file in ('agent-instructions.md', 'shared-folder.md', 'shared-world.md', 'shared-world-playing.md')) + 8
     if own > 32768:
         raise RuntimeError(f"The longest intro in notices.ts with agent-instructions.md, shared-folder.md and the shared-world files is {own} characters: BB cuts an agent's instructions at 32768.")
     env = build_environment()
@@ -72,8 +72,8 @@ def main():
     if (PLUGIN / 'dist/server.js').stat().st_size > 32 * 1024 * 1024:
         raise RuntimeError('Plugin server bundle exceeds 32 MiB; inspect bundled data/dependencies.')
     # The diagram worker runs independently of BB's server bundle; build:diagram makes it self-contained.
-    packages = subprocess.check_output([npm, 'ls', '--omit=dev', '--all', '--parseable'], cwd=PLUGIN, env=env, text=True).splitlines()
-    manifest = json.loads((PLUGIN / 'package.json').read_text())
+    packages = subprocess.check_output([npm, 'ls', '--omit=dev', '--all', '--parseable'], cwd=PLUGIN, env=env, encoding='utf-8').splitlines()
+    manifest = json.loads((PLUGIN / 'package.json').read_text(encoding='utf-8'))
     manifest['bb']['server'] = './server.js'
     manifest['bb']['host'] = './host.js'
     manifest.pop('devDependencies', None)

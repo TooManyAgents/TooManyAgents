@@ -27,7 +27,7 @@ class GameClient:
     def __init__(self, directory, timeout=120):
         self.directory = Path(directory).resolve()
         self.timeout = timeout
-        self.info = json.loads((self.directory / 'too-many-agents/connection.json').read_text())
+        self.info = json.loads((self.directory / 'too-many-agents/connection.json').read_text(encoding='utf-8'))
         self.token = self.info.get('token', '')
         url = urlparse(self.info.get('url', ''))
         if (self.info.get('protocol') != 1 or url.scheme != 'http' or url.hostname != '127.0.0.1'

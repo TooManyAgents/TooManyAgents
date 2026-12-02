@@ -9,8 +9,10 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bbcli  # noqa: E402
+from console import utf8_output  # noqa: E402
 
 if __name__ == '__main__':
+    utf8_output()
     try:
         sys.exit(bbcli.main(sys.argv[1:]))
     except RuntimeError as failure:

@@ -34,6 +34,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import artifacts  # noqa: E402
 import bbcli  # noqa: E402
+from console import utf8_output  # noqa: E402
 import filelock  # noqa: E402
 from game_client import GameClient  # noqa: E402
 
@@ -466,7 +467,7 @@ class Supervisor:
     def foreign_game(self):
         """PID of a live game that owns this directory's bridge but isn't ours (e.g. a Gradle run)."""
         try:
-            info = json.loads((self.c.game_dir / 'too-many-agents/connection.json').read_text())
+            info = json.loads((self.c.game_dir / 'too-many-agents/connection.json').read_text(encoding='utf-8'))
         except (OSError, ValueError):
             return None
         pid = info.get('pid')
@@ -518,7 +519,7 @@ class Supervisor:
             finally:
                 path.unlink(missing_ok=True)
         try:
-            data = json.loads((self.c.game_dir / 'too-many-agents/reload.request').read_text())
+            data = json.loads((self.c.game_dir / 'too-many-agents/reload.request').read_text(encoding='utf-8'))
         except (OSError, ValueError):
             return None
         if data.get('id') and data['id'] != self.status.get('handledGameRequest'):
@@ -634,7 +635,7 @@ class Supervisor:
                     self.status.pop('running', None)
                 # A reload request written before this start has already been answered or abandoned.
                 try:
-                    pending = json.loads((self.c.game_dir / 'too-many-agents/reload.request').read_text())
+                    pending = json.loads((self.c.game_dir / 'too-many-agents/reload.request').read_text(encoding='utf-8'))
                     self.publish(handledGameRequest=pending.get('id'))
                 except (OSError, ValueError):
                     pass
@@ -723,7 +724,7 @@ def wait(c, until, supervisor=None, quiet=False):
             return status
         if gone:
             if supervisor and not quiet:
-                tail = (c.state_dir / 'supervisor.log').read_text(errors='replace').strip().splitlines()[-3:]
+                tail = (c.state_dir / 'supervisor.log').read_text(encoding='utf-8', errors='replace').strip().splitlines()[-3:]
                 print('\n'.join('[dev] ' + line for line in tail), file=sys.stderr, flush=True)
             return None
         time.sleep(0.5)
@@ -924,6 +925,7 @@ def main(argv):
 
 
 def run():
+    utf8_output()
     try:
         sys.exit(main(sys.argv[1:]))
     except (RuntimeError, ValueError, OSError) as error:
