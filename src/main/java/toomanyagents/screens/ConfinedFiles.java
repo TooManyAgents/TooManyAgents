@@ -84,6 +84,9 @@ public final class ConfinedFiles {
         Entry(String name, Kind kind) { this(name, kind, name.startsWith(".")); }
     }
 
+    /** An {@link AccessDeniedException}'s reason when another program holds the file without sharing it. */
+    public static final String IN_USE = "in use by another program";
+
     /** The request resolved outside the root. The message names only the requested path. */
     public static final class OutsideRoot extends FileSystemException {
         public OutsideRoot(String path) {
@@ -870,7 +873,8 @@ public final class ConfinedFiles {
     private static IOException windowsError(String path, int error) {
         return switch (error) {
             case 2, 3 -> new NoSuchFileException(path); // ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND
-            case 5, 32 -> new AccessDeniedException(path); // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION
+            case 5 -> new AccessDeniedException(path); // ERROR_ACCESS_DENIED
+            case 32 -> new AccessDeniedException(path, null, IN_USE); // ERROR_SHARING_VIOLATION
             default -> new FileSystemException(path, null, "error " + error);
         };
     }

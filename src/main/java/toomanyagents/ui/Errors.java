@@ -101,7 +101,9 @@ public final class Errors {
         if (cause instanceof Told) return cause.getMessage();
         // These carry a bare path.
         if (cause instanceof NoSuchFileException) return "That file is missing.";
-        if (cause instanceof AccessDeniedException) return "That file is protected.";
+        // Only ConfinedFiles' own reason is said: Java's are not written for a player.
+        if (cause instanceof AccessDeniedException denied)
+            return toomanyagents.screens.ConfinedFiles.IN_USE.equals(denied.getReason()) ? "That file is in use by another program." : "That file is protected.";
         if (cause instanceof FileSystemException) return UNKNOWN;
         String message = cause.getMessage();
         if (message == null || message.isBlank() || EXCEPTION.matcher(message.strip()).matches()) return UNKNOWN;

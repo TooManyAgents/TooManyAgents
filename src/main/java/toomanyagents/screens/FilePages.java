@@ -159,7 +159,8 @@ final class FilePages {
             // A selection outside the folder is dropped, and the folder opens without it.
             if (relative.isAbsolute() || relative.startsWith("..")) selected = "";
             else try { selected = ConfinedFiles.info(root, relative.toString()).relative(); }
-            catch (java.nio.file.NoSuchFileException deleted) {
+            // A deleted file, or one another program holds or that is protected, still opens its folder: the file says why.
+            catch (java.nio.file.NoSuchFileException | java.nio.file.AccessDeniedException unreadable) {
                 selected = java.io.File.separatorChar == '\\' ? relative.toString().replace('\\', '/') : relative.toString();
             }
         }

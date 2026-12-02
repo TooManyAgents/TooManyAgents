@@ -511,7 +511,23 @@ function mount(element: HTMLElement, state: State) {
     contentPaths.clear();
     contentPaths.add(path);
     if (!preserveScroll) status.textContent = "Loading…";
-    const data = await api<Content>("file", { path }, signal);
+    let data: Content;
+    let unreadable = "";
+    try {
+      data = await api<Content>("file", { path }, signal);
+    } catch (error) {
+      // A chosen file another program holds, or that is protected, says so in place of the file shown before.
+      // A refresh that fails keeps what's shown.
+      if (
+        preserveScroll ||
+        signal.aborted ||
+        !(error instanceof Error) ||
+        error.name === "AbortError"
+      )
+        throw error;
+      data = {};
+      unreadable = error.message;
+    }
     const oldView = fileView;
     const oldBlobs = new Set(blobs);
     let nextView: CodeFile | undefined;
@@ -569,9 +585,10 @@ function mount(element: HTMLElement, state: State) {
       placeholder(
         content,
         data,
-        data.base64 === "" && !data.deleted
-          ? "Empty file"
-          : "Binary or unavailable file",
+        unreadable ||
+          (data.base64 === "" && !data.deleted
+            ? "Empty file"
+            : "Binary or unavailable file"),
       );
     else if (imageType(path) && safeImage(data)) {
       const img = el("img", "fv-image");
