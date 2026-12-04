@@ -40,10 +40,12 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
   let disposed = false;
   const statuses = new Map<string, { until: number; value: ReturnType<typeof gitApi.status> }>();
 
-  /** A thread with its environment and that environment's machine name, as BB's own thread view reads it. */
+  /** A thread with its environment and that environment's machine name, as BB's own thread view reads it, "This computer" for BB's own. */
   async function getThread(threadId: string) {
-    const { environment = null, environmentHostName = null, host: _, ...thread } = await bb.sdk.threads.get({ threadId, include: "environment,host" }) as ThreadWithEnvironment;
-    return { thread: thread as Thread, environment: environment && { ...environment, machine: environmentHostName ?? "" } };
+    const [got, { primaryHostId }] = await Promise.all([bb.sdk.threads.get({ threadId, include: "environment,host" }), bb.sdk.system.config()]);
+    const { environment = null, environmentHostName = null, host: _, ...thread } = got as ThreadWithEnvironment;
+    const machine = environment?.hostId === primaryHostId ? "This computer" : environmentHostName ?? "";
+    return { thread: thread as Thread, environment: environment && { ...environment, machine } };
   }
 
   // Share one live workspace read across threads and streaming events for five seconds.

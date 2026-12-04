@@ -149,6 +149,11 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     }
   }
 
+  /** A machine's name as the game shows it: "This computer" for the one BB runs on, else BB's name for it. */
+  function machineName(host: { id: string; name: string }, primaryHostId: string) {
+    return host.id === primaryHostId ? "This computer" : host.name;
+  }
+
   /** BB's machines, this computer first. A world agent only ever runs on this computer. */
   async function machines() {
     const { primaryHostId } = await bb.sdk.system.config();
@@ -179,7 +184,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     return {
       machines: await Promise.all(hosts.map(async (host) => ({
         id: host.id,
-        name: host.name,
+        name: machineName(host, primaryHostId),
         local: host.id === primaryHostId,
         connected: host.status === "connected",
         lastSeenAt: host.lastSeenAt,
@@ -188,11 +193,11 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     };
   }
 
-  /** The machine an agent with this environment runs on. */
+  /** The machine an agent with this environment runs on, named as a sentence names it. */
   async function hostOf(projectId: string, environment: NonNullable<SpawnOptions["environment"]>) {
     const { primaryHostId, hosts } = await machines();
     const id = (await environmentHost(projectId, environment, primaryHostId)) ?? primaryHostId;
-    return { id, name: hosts.find((row) => row.id === id)?.name ?? "that machine" };
+    return { id, name: id === primaryHostId ? "this computer" : hosts.find((row) => row.id === id)?.name ?? "that machine" };
   }
 
   /** A project's folder on a machine; without one named, this computer's folder, else the project's default. */
@@ -221,7 +226,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
         const setUp = own || personal || !!project?.sources.some((row) => row.hostId === host.id);
         return {
           id: host.id,
-          name: host.name,
+          name: machineName(host, primaryHostId),
           local: host.id === primaryHostId,
           connected,
           lastSeenAt: host.lastSeenAt,
@@ -253,7 +258,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const host = hosts.find((row) => row.id === hostId);
     if (!host) throw new ApiError("machine_missing", "That machine was removed from BB.");
     if (host.status !== "connected")
-      throw new ApiError("machine_disconnected", `${host.name} is disconnected. Reconnect it in BB, or choose another machine.`);
+      throw new ApiError("machine_disconnected", `${machineName(host, primaryHostId)} is disconnected. Reconnect it in BB, or choose another machine.`);
   }
 
   /** world: the world's metadata, when the caller has it; it then reflects this world's project once it is set up. */

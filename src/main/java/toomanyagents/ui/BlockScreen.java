@@ -270,9 +270,8 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
             // This computer is saved as blank, so station items carry it to other worlds as "here".
             String id = local ? "" : AgentModels.text(m, "id"), name = AgentModels.text(m, "name");
             boolean chosen = id.equals(machine());
-            // The screen is too narrow for BB's name and "this computer" badge, so this computer goes by that alone.
-            if (machines.size() > 1) rows.add(new Row("", local ? "This computer" : name, online ? 0xFF5FD068 : 0, true, false, false, local || online ? "" : AgentModels.lastSeen(m)));
-            if (!setUp) rows.add(new Row("setup", "+ Set up on " + name + "…", !projectUrl().isBlank(), false));
+            if (machines.size() > 1) rows.add(new Row("", name, online ? 0xFF5FD068 : 0, true, false, false, local || online ? "" : AgentModels.lastSeen(m)));
+            if (!setUp) rows.add(new Row("setup", "+ Set up on " + (local ? "this computer" : name) + "…", !projectUrl().isBlank(), false));
             else if (!online) rows.add(new Row("", checkoutLabel(), false, false));
             else {
                 rows.add(new Row(id + ":checkout", checkoutLabel(), true, chosen && !worktree()));
@@ -447,7 +446,7 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         }
         action(block, "save", fields).whenComplete((result, error) -> minecraft.execute(() -> {
             busy = false;
-            String said = error != null ? Errors.sentence(error) : reset ? "That provider isn't on " + AgentModels.text(row, "name") + ", so BB's default is used." : "";
+            String said = error != null ? Errors.sentence(error) : reset ? "That provider isn't on " + (AgentModels.flag(row, "local") ? "this computer" : AgentModels.text(row, "name")) + ", so BB's default is used." : "";
             if (minecraft.gui.screen() == this) rebuildWidgets();
             if (!said.isEmpty()) say(said, leftPos + 9 + (inner() - 2) / 2, projectY() + 20);
         }));

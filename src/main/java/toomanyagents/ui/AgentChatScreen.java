@@ -558,11 +558,12 @@ public final class AgentChatScreen extends PlainInputScreen {
             String id = AgentModels.text(row, "id");
             if (!pinned.isBlank() && !pinned.equals(id)) continue;
             boolean connected = AgentModels.flag(row, "connected");
+            boolean local = AgentModels.flag(row, "local");
             if (grouped) result.add(Composer.Option.heading(AgentModels.text(row, "name"), connected ? 0xFF5FD068 : 0,
-                AgentModels.flag(row, "local") ? "this computer" : connected ? "" : AgentModels.lastSeen(row)));
+                local || connected ? "" : AgentModels.lastSeen(row)));
             if (!AgentModels.flag(row, "setUp")) {
                 // Set up in BB, which opens the project's settings there.
-                if (!projectUrl().isBlank()) result.add(new Composer.Option("setup:" + id, "+ Set up on " + AgentModels.text(row, "name") + "…", 0, false, false));
+                if (!projectUrl().isBlank()) result.add(new Composer.Option("setup:" + id, "+ Set up on " + (local ? "this computer" : AgentModels.text(row, "name")) + "…", 0, false, false));
                 else result.add(Composer.Option.note("Not set up for this project"));
                 continue;
             }
