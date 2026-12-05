@@ -138,6 +138,13 @@ public abstract class SettingsFormScreen extends Screen {
     protected String titleNote(String title) { return ""; }
     /** What the panel says while a tab is open; the tab's own title is its tooltip. */
     protected String tabHeading(String tab) { return tab; }
+    /** Links along the panel's bottom edge, under the list on every tab. */
+    protected List<Link> links() { return List.of(); }
+    /** A link, after an icon of 7 by 7 pixels when it has one. */
+    protected record Link(String[] icon, String label, java.net.URI uri) {
+        Link(String label, java.net.URI uri) { this(null, label, uri); }
+        int indent() { return icon == null ? 0 : 11; }
+    }
     /** The button under the panel, and what it does: Done closes, saving where the form saves on close. */
     protected String doneLabel() { return "Done"; }
     protected void done() { onClose(); }
@@ -194,15 +201,15 @@ public abstract class SettingsFormScreen extends Screen {
         panelWidth = Math.max(Math.min(200, width - MARGIN * 2), Math.min(preferredWidth(), width - sides * 2));
         panelX = (width - panelWidth + reach) / 2;
         // Tabbed forms keep one size and their scrollbar; a single list grows to fit and shows a scrollbar only when it must.
-        int available = height - MARGIN - FOOTER;
+        int available = height - MARGIN - FOOTER, links = links().isEmpty() ? 0 : 10;
         int tabsHeight = tabbed ? 8 + sections.size() * Panel.TAB_STEP : 0;
         track = tabbed;
         columns();
         int tallest = sections.stream().mapToInt(s -> measure(s.lines())).max().orElse(0);
-        if (!track && 28 + tallest > available) { track = true; columns(); tallest = measure(sections.getFirst().lines()); }
-        panelHeight = Math.max(Math.min(Math.max(28 + tallest, tabsHeight), Math.min(MAX_HEIGHT, available)), Math.min(available, 80));
+        if (!track && 28 + links + tallest > available) { track = true; columns(); tallest = measure(sections.getFirst().lines()); }
+        panelHeight = Math.max(Math.min(Math.max(28 + links + tallest, tabsHeight), Math.min(MAX_HEIGHT, available)), Math.min(available, 80));
         panelY = MARGIN + (available - panelHeight) / 2;
-        listY0 = panelY + 18; listY1 = panelY + panelHeight - 8;
+        listY0 = panelY + 18; listY1 = panelY + panelHeight - 8 - links;
         columns();
 
         if (tabbed) {
@@ -565,6 +572,14 @@ public abstract class SettingsFormScreen extends Screen {
             g.text(font, font.plainSubstrByWidth(note, titleWidth - font.width(title) - 4), panelX + 8 + font.width(title) + 4, panelY + 6, 0xFF808080, false);
         if (search != null) Panel.field(g, search.getX() - 2, panelY + 4, search.getX() + search.getWidth() + 2, panelY + 15);
         Panel.recess(g, listX0, listY0, listX1, listY1);
+        for (var at : placedLinks()) {
+            boolean over = anchor == null && mobPicker == null && overLink(at, mouseX, mouseY);
+            var link = at.link();
+            int color = over ? Panel.INK : 0xFF5A5A5A;
+            var label = Component.literal(link.label());
+            if (link.icon() != null) Draw.pattern(g, link.icon(), at.x(), listY1 + 3, 1, color);
+            g.text(font, over ? label.withStyle(net.minecraft.ChatFormatting.UNDERLINE) : label, at.x() + link.indent(), listY1 + 3, color, false);
+        }
         if (track) Panel.scrollbar(g, listX1 + 3, listY0, listY1, scrollerTop(), scrollerLength(), maxScroll() > 0);
     }
 
@@ -727,6 +742,23 @@ public abstract class SettingsFormScreen extends Screen {
 
     // Input
 
+    private record PlacedLink(Link link, int x, int width) {}
+    /** The links centered in a row, dropping the first ones where they don't all fit: the last matter most. */
+    private List<PlacedLink> placedLinks() {
+        var shown = new ArrayList<>(links());
+        int room = panelWidth - 16, total = shown.stream().mapToInt(link -> linkWidth(link) + 12).sum() - 12;
+        while (total > room && !shown.isEmpty()) total -= linkWidth(shown.removeFirst()) + 12;
+        var out = new ArrayList<PlacedLink>();
+        int x = panelX + 8 + (room - total) / 2;
+        for (var link : shown) {
+            out.add(new PlacedLink(link, x, linkWidth(link)));
+            x += linkWidth(link) + 12;
+        }
+        return out;
+    }
+    private int linkWidth(Link link) { return link.indent() + font.width(link.label()); }
+    private boolean overLink(PlacedLink at, double x, double y) { return x >= at.x() - 2 && x < at.x() + at.width() + 2 && y >= listY1 + 1 && y < listY1 + 13; }
+
     private boolean onScrollbar(double x, double y) { return track && maxScroll() > 0 && x >= listX1 + 3 && x < listX1 + 17 && y >= listY0 && y < listY1; }
     /** Holds the scroller where it was grabbed; a click on the track grabs it by the middle. */
     private void grabScroller(double y) {
@@ -757,6 +789,12 @@ public abstract class SettingsFormScreen extends Screen {
             if (clickedTab != tab) { minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1)); selectTab(clickedTab); }
             return true;
         }
+        if (button == InputConstants.MOUSE_BUTTON_LEFT)
+            for (var at : placedLinks()) if (overLink(at, x, y)) {
+                minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1));
+                com.mojang.blaze3d.Blaze3D.openUri(at.link().uri());
+                return true;
+            }
         if (button == InputConstants.MOUSE_BUTTON_LEFT && onScrollbar(x, y)) { grabScroller(y); return true; }
         if (button == InputConstants.MOUSE_BUTTON_LEFT && x >= listX0 && x < listX1 && y >= listY0 && y < listY1)
             for (var line : placed) {

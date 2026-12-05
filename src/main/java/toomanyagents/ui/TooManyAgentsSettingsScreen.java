@@ -86,8 +86,6 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         tab(OVERVIEW, new ItemStack(Items.COMPASS));
         bbConnection();
         keyBinds();
-        row("Website", "", button("toomanyagents.net", () -> com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create("https://toomanyagents.net")), true));
-        row("Source", "", button("GitHub", () -> com.mojang.blaze3d.Blaze3D.openUri(toomanyagents.TooManyAgents.github("")), true));
 
         tab(INTERFACE, new ItemStack(Items.PAINTING));
         if (steer != null) row("Messages to a working agent", "Whether messages to agents reach them immediately or wait for the turn to be over. Speech and @mentions always steer.",
@@ -321,6 +319,9 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     // Keys
 
     /** The mod's own keys, set here as in Minecraft's key binds. Escape unbinds. */
+    private static final List<Link> LINKS = List.of(new Link("Website", java.net.URI.create("https://toomanyagents.net")),
+        new Link(AboutPopup.STAR, "Star on GitHub", toomanyagents.TooManyAgents.github("")),
+        new Link(AboutPopup.HEART, "Support on Ko-fi", toomanyagents.TooManyAgents.SUPPORT));
     private static final List<String> KEYS = List.of("Agent key", "Open chat interface", "Talk to agent");
 
     /** The mod's keys, those in KEYS first and in its order, then where speech is set up. */
@@ -393,6 +394,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     }
 
     @Override protected String tabHeading(String tab) { return tab.equals(OVERVIEW) ? NAME : tab; }
+    @Override protected List<Link> links() { return LINKS; }
     @Override protected String titleNote(String title) { return title.equals(NAME) ? BbSetup.version() : ""; }
 
     @Override public void tick() {

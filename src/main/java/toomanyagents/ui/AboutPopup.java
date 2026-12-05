@@ -7,22 +7,28 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.function.Supplier;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import toomanyagents.BbSetup;
 import toomanyagents.TooManyAgents;
 
-/** The mod's name and version, and its GitHub links: report a bug, request a feature, star it. */
+/** The mod's name and version, its GitHub links to report a bug, request a feature or star it, and where to support it. */
 final class AboutPopup {
     private static final int WHITE = Composer.WHITE, SOFT = Composer.SOFT, DIM = Composer.DIM, ROW = Composer.ROW;
-    private static final String[] BUG = {"...###...", "#..#.#..#", ".#.###.#.", "..#...#..", "###...###", "..#.#.#..", "..#.#.#..", ".#.###.#.", "#.......#"};
-    private static final String[] BULB = {"...###...", "..#...#..", ".#.....#.", ".#.....#.", ".#.....#.", "..#...#..", "...###...", "...###...", "....#...."};
-    private static final String[] STAR = {"....#....", "...###...", "#########", ".#######.", "..#####..", "..#####..", ".###.###.", ".##...##.", "#.......#"};
-    private record Link(String[] icon, String label, String page) {}
+    private static final String[] BUG = {".#...#.", "..#.#..", ".#####.", "#.###.#", ".#####.", "#.###.#", "..###.."};
+    private static final String[] BULB = {"..###..", ".#...#.", ".#...#.", ".#...#.", "..#.#..", "..###..", "...#..."};
+    static final String[] STAR = {"...#...", "...#...", "#######", ".#####.", "..###..", ".##.##.", ".#...#."};
+    static final String[] HEART = {".##.##.", "#######", "#######", "#######", ".#####.", "..###..", "...#..."};
+    // Starring and supporting stand out in the lightened project colors, yellow and red.
+    static final int STAR_COLOR = 0xFF000000 | toomanyagents.ProjectColor.rgb("yellow"), HEART_COLOR = 0xFF000000 | toomanyagents.ProjectColor.rgb("red");
+    // A color of 0 is the popup's own.
+    private record Link(String[] icon, String label, Supplier<URI> uri, int color) {}
     private static final List<Link> LINKS = List.of(
-        new Link(BUG, "Report a bug", "issues"),
-        new Link(BULB, "Request a feature", "issues"),
-        new Link(STAR, "Star on GitHub", ""));
+        new Link(BUG, "Report a bug", () -> TooManyAgents.github("issues"), 0),
+        new Link(BULB, "Request a feature", () -> TooManyAgents.github("issues"), 0),
+        new Link(STAR, "Star on GitHub", () -> TooManyAgents.github(""), STAR_COLOR),
+        new Link(HEART, "Support on Ko-fi", () -> TooManyAgents.SUPPORT, HEART_COLOR));
     // Asked of GitHub once per game, and blank until it answers.
     private static String stars = "";
     private static boolean starsAsked;
@@ -42,7 +48,7 @@ final class AboutPopup {
         if (px < x || px >= x + width || py < y || py >= y + height) return false;
         int row = (int) Math.floor((py - linksTop()) / ROW);
         if (py >= linksTop() && row < LINKS.size()) {
-            com.mojang.blaze3d.Blaze3D.openUri(TooManyAgents.github(LINKS.get(row).page()));
+            com.mojang.blaze3d.Blaze3D.openUri(LINKS.get(row).uri().get());
             open = false;
         }
         return true;
@@ -72,8 +78,9 @@ final class AboutPopup {
         for (var link : LINKS) {
             boolean over = px >= x && px < x1 && py >= rowY && py < rowY + ROW;
             if (over) g.fill(x + 2, rowY, x1 - 2, rowY + ROW, Composer.HOVER);
-            Draw.pattern(g, link.icon(), left, rowY + 2, 7 / 9F, over ? WHITE : SOFT);
-            g.text(font, link.label(), left + 13, rowY + 2, over ? WHITE : SOFT, false);
+            int color = link.color() != 0 ? link.color() : over ? WHITE : SOFT;
+            Draw.pattern(g, link.icon(), left, rowY + 2, 1, color);
+            g.text(font, link.label(), left + 13, rowY + 2, color, false);
             if (link.icon() == STAR && !stars.isEmpty()) g.text(font, stars, right - font.width(stars), rowY + 2, DIM, false);
             rowY += ROW;
         }

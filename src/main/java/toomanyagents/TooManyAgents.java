@@ -51,6 +51,9 @@ public final class TooManyAgents {
         return java.net.URI.create("https://github.com/" + repository() + (page.isEmpty() ? "" : "/" + page));
     }
 
+    /** Where to support the mod, on Ko-fi. */
+    public static final java.net.URI SUPPORT = java.net.URI.create("https://ko-fi.com/spudfield");
+
     /** Decodes a saved record whose bad fields fall back to their defaults, with a warning, instead of losing the whole record. */
     public static <A> Codec<A> tolerant(Codec<A> codec) {
         return Codec.of(codec, new Decoder<A>() {

@@ -54,6 +54,9 @@ public final class AgentChatScreen extends PlainInputScreen {
     private Runnable closePanel;
     private Runnable openInventory, openWorldAgentSettings;
     private final AgentModels models = new AgentModels();
+    private final SupportCard supportCard = new SupportCard();
+    // Where the support card's row begins, between the transcript and the queue.
+    private int supportTop;
     private JsonObject state = new JsonObject();
     private String draft = "", transcriptKey = "";
     /** The line above the composer, whether it reports a failure, and when a passing note clears itself (0: it stays). */
@@ -1479,6 +1482,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         requestEarlier();
         rebuildTranscript();
         if (feedbackUntil > 0 && System.currentTimeMillis() > feedbackUntil) note("");
+        // The support card is off for now: this line opens it.
+        // if (supportShown()) supportCard.tick(access, backendAvailable() && !showStop() && !hasDraft() && !sending);
         if (sideChat != null) sideChat.tick();
         if (restoredScroll >= 0 && (draft() || loadedSequence >= 0)) {
             scroll = restoredAtBottom ? maxScroll : Math.clamp(restoredScroll, 0, maxScroll);
@@ -2309,7 +2314,7 @@ public final class AgentChatScreen extends PlainInputScreen {
 
     private void rebuildTranscript() {
         if(controls==null)return;
-        String key=loadedSequence+":"+number(state,"latestAttentionAt")+":"+contentWidth+":"+controls.settingsExtraHeight(contentWidth)+":"+maxImageHeight()+":"+chatImages.layoutVersion()+":"+working()+":"+AgentModels.queuedMessages(state)+":"+AgentModels.text(state,"canSteer")+":"+images()+":"+composerFeedback()+":"+AgentModels.interactions(state);
+        String key=loadedSequence+":"+number(state,"latestAttentionAt")+":"+contentWidth+":"+controls.settingsExtraHeight(contentWidth)+":"+maxImageHeight()+":"+chatImages.layoutVersion()+":"+working()+":"+AgentModels.queuedMessages(state)+":"+AgentModels.text(state,"canSteer")+":"+images()+":"+composerFeedback()+":"+AgentModels.interactions(state)+":"+supportHeight();
         if(key.equals(transcriptKey))return;
         if(selectingText)return;
         var previousLines=new ArrayList<>(lines);
@@ -2447,12 +2452,22 @@ public final class AgentChatScreen extends PlainInputScreen {
             contentWidth - 8, Math.max(0, height - 240));
         requestsHeight = requests().layout(font, AgentModels.interactions(state), contentWidth - 8);
         int stack = queueHeight + requestsHeight + (queueHeight > 0 && requestsHeight > 0 ? 4 : 0);
-        transcriptBottom = chipsY - (stack == 0 ? 0 : stack + 4) - 2;
+        int support = supportHeight();
+        supportTop = chipsY - (stack == 0 ? 0 : stack + 4) - (support == 0 ? 0 : support + 4);
+        transcriptBottom = supportTop - 2;
         int chipX = left;
         for(String path:images()) {
             imageAttachment(path, chipX, chipsY);
             chipX += THUMBNAIL + 4;
         }
+    }
+
+    /** The support card belongs to the full chat, never a side chat, preview or the composer over the world. */
+    private boolean supportShown() { return side == null && preview == null && !composerOnly(); }
+    // The support card's height, or none where it would take more than a third of the screen from the transcript.
+    private int supportHeight() {
+        int card = supportShown() ? supportCard.height(minecraft.font, contentWidth) : 0;
+        return card <= height / 3 ? card : 0;
     }
 
     /** Where the composer's identity line, or the status above it, begins. */
@@ -2523,8 +2538,11 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     private void renderQueue(GuiGraphicsExtractor graphics,int mouseX,int mouseY,float partialTick) {
-        queue().render(graphics,left+4,left+contentWidth-4,transcriptBottom+4,mouseX,mouseY);
-        requests().render(graphics,left+4,left+contentWidth-4,transcriptBottom+4+queueHeight+(queueHeight>0?4:0),mouseX,mouseY);
+        int support = supportHeight();
+        if (support > 0) supportCard.render(graphics, minecraft.font, left, left + contentWidth, supportTop, mouseX, mouseY);
+        int stackTop = transcriptBottom + 4 + (support > 0 ? support + 4 : 0);
+        queue().render(graphics,left+4,left+contentWidth-4,stackTop,mouseX,mouseY);
+        requests().render(graphics,left+4,left+contentWidth-4,stackTop+queueHeight+(queueHeight>0?4:0),mouseX,mouseY);
         for(var button:attachmentControls) {
             button.active=!sending && activeAgent() && backendAvailable();
             button./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics,mouseX,mouseY,partialTick);
@@ -2868,6 +2886,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             var close = closeButton();
             if (Composer.within((int) mouseX, (int) mouseY, close[0], close[1], close[2], close[3])) { side.close().run(); return true; }
         }
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && supportHeight() > 0 && !controls.covers(mouseX, mouseY) && supportCard.click(mouseX, mouseY)) { clearSelection(); return true; }
         if (button == InputConstants.MOUSE_BUTTON_LEFT && !composerOnly()) for (var hit : actionHits) if (hit.contains(mouseX, mouseY)) { clearSelection(); hit.action().run(); return true; }
         if (composerFocused() && mentions().mouseClicked(mouseX, mouseY, composer)) return true;
         if (!controls.covers(mouseX, mouseY) && requests().mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }

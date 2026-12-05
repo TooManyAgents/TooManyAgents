@@ -26,6 +26,8 @@ public interface AgentUiAccess {
     /** Provider usage limits on a machine, this computer when blank. */
     /** One provider's limits on a machine, or every provider's when providerId is blank. */
     CompletableFuture<JsonObject> usage(String hostId, String providerId);
+    /** How many turns you asked your agents for finished, counting no further than {@code enough}. */
+    CompletableFuture<Integer> finishedTurns(int enough);
     /** BB's machines, each with its installed {@code providers}. */
     CompletableFuture<JsonObject> machines();
     /** Whether BB has an update, {@code bb}, ids of provider CLIs with an update, {@code providers}, and BB's updates page, {@code url}. */

@@ -50,6 +50,8 @@ public final class TooManyAgentsClientSettings {
     // How agents' replies, questions and approvals reach you. Read aloud is "off", "spoken" (answers to your voice, and nearby questions) or "nearby".
     private boolean speechBubbles = true, repliesInChat = true, headsInChat = true;
     private String readAloud = "off";
+    // Whether you answered the request to support the mod, so it isn't made again.
+    private boolean supportAnswered;
     private JsonObject behaviors = new JsonObject();
     // Mobs a new agent is given one of when nothing else chooses one. A missing list keeps its starting choice.
     private boolean mobsByProvider;
@@ -106,6 +108,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("repliesInChat")) repliesInChat = json.get("repliesInChat").getAsBoolean();
             if (json.has("headsInChat")) headsInChat = json.get("headsInChat").getAsBoolean();
             if (json.has("readAloud")) readAloud = json.get("readAloud").getAsString();
+            if (json.has("supportAnswered")) supportAnswered = json.get("supportAnswered").getAsBoolean();
             if (json.get("behaviors") instanceof JsonObject saved) {
                 // Only states whose behavior names its type.
                 saved.entrySet().removeIf(state -> !(state.getValue() instanceof JsonObject b && b.get("type") instanceof JsonPrimitive type && type.isString()));
@@ -180,6 +183,8 @@ public final class TooManyAgentsClientSettings {
     public void setHeadsInChat(boolean shown) { headsInChat = shown; save(); }
     public String readAloud() { return readAloud; }
     public void setReadAloud(String mode) { readAloud = mode; save(); }
+    public boolean supportAnswered() { return supportAnswered; }
+    public void answerSupport() { supportAnswered = true; save(); }
     /** When you last did something in a project, or 0; projects sort by it. */
     public synchronized long projectUsed(String projectId) {
         return projectsUsed.get(projectId) instanceof com.google.gson.JsonPrimitive time && time.isNumber() ? time.getAsLong() : 0;
@@ -295,6 +300,7 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("repliesInChat", repliesInChat);
             json.addProperty("headsInChat", headsInChat);
             json.addProperty("readAloud", readAloud);
+            json.addProperty("supportAnswered", supportAnswered);
             json.add("behaviors", behaviors);
             json.add("projectsUsed", projectsUsed);
             json.add("bowSlots", bowSlots);

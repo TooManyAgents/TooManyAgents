@@ -53,6 +53,64 @@ async function discoverReasoning(bb: BbPluginApi, listed: Listed, data: ObjectVa
   return { ...listed, models: listed.models.map((row) => known.get(row.model) ?? row) };
 }
 
+/**
+ * How many turns the player asked for in this plugin's conversations finished, counting no further than `enough`.
+ * A turn counts once for every ten minutes it worked, so one long build counts as much as several quick asks.
+ * Time it spent waiting on the player, for an approval or an answer, isn't work.
+ * The player's messages are the ones they can see: the game's own prompts are agent-only, and other agents' name their sender.
+ * Helpers an agent started work for their parent, so their threads don't count.
+ */
+async function finishedPlayerTurns(bb: BbPluginApi, enough: number): Promise<number> {
+  let count = 0;
+  for (const archived of [false, true]) {
+    for (let offset = 0; ; offset += 100) {
+      const rows = await bb.sdk.threads.list({ originPluginId: bb.pluginId, archived, limit: 100, offset });
+      for (const thread of rows) {
+        if (thread.parentThreadId) continue;
+        // Whether the player asked for the turn under way, when it started, and how long it has waited on them.
+        let asked = false, startedAt = 0, waited = 0;
+        const waiting = new Map<string, number>();
+        for (let after = 0; ;) {
+          const events = await bb.sdk.threads.events.list({
+            threadId: thread.id,
+            afterSeq: String(after),
+            types: ["client/turn/requested", "client/turn/rejected", "turn/started", "system/interaction/lifecycle", "turn/completed"],
+            order: "asc",
+            limit: "100",
+          });
+          for (const event of events) {
+            if (event.type === "client/turn/requested")
+              asked ||= !event.data.senderThreadId && event.data.input.some((part) => part.visibility !== "agent-only");
+            // A request BB turned away started nothing, unless it came into a turn already under way.
+            else if (event.type === "client/turn/rejected") asked &&= startedAt > 0;
+            else if (event.type === "turn/started") startedAt = event.createdAt;
+            else if (event.type === "system/interaction/lifecycle") {
+              const { id, status } = event.data.interaction;
+              if (status === "pending") { if (!waiting.has(id)) waiting.set(id, event.createdAt); }
+              else if (waiting.has(id)) { waited += event.createdAt - waiting.get(id)!; waiting.delete(id); }
+            }
+            else if (event.type === "turn/completed") {
+              if (asked && event.data.status === "completed") {
+                for (const since of waiting.values()) waited += event.createdAt - since;
+                const worked = event.createdAt - (startedAt || event.createdAt) - waited;
+                count += Math.max(1, Math.ceil(worked / 600_000));
+                if (count >= enough) return count;
+              }
+              asked = false;
+              startedAt = waited = 0;
+              waiting.clear();
+            }
+          }
+          if (events.length < 100) break;
+          after = events[events.length - 1].seq;
+        }
+      }
+      if (rows.length < 100) break;
+    }
+  }
+  return count;
+}
+
 /** Why BB could not transcribe, as the player reads it. BB's own words carry an HTTP status and the service's internals. */
 /** The game a world says it runs in, refused when this plugin doesn't play that version. A version's hotfixes, 26.3.1 for 26.3, play as it does. */
 function minecraft(value: unknown): Minecraft {
@@ -260,6 +318,8 @@ export function registerGameApi(
         return projects.creationOptions(live(), string(data.projectId, "projectId"));
       case "usage":
         return bb.sdk.system.usageLimits(optional(data, "providerId", "hostId"));
+      case "turns.finished":
+        return { count: await finishedPlayerTurns(bb, typeof data.enough === "number" ? data.enough : 1) };
       // Installed provider CLIs with an update, as BB counts them. BB itself comes with the mod and updates with it.
       case "updates": {
         const hosts = (await bb.sdk.hosts.list()).filter((host) => host.type !== "ephemeral" && host.status === "connected");
