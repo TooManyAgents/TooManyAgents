@@ -164,7 +164,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
 
   /**
    * The providers a machine can run: all of them but those BB finds missing there, or too old to run. Pickers offer these.
-   * Whether each is signed in takes BB most of a second to find out, so only starting an agent asks (readyProviders).
+   * Whether each is signed in takes BB most of a second to find out, which readyProviders asks ahead of a spawn.
    */
   async function installedProviders(hostId: string) {
     const [{ providers }, status] = await Promise.all([bb.sdk.system.executionOptions({ hostId }), bb.sdk.hosts.providerCliStatus({ hostId })]);
@@ -172,10 +172,22 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
       .filter((id) => !status[id] || (status[id].installed && !status[id].versionUnsupported));
   }
 
-  /** Providers installed and signed in on a machine, as BB's settings show them; none while it's disconnected. */
-  async function readyProviders(hostId: string) {
-    const { providers } = await bb.sdk.system.providerStates({ hostId });
-    return providers.filter((row) => row.status === "ready").map((row) => row.providerId);
+  const readiness = new Map<string, { at: number; providers: Promise<string[]> }>();
+
+  /**
+   * Providers installed and signed in on a machine, as BB's settings show them; none while it's disconnected.
+   * BB takes most of a second to find out, so an open draft asks ahead of its spawn and an answer serves for five
+   * minutes: a provider signed out in that time is found out only when its thread starts. fresh asks again.
+   */
+  async function readyProviders(hostId: string, fresh = false) {
+    const known = readiness.get(hostId);
+    if (known && !fresh && Date.now() - known.at < 300_000) return known.providers;
+    const providers = bb.sdk.system.providerStates({ hostId })
+      .then(({ providers }) => providers.filter((row) => row.status === "ready").map((row) => row.providerId));
+    readiness.set(hostId, { at: Date.now(), providers });
+    // A failed read is asked again.
+    providers.catch(() => { if (readiness.get(hostId)?.providers === providers) readiness.delete(hostId); });
+    return providers;
   }
 
   /** Every machine with its installed providers, for choices that aren't tied to a project. */

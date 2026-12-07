@@ -226,19 +226,28 @@ export function minecraftAgents(
     const inherits = !atStation && !!choices.parentThreadId;
     // Only a provider set up on the agent's machine can run it. A chosen one must be; a station's or default gives way.
     const host = await projects.hostOf(selected.projectId, selected.environment!);
-    const ready = await projects.readyProviders(host.id);
-    const stationReady = !atStation?.providerId || ready.includes(atStation.providerId as string);
+    let ready = await projects.readyProviders(host.id);
+    // That answer may be minutes old, and a provider it lacks may have been signed in since: a no is asked again, once.
+    let asked = false;
+    const isReady = async (providerId: string) => {
+      if (!ready.includes(providerId) && !asked) {
+        asked = true;
+        ready = await projects.readyProviders(host.id, true);
+      }
+      return ready.includes(providerId);
+    };
+    const stationReady = !atStation?.providerId || await isReady(atStation.providerId as string);
     for (const key of executionFields)
       if (!choices[key] && atStation?.[key] && (stationReady || choices.providerId === atStation.providerId)) choices[key] = atStation[key] as never;
     // A station's pinned agent options, under the draft's own picks, for the provider they were pinned for.
     if (atStation?.sessionOptions && (!choices.providerId || choices.providerId === atStation.providerId))
       choices.sessionOptions = { ...atStation.sessionOptions as AgentOptions, ...choices.sessionOptions };
     const askedMode = !!choices.permissionMode;
-    if (choices.providerId && !ready.includes(choices.providerId))
+    if (choices.providerId && !(await isReady(choices.providerId)))
       throw new ApiError("provider_not_set_up", `${choices.providerId} isn't set up on ${host.name}. Choose another provider, or sign in to it there.`);
     if (!inherits) {
       const defaults = await projectDefaults(selected.projectId);
-      if (!choices.providerId && !ready.includes(defaults.providerId as string)) {
+      if (!choices.providerId && !(await isReady(defaults.providerId as string))) {
         if (!ready.length) throw new ApiError("provider_not_set_up", `No provider is set up on ${host.name}.`);
         choices.providerId = ready[0];
       }

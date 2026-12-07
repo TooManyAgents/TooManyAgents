@@ -68,6 +68,14 @@ public final class AgentChatScreen extends PlainInputScreen {
     // Failures the player isn't shown, logged once each time they start.
     private boolean modelsFailed, earlierFailed;
     private boolean loadingModels, sending, stopping, undoing, archiving, bodyChecked;
+    /**
+     * A message on its way to BB. It leaves the composer the moment it is sent and shows in the transcript as it will
+     * once BB has it, so nothing waits on creating the agent or on BB. One that can't go returns to the composer.
+     * row is null for a message a working agent takes later, which shows in the queue instead. after is the player's
+     * latest message in the conversation when this one was sent.
+     */
+    private record Leaving(String text, JsonArray mentions, JsonObject row, String after, boolean delivered) {}
+    private Leaving leaving;
     private long undoArmedAt, archiveArmedAt;
     private long nextModelRequest;
     // The provider whose models are loaded.
@@ -1511,7 +1519,8 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     private void refreshButtons() {
-        if (composer != null) composer.active = availableHere() && !sending;
+        // The next message can be written while the last is on its way.
+        if (composer != null) composer.active = availableHere() && (!sending || leaving != null);
     }
 
     private boolean canSend() {
@@ -1537,9 +1546,21 @@ public final class AgentChatScreen extends PlainInputScreen {
         var attachments = List.copyOf(images());
         String model = models.model, effort = models.effort, tier = models.serviceTier;
         boolean steer = steering();
+        // Read while the composer still holds the message and its mentions.
+        var outgoing = mentions().outgoing(message);
+        var row = outgoing.deepCopy();
+        row.addProperty("id", "leaving");
+        row.addProperty("kind", "conversation");
+        row.addProperty("role", "user");
+        leaving = new Leaving(message, mentions().save(), !draft() && working() && !steer ? null : row, lastUserRow(), false);
         sending = true;
         note(draft() ? "Creating agent…" : working() ? steer ? "Steering…" : "Queuing…" : "Sending…");
         controls.close();
+        draft = "";
+        if (composer != null) composer.setValue("");
+        transcriptKey = "";
+        rebuildTranscript();
+        scroll = maxScroll;
         refreshButtons();
         if (draft()) {
             var creation = settings();
@@ -1549,7 +1570,7 @@ public final class AgentChatScreen extends PlainInputScreen {
                 if (failure != null) {
                     sending = false;
                     // A second send for a placed ghost that is already becoming its agent changes nothing.
-                    if (!(Errors.cause(failure) instanceof SpawnGhost.Taken)) fail(Errors.couldNot("create the agent", failure));
+                    unsent(Errors.cause(failure) instanceof SpawnGhost.Taken ? "" : Errors.couldNot("create the agent", failure));
                     refreshButtons();
                     return;
                 }
@@ -1561,17 +1582,55 @@ public final class AgentChatScreen extends PlainInputScreen {
                 note("Sending…");
                 rebuildWidgets();
                 if (created != null) created.accept(id);
-                deliver(message, model, effort, tier, attachments, steer);
+                deliver(outgoing, model, effort, tier, attachments, steer);
             }));
-        } else deliver(message, model, effort, tier, attachments, steer);
+        } else deliver(outgoing, model, effort, tier, attachments, steer);
+        // Over the world the composer gets out of the way at once, unless the message was already turned away.
+        if (leaving != null) sentFromOverlay();
+    }
+
+    /** The player's latest message that the conversation shows, or blank. */
+    private String lastUserRow() {
+        var rows = AgentModels.array(transcript, "rows");
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            var row = rows.get(i).getAsJsonObject();
+            if (ChatTimeline.kind(row).equals("conversation") && AgentModels.text(row, "role").equals("user")) return AgentModels.text(row, "id");
+        }
+        return "";
+    }
+
+    /** The message on its way couldn't go: it returns to the composer, ahead of anything written since, under why. */
+    private void unsent(String why) {
+        var back = leaving;
+        leaving = null;
+        transcriptKey = "";
+        if (back != null) {
+            String before = back.text().isBlank() || draft.isBlank() ? back.text() : back.text() + "\n";
+            String text = before + draft;
+            // Mentions written since move along with their text.
+            var placed = back.mentions().deepCopy();
+            for (var item : mentions().save()) {
+                var mention = item.getAsJsonObject();
+                mention.addProperty("start", mention.get("start").getAsInt() + before.length());
+                mention.addProperty("end", mention.get("end").getAsInt() + before.length());
+                placed.add(mention);
+            }
+            mentions().restore(text, placed);
+            draft = text;
+            if (composer != null) composer.setValue(text);
+        }
+        fail(why);
+        // Away from this chat, the failure shows as a toast.
+        if (!why.isBlank() && side == null && !InventoryAgents.showing(this)) net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(
+            net.minecraft.client.Minecraft.getInstance()./*? if >=26.2 {*/gui.toastManager()/*?} else {*//*getToasts()*//*?}*/,
+            net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION, Component.literal(why), null);
     }
 
     /** Whether a message to a working agent steers it: BB's setting, the other way while the agent key is held. BB's side chat always queues. */
     private boolean steering() { return side == null && steerOnEnter != Composer.keys(); }
 
-    private void deliver(String message, String model, String effort, String tier, List<String> attachments, boolean steer) {
+    private void deliver(JsonObject outgoing, String model, String effort, String tier, List<String> attachments, boolean steer) {
         var request = new JsonObject();
-        var outgoing = mentions().outgoing(message);
         request.addProperty("text", AgentModels.text(outgoing, "text"));
         request.add("mentions", outgoing.get("mentions"));
         if (side == null) {
@@ -1586,12 +1645,11 @@ public final class AgentChatScreen extends PlainInputScreen {
         request.add("images", images);
         dismissForReply().thenCompose(unused -> access.send(agentId, request)).whenComplete((unused, failure) -> executeUi(() -> {
             sending = false;
-            if (failure != null) fail(Errors.couldNot("send", failure));
+            if (failure != null) unsent(Errors.couldNot("send", failure));
             else {
-                if (draft.equals(message)) {
-                    draft = "";
-                    if (composer != null) composer.setValue("");
-                }
+                // Its place in the transcript holds until the conversation is read with it in.
+                if (leaving != null) leaving = leaving.row() == null ? null : new Leaving(leaving.text(), leaving.mentions(), leaving.row(), leaving.after(), true);
+                nextTranscriptPoll = 0;
                 images().removeAll(attachments);
                 CompletableFuture.runAsync(() -> ChatAttachments.removeCopies(attachments));
                 permissionOverride = null;
@@ -1600,7 +1658,6 @@ public final class AgentChatScreen extends PlainInputScreen {
                 note("");
                 rebuildTranscript();
                 scroll = maxScroll;
-                sentFromOverlay();
             }
             refreshButtons();
         }));
@@ -1721,9 +1778,12 @@ public final class AgentChatScreen extends PlainInputScreen {
         var query=new JsonObject();
         if (!transcriptTag.isBlank()) query.addProperty("afterTag", transcriptTag);
         query.addProperty("segmentLimit", "40");
+        // BB had the message on its way before this read began, so the read shows it.
+        var arrived = leaving != null && leaving.delivered() ? leaving : null;
         access.transcript(agentId,query).whenComplete((result,failure)->executeUi(()->{
             transcriptLoading=false;
             if(!thread.equals(AgentModels.text(state, "threadId")))return;
+            if(failure==null && arrived!=null && leaving==arrived){leaving=null;transcriptKey="";}
             // Shown only while nothing has loaded; a later poll that fails is tried again in a moment.
             if(failure!=null){
                 if(historyError.isBlank())historyError=Errors.couldNot("load this conversation",failure);
@@ -1751,6 +1811,8 @@ public final class AgentChatScreen extends PlainInputScreen {
             }
             keepEarlier(next);
             transcript=next;transcriptTag=tag;loadedSequence=number(next,"maxSeq");
+            // A read that began before BB answered can already show the message.
+            if(leaving!=null && !lastUserRow().isEmpty() && !lastUserRow().equals(leaving.after()))leaving=null;
             transcriptKey="";rebuildTranscript();
         }));
     }
@@ -2341,6 +2403,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         var rows = earlier.deepCopy();
         rows.addAll(AgentModels.array(transcript, "rows"));
         timelineRows(rows,false,working(),0,false);
+        if (leaving != null && leaving.row() != null) conversationRow(leaving.row(), 0);
         var thinking=AgentModels.object(transcript,"activeThinking");
         if(!thinking.isEmpty()) {
             String id=AgentModels.text(thinking,"id"),text=AgentModels.text(thinking,"text");

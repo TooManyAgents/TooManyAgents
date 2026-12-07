@@ -487,6 +487,12 @@ public final class InventoryAgents {
         else { self.chat.removed(); self.chat = null; self.right = null; }
     }
 
+    /** Whether this chat is the one on screen. */
+    static boolean showing(AgentChatScreen chat) {
+        var self = instance;
+        return self != null && self.chat == chat && self.right != null && Minecraft.getInstance().gui.screen() == self.parent;
+    }
+
     /** The open draft's creation settings, while it shows. */
     public static JsonObject shownDraft() {
         var self = instance;

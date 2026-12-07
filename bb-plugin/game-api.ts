@@ -214,6 +214,8 @@ export function registerGameApi(
         }
         if (data.environmentId) return catalog;
         const hostId = typeof data.hostId === "string" && data.hostId ? data.hostId : (await bb.sdk.system.config()).primaryHostId;
+        // Its spawn asks who is signed in, which takes BB a second: ask now, while the player writes.
+        if (hostId) void projects.readyProviders(hostId).catch(() => undefined);
         const installed = hostId ? await projects.installedProviders(hostId).catch(() => null) : null;
         return installed ? { ...catalog, providers: catalog.providers.map((row) => ({ ...row, available: row.available && installed.includes(row.id) })) } : catalog;
       }
