@@ -581,7 +581,15 @@ public final class ScreenCalls {
     /** The page a call acted on, unless another page has replaced it since. */
     private static JsonObject page(ScreenView view, long generation, String id) {
         if (view.generation != generation) throw new ScreenError("unavailable", "Screen " + id + "'s page changed before the call finished.");
-        return drawn(object("screen", id, "url", view.url, "title", view.title), view);
+        var result = drawn(object("screen", id, "url", view.url, "title", view.title), view);
+        // Files the page saved since an agent last heard: where each went, or why it didn't.
+        if (!view.downloads.isEmpty()) {
+            var downloads = new JsonArray();
+            view.downloads.forEach(downloads::add);
+            view.downloads.clear();
+            result.add("downloads", downloads);
+        }
+        return result;
     }
 
     /** Adds the player's drawing on the view's page, when it has one, so an agent using the screen learns of it. */
@@ -700,14 +708,109 @@ public final class ScreenCalls {
     private static final Set<String> CDP_REFUSED = Set.of("DOM.setFileInputFiles", "Page.handleFileChooser", "Page.setDownloadBehavior",
         "Page.close", "Network.loadNetworkResource", "Page.setWebLifecycleState", "Emulation.setFocusEmulationEnabled");
 
-    /** Checked on the client after view_only, so a built-in page always answers view_only. */
-    static void refuseUnsafe(String method, JsonElement params, double deviceScale) {
+    /**
+     * Methods that read or change cookies, storage or cache for every site at once. Screens share the player's sign-ins,
+     * so an agent reaches only those of the site its page is on.
+     */
+    private static final Set<String> CDP_EVERY_SITE = Set.of("Network.getAllCookies", "Page.getCookies", "Page.deleteCookie", "Network.clearBrowserCookies",
+        "Network.clearBrowserCache", "Network.setCookieControls", "Storage.getCookies", "Storage.setCookies", "Storage.clearCookies",
+        "Storage.runBounceTrackingMitigations", "Storage.getTrustTokens", "Storage.getRelatedWebsiteSets",
+        "Storage.sendPendingAttributionReports", "Storage.setAttributionReportingLocalTestingMode", "Storage.setProtectedAudienceKAnonymity");
+    /** Domains whose methods name the site whose data they reach. */
+    private static final Set<String> CDP_SITE_DATA = Set.of("Storage", "IndexedDB", "CacheStorage", "DOMStorage");
+
+    /**
+     * The parameters to send, checked on the client after view_only, so a built-in page always answers view_only.
+     * page is the address the page is on now.
+     */
+    static JsonElement checked(String method, JsonElement params, double deviceScale, String page) {
         int dot = method.indexOf('.');
         boolean files = method.equals("Input.dispatchDragEvent") && params != null && params.isJsonObject()
             && params.getAsJsonObject().get("data") instanceof JsonObject data && data.get("files") instanceof JsonArray list && !list.isEmpty();
         if (dot < 0 || !CDP_DOMAINS.contains(method.substring(0, dot)) || CDP_REFUSED.contains(method) || files)
             throw new ScreenError("refused", method + " isn't available on screens: it reaches beyond the page.");
-        if (params instanceof JsonObject object) refuseOversized(method, object, deviceScale);
+        if (CDP_EVERY_SITE.contains(method))
+            throw new ScreenError("refused", method + " reaches every site's data. Screens reach only the page's own site"
+                + (method.endsWith(".getAllCookies") || method.equals("Page.getCookies") ? ": use Network.getCookies." : "."));
+        if (!(params instanceof JsonObject object)) return params;
+        refuseOversized(method, object, deviceScale);
+        return ownSite(method, object, page);
+    }
+
+    /** Keeps a call that reaches cookies or site data to the page's own site, asking for the page's cookies where none are named. */
+    private static JsonObject ownSite(String method, JsonObject params, String page) {
+        String site = site(page);
+        switch (method) {
+            case "Network.getCookies" -> {
+                if (!(params.get("urls") instanceof JsonArray urls) || urls.isEmpty()) {
+                    var scoped = params.deepCopy();
+                    var own = new JsonArray();
+                    own.add(page);
+                    scoped.add("urls", own);
+                    return scoped;
+                }
+                for (var url : urls) sameSite(method, site, url.isJsonPrimitive() ? site(url.getAsString()) : null);
+            }
+            case "Network.setCookie", "Network.deleteCookies" -> {
+                var scoped = params.deepCopy();
+                cookie(method, site, scoped, page);
+                return scoped;
+            }
+            case "Network.setCookies" -> {
+                var scoped = params.deepCopy();
+                if (scoped.get("cookies") instanceof JsonArray cookies)
+                    for (var cookie : cookies) if (cookie instanceof JsonObject each) cookie(method, site, each, page);
+                return scoped;
+            }
+            default -> {
+                if (CDP_SITE_DATA.contains(method.substring(0, method.indexOf('.')))) siteData(method, site, params);
+            }
+        }
+        return params;
+    }
+
+    /** A cookie names its site by url or domain; one naming neither is the page's. */
+    private static void cookie(String method, String site, JsonObject cookie, String page) {
+        boolean named = false;
+        if (cookie.get("url") instanceof JsonPrimitive url) { sameSite(method, site, site(url.getAsString())); named = true; }
+        if (cookie.get("domain") instanceof JsonPrimitive domain) { sameSite(method, site, host(domain.getAsString())); named = true; }
+        if (!named) cookie.addProperty("url", page);
+    }
+
+    /** Every origin or storage key the call names, at any depth, must be the page's site. */
+    private static void siteData(String method, String site, JsonObject params) {
+        for (var entry : params.entrySet()) {
+            var value = entry.getValue();
+            if (value instanceof JsonObject nested) siteData(method, site, nested);
+            else if (value instanceof JsonPrimitive text && text.isString()) switch (entry.getKey()) {
+                case "origin", "securityOrigin", "ownerOrigin", "issuerOrigin" -> sameSite(method, site, site(text.getAsString()));
+                // A storage key is its origin, then ^ and any partition; a cache's id starts with its storage key.
+                case "storageKey", "cacheId" -> sameSite(method, site, site(text.getAsString().split("[\\^|]", 2)[0]));
+                default -> {}
+            }
+        }
+    }
+
+    private static void sameSite(String method, String site, String named) {
+        if (site == null || !site.equals(named))
+            throw new ScreenError("refused", method + " can reach only the page's own site" + (site == null ? "." : ", " + site + "."));
+    }
+
+    /** The site an address is on: its registrable domain, or its host where it has none, as for localhost. Null without a host. */
+    static String site(String address) {
+        try {
+            String host = URI.create(address).getHost();
+            return host == null ? null : host(host);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static String host(String name) {
+        String host = name.toLowerCase(java.util.Locale.ROOT).replaceAll("^\\.+|\\.+$", "").replaceAll("^\\[|]$", "");
+        if (!com.google.common.net.InternetDomainName.isValid(host)) return host;
+        var domain = com.google.common.net.InternetDomainName.from(host);
+        return domain.isUnderPublicSuffix() ? domain.topPrivateDomain().toString() : host;
     }
 
     /**

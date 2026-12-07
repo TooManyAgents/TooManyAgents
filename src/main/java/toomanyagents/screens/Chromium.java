@@ -59,6 +59,12 @@ final class Chromium {
     private static final Logger LOG = LogUtils.getLogger();
     private static final Path HOME = Path.of(System.getProperty("user.home"), ".too-many-agents");
     private static final Path PROFILE = toomanyagents.LocalState.root().resolve("browser-profile");
+    /** Present while the profile's data waits to be removed as the browser next starts. */
+    private static final Path CLEAR = PROFILE.resolveSibling("browser-profile-clear");
+    /** Whether Chromium has opened the profile in this game, after which its files can't be removed until the next. */
+    private static volatile boolean profileOpen;
+    /** Held while the profile is opened or its data removed, which can take a while; never by the render thread for long. */
+    private static final Object PROFILE_LOCK = new Object();
     private static final boolean MANAGED = !System.getProperty("too_many_agents.devClient", "").isBlank();
     static final int FPS = 60;
 
@@ -169,6 +175,81 @@ final class Chromium {
         start();
     }
 
+    /**
+     * Removes screens' sign-ins, site data, history and cache. Once Chromium has the profile open, cookies go at once
+     * and the rest as the browser next starts; this answers whether some waits. The marker comes first, so data a
+     * removal couldn't reach goes at the next start.
+     */
+    static boolean clearBrowsingData() throws java.io.IOException {
+        java.nio.file.Files.createDirectories(PROFILE.getParent());
+        java.nio.file.Files.writeString(CLEAR, "");
+        if (profileOpen) {
+            if (phase == Phase.READY) org.cef.network.CefCookieManager.getGlobalManager().deleteCookies("", "");
+            return true;
+        }
+        // Another game may have the profile open: then it waits for a start of this browser.
+        if (inUse()) return true;
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            synchronized (PROFILE_LOCK) {
+                if (profileOpen) return;
+                try { deleteProfile(); }
+                catch (java.io.IOException failure) { LOG.warn("Could not clear screens' browsing data", failure); }
+            }
+        });
+        return false;
+    }
+
+    /** Whether cleared data waits for the browser's next start. */
+    static boolean clearWaiting() { return (profileOpen || inUse()) && java.nio.file.Files.exists(CLEAR); }
+
+    /** Whether a Chromium, in this game or another, has the profile open: it holds a lock file there meanwhile. */
+    private static boolean inUse() {
+        return java.nio.file.Files.exists(PROFILE.resolve("SingletonLock"), java.nio.file.LinkOption.NOFOLLOW_LINKS)
+            || java.nio.file.Files.exists(PROFILE.resolve("lockfile"));
+    }
+
+    /** The bytes of sign-ins, site data, history and cache the profile keeps. Reads the disk, skipping what goes meanwhile. */
+    static long browsingDataSize() {
+        var total = new java.util.concurrent.atomic.AtomicLong();
+        try {
+            java.nio.file.Files.walkFileTree(PROFILE.resolve("Default"), new java.nio.file.SimpleFileVisitor<>() {
+                @Override public java.nio.file.FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes attributes) {
+                    total.addAndGet(attributes.size());
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+                @Override public java.nio.file.FileVisitResult visitFileFailed(Path file, java.io.IOException failure) {
+                    return java.nio.file.FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (java.io.IOException ignored) {}
+        return total.get();
+    }
+
+    /** Opens the saved profile, or one in memory when sign-ins last only until you quit, removing what was cleared first. */
+    private static void openProfile(CefSettings settings) {
+        boolean keep = !toomanyagents.TooManyAgentsClientSettings.get().keepSignIns().equals("session");
+        synchronized (PROFILE_LOCK) {
+            try {
+                if (!keep || java.nio.file.Files.exists(CLEAR)) deleteProfile();
+            } catch (java.io.IOException failure) {
+                LOG.warn("Could not clear screens' browsing data", failure);
+            }
+            profileOpen = true;
+        }
+        settings.root_cache_path = PROFILE.toString();
+        // An empty cache path keeps cookies, storage and cache in memory.
+        settings.cache_path = keep ? settings.root_cache_path : "";
+    }
+
+    /** Deletes the profile's own data, then the marker. Chromium's components beside it, the same for anyone, stay. */
+    private static void deleteProfile() throws java.io.IOException {
+        var profile = PROFILE.resolve("Default");
+        if (java.nio.file.Files.exists(profile)) try (var paths = java.nio.file.Files.walk(profile)) {
+            for (var path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) java.nio.file.Files.deleteIfExists(path);
+        }
+        java.nio.file.Files.deleteIfExists(CLEAR);
+    }
+
     /** The download failed, and the player can try it again. A failed start of Chromium itself can't be redone in this game. */
     static boolean retryable() { return phase == Phase.FAILED && installFailed; }
 
@@ -240,8 +321,7 @@ final class Chromium {
             });
             CefSettings settings = builder.getCefSettings();
             settings.windowless_rendering_enabled = true;
-            settings.root_cache_path = PROFILE.toString();
-            settings.cache_path = settings.root_cache_path;
+            openProfile(settings);
             settings.log_file = PROFILE.resolveSibling("browser.log").toString();
             settings.log_severity = CefSettings.LogSeverity.LOGSEVERITY_WARNING;
             installing = true;
@@ -286,6 +366,8 @@ final class Chromium {
             // createClient returning is not the browser-process context-ready callback.
             contextReady.get(30, java.util.concurrent.TimeUnit.SECONDS);
             if (!advance(Phase.STARTING, Phase.READY)) return;
+            // Cleared while the browser started, after its profile was opened.
+            if (java.nio.file.Files.exists(CLEAR)) org.cef.network.CefCookieManager.getGlobalManager().deleteCookies("", "");
             LOG.info("Chromium {} ready in {} ms", app.getVersion(), (System.nanoTime() - started) / 1_000_000);
         } catch (Throwable e) {
             installFailed = !installed;
@@ -485,9 +567,33 @@ final class Chromium {
             }
         });
         client.addDownloadHandler(new CefDownloadHandlerAdapter() {
-            // Pages can't save files to this computer. A download is never given a place and is cancelled as it starts.
-            @Override public boolean onBeforeDownload(CefBrowser browser, CefDownloadItem item, String name, CefBeforeDownloadCallback callback) { return true; }
-            @Override public void onDownloadUpdated(CefBrowser browser, CefDownloadItem item, CefDownloadItemCallback callback) { callback.cancel(); }
+            // Downloads being saved, by id, with where each goes.
+            private final Map<Integer, Path> saving = new ConcurrentHashMap<>();
+            // Only a web page on one of your own screens saves files to this computer. Declining leaves CEF to cancel the download.
+            @Override public boolean onBeforeDownload(CefBrowser browser, CefDownloadItem item, String name, CefBeforeDownloadCallback callback) {
+                var view = views.get(browser);
+                if (view == null || !view.owned || ((ScreenBrowser) browser).builtin) return false;
+                try {
+                    var target = ScreenDownloads.target(name, saving::containsValue);
+                    // Continue can report the download's first update before it returns.
+                    saving.put(item.getId(), target);
+                    callback.Continue(target.toString(), false);
+                } catch (java.io.IOException | RuntimeException failure) {
+                    saving.remove(item.getId());
+                    LOG.warn("Could not save the download {}", name, failure);
+                    ScreenDownloads.finished(view, name, null);
+                    return false;
+                }
+                return true;
+            }
+            @Override public void onDownloadUpdated(CefBrowser browser, CefDownloadItem item, CefDownloadItemCallback callback) {
+                // The first update can come before onBeforeDownload. One no longer in progress has finished, been
+                // cancelled or been interrupted.
+                var target = saving.get(item.getId());
+                if (target == null || item.isInProgress()) return;
+                saving.remove(item.getId());
+                ScreenDownloads.finished(views.get(browser), target.getFileName().toString(), item.isComplete() ? target : null);
+            }
         });
         var router = CefMessageRouter.create();
         router.addHandler(new CefMessageRouterHandlerAdapter() {

@@ -5,7 +5,6 @@ import toomanyagents.ProjectColor;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -15,12 +14,6 @@ import net.minecraft.world.item.DyeColor;
 //? if <26.3
 //import net.minecraft.world.item.DyeItem;
 import net.minecraft.world.item.ItemStack;
-//? if >=26.3 {
-import org.lwjgl.sdl.SDLDialog;
-import org.lwjgl.sdl.SDL_DialogFileCallback;
-import org.lwjgl.system.MemoryUtil;
-//?} else
-//import org.lwjgl.util.tinyfd.TinyFileDialogs;
 
 /** One project's name, color and folders; with no project id it creates one. */
 public final class ProjectScreen extends SettingsFormScreen {
@@ -150,32 +143,13 @@ public final class ProjectScreen extends SettingsFormScreen {
     static String home(String path){return path.replaceFirst("^(/Users/[^/]+|/home/[^/]+|[A-Za-z]:\\\\Users\\\\[^\\\\]+)(?=$|[/\\\\])","~");}
     private void chooseFolder(Folder row){
         choosing=true;rebuildForm();
-        // The dialog won't open on a missing folder, so start from the nearest one that still exists.
-        var existing=Path.of(row.path.isBlank()?System.getProperty("user.home"):row.path);
-        while(existing!=null&&!java.nio.file.Files.isDirectory(existing))existing=existing.getParent();
-        String start=existing==null?System.getProperty("user.home"):existing.toString().replaceAll("/+$","");
-        //? if >=26.3 {
-        // The system's dialog answers later, with no folder when it is cancelled or fails.
-        var picked=new CompletableFuture<String>();
-        var answer=SDL_DialogFileCallback.create((userdata,files,filter)->{
-            long first=files==0?0:MemoryUtil.memGetAddress(files);
-            picked.complete(first==0?null:MemoryUtil.memUTF8(first));
+        FolderDialog.choose("Project folder",row.path).thenAccept(path->{
+            choosing=false;
+            String folder=path==null?"":path.replaceAll("/+$","");
+            if(!folder.isBlank())row.path=folder;
+            defaultName();
+            rebuildForm();
         });
-        SDLDialog.SDL_ShowOpenFolderDialog(answer,0,0,start+"/",false);
-        // Queued, so the dialog has returned from its callback before the callback is freed.
-        picked.whenComplete((path,error)->net.minecraft.client.Minecraft.getInstance().schedule(()->{
-                answer.free();
-        //?} else {
-        /*// The native dialog blocks until closed, so it runs off the render thread.
-        CompletableFuture.supplyAsync(()->TinyFileDialogs.tinyfd_selectFolderDialog("Project folder",start+"/"))
-            .whenComplete((path,error)->net.minecraft.client.Minecraft.getInstance().execute(()->{
-        *///?}
-                choosing=false;
-                String folder=path==null?"":path.replaceAll("/+$","");
-                if(!folder.isBlank())row.path=folder;
-                defaultName();
-                rebuildForm();
-            }));
     }
     private void defaultName(){
         String primary=folders.isEmpty()?"":folders.get(0).path.strip();

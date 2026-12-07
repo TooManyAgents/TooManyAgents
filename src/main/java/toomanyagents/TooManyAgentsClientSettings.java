@@ -45,6 +45,10 @@ public final class TooManyAgentsClientSettings {
     private int screenVolume = 100;
     // How finely pages are painted: "low", "medium" or "high".
     private String screenDetail = "medium";
+    // Whether screens' sign-ins and site data last "always" or only until the game quits, "session". Read as the browser starts.
+    private String keepSignIns = "always";
+    // Where screens save downloads; empty for the system's Downloads folder.
+    private String downloadsFolder = "";
     // The pen's color for drawing on screens, as #rrggbb; one no longer offered means the first.
     private String penColor = "";
     // How agents' replies, questions and approvals reach you. Read aloud is "off", "spoken" (answers to your voice, and nearby questions) or "nearby".
@@ -103,6 +107,8 @@ public final class TooManyAgentsClientSettings {
             if (json.has("shareQuality")) shareQuality = json.get("shareQuality").getAsString();
             if (json.has("screenVolume")) screenVolume = Math.clamp(json.get("screenVolume").getAsInt(), 0, 100);
             if (json.has("screenDetail")) screenDetail = json.get("screenDetail").getAsString();
+            if (json.has("keepSignIns")) keepSignIns = json.get("keepSignIns").getAsString();
+            if (json.has("downloadsFolder")) downloadsFolder = json.get("downloadsFolder").getAsString();
             if (json.has("penColor")) penColor = json.get("penColor").getAsString();
             if (json.has("speechBubbles")) speechBubbles = json.get("speechBubbles").getAsBoolean();
             if (json.has("repliesInChat")) repliesInChat = json.get("repliesInChat").getAsBoolean();
@@ -173,6 +179,32 @@ public final class TooManyAgentsClientSettings {
     public void setScreenVolume(int percent) { screenVolume = Math.clamp(percent, 0, 100); save(); }
     public String screenDetail() { return screenDetail; }
     public void setScreenDetail(String detail) { screenDetail = detail; save(); }
+    public String keepSignIns() { return keepSignIns; }
+    public void setKeepSignIns(String keep) { keepSignIns = keep; save(); }
+    /** The folder screens save downloads in. */
+    public java.nio.file.Path downloadsFolder() {
+        return downloadsFolder.isBlank() ? systemDownloads() : java.nio.file.Path.of(downloadsFolder);
+    }
+    public void setDownloadsFolder(String folder) { downloadsFolder = folder; save(); }
+    public boolean downloadsFolderIsDefault() { return downloadsFolder.isBlank(); }
+
+    private static final java.util.regex.Pattern XDG_DOWNLOADS = java.util.regex.Pattern.compile("XDG_DOWNLOAD_DIR=\"(.+)\"");
+
+    /** The system's Downloads folder. Linux names it in the user's language, recorded in user-dirs.dirs. */
+    private static java.nio.file.Path systemDownloads() {
+        var home = java.nio.file.Path.of(System.getProperty("user.home"));
+        if (System.getProperty("os.name", "").startsWith("Linux")) {
+            String config = System.getenv("XDG_CONFIG_HOME");
+            var dirs = (config == null || config.isBlank() ? home.resolve(".config") : java.nio.file.Path.of(config)).resolve("user-dirs.dirs");
+            try {
+                for (String line : java.nio.file.Files.readAllLines(dirs)) {
+                    var named = XDG_DOWNLOADS.matcher(line.strip());
+                    if (named.matches()) return java.nio.file.Path.of(named.group(1).replace("$HOME", home.toString()));
+                }
+            } catch (java.io.IOException | java.nio.file.InvalidPathException ignored) {}
+        }
+        return home.resolve("Downloads");
+    }
     public String penColor() { return penColor; }
     public void setPenColor(String color) { penColor = color; save(); }
     public boolean speechBubbles() { return speechBubbles; }
@@ -295,6 +327,8 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("shareQuality", shareQuality);
             json.addProperty("screenVolume", screenVolume);
             json.addProperty("screenDetail", screenDetail);
+            json.addProperty("keepSignIns", keepSignIns);
+            json.addProperty("downloadsFolder", downloadsFolder);
             json.addProperty("penColor", penColor);
             json.addProperty("speechBubbles", speechBubbles);
             json.addProperty("repliesInChat", repliesInChat);

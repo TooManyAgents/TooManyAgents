@@ -39,6 +39,13 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private final BbSetup setup = BbSetup.get();
     private BbSetup.View bb = setup.view();
     private toomanyagents.screens.Screens.Browser browser;
+    /** The bytes of browsing data screens keep, or -1 until measured. */
+    private long browsingData = -1;
+    private boolean measuring;
+    /** When Clear was first clicked, so a second click within a few seconds clears. */
+    private long clearArmedAt;
+    /** While the folder dialog for downloads is open. */
+    private boolean choosingDownloads;
     private KeyMapping listening;
     // The default names' editor while it is open.
     private MultiLineEditBox names;
@@ -391,6 +398,65 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         String about = "Screens use a chromium browser that gets downloaded if you choose to use them.";
         if (browser.download() == null) row("Browser", about, value(browser.state()));
         else row("Browser", about, button(browser.download(), () -> { toomanyagents.screens.Screens.downloadBrowser(); rebuildForm(); }, true));
+        var client = toomanyagents.TooManyAgentsClientSettings.get();
+        row("Keep sign-ins", "Whether screens stay signed in to sites after you quit Minecraft. Until you quit also removes the sign-ins saved so far. A change applies when Minecraft next starts.",
+            dropdown(client.keepSignIns(), List.of(new Choice("always", "Always"), new Choice("session", "Until you quit")), keep -> {
+                client.setKeepSignIns(keep);
+                rebuildForm();
+            }, true),
+            new Reset(() -> client.keepSignIns().equals("always"), "Always", () -> { client.setKeepSignIns("always"); rebuildForm(); }));
+        browsingData();
+        downloads();
+    }
+
+    /** Clearing takes a second click, since it signs screens out of every site. */
+    private void browsingData() {
+        if (toomanyagents.screens.Screens.clearWaiting()) {
+            row("Browsing data", "Some of it goes only when Minecraft next starts.", value("Cleared"));
+            return;
+        }
+        if (browsingData < 0 && !measuring) {
+            measuring = true;
+            java.util.concurrent.CompletableFuture.supplyAsync(toomanyagents.screens.Screens::browsingDataSize).thenAccept(size -> minecraft.execute(() -> {
+                measuring = false;
+                browsingData = size;
+                rebuildForm();
+            }));
+        }
+        boolean armed = System.currentTimeMillis() - clearArmedAt < 3000;
+        String clear = armed ? "Click again to clear" : browsingData > 0 ? "Clear " + bytes(browsingData) : "Clear";
+        row("Browsing data", "Sign-ins, site data, history and cache that screens keep.", button(clear, this::clearClicked, true));
+    }
+
+    private void clearClicked() {
+        long since = System.currentTimeMillis() - clearArmedAt;
+        if (since >= 3000) clearArmedAt = System.currentTimeMillis();
+        // A double click isn't a second thought.
+        else if (since >= 400) {
+            clearArmedAt = 0;
+            try { browsingData = toomanyagents.screens.Screens.clearBrowsingData() ? -1 : 0; }
+            catch (java.io.IOException failure) { feedback = "Could not clear browsing data: " + Errors.sentence(failure); }
+        }
+        rebuildForm();
+    }
+
+    private static String bytes(long size) {
+        return size >= 1_000_000_000 ? String.format(java.util.Locale.ROOT, "%.1f GB", size / 1e9) : Math.max(1, Math.round(size / 1e6)) + " MB";
+    }
+
+    /** Where screens save the files pages download, chosen like a project's folder. Chat links to each download's folder. */
+    private void downloads() {
+        var client = toomanyagents.TooManyAgentsClientSettings.get();
+        var folder = client.downloadsFolder();
+        row("Downloads", "Where screens save the files pages download.", button(ProjectScreen.home(folder.toString()), () -> {
+            choosingDownloads = true;
+            rebuildForm();
+            FolderDialog.choose("Downloads folder", folder.toString()).thenAccept(path -> {
+                choosingDownloads = false;
+                if (path != null && !path.isBlank()) client.setDownloadsFolder(java.nio.file.Path.of(path).toString());
+                rebuildForm();
+            });
+        }, !choosingDownloads), new Reset(client::downloadsFolderIsDefault, "Downloads", () -> { client.setDownloadsFolder(""); rebuildForm(); }));
     }
 
     @Override protected String tabHeading(String tab) { return tab.equals(OVERVIEW) ? NAME : tab; }
@@ -401,6 +467,8 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         super.tick();
         // The browser row follows its download.
         if (browser != null && !toomanyagents.screens.Screens.browser().equals(browser)) rebuildForm();
+        // Clear asks for its second click only for a few seconds.
+        if (clearArmedAt != 0 && System.currentTimeMillis() - clearArmedAt >= 3000) { clearArmedAt = 0; rebuildForm(); }
         var latest = setup.view();
         if (!latest.equals(bb)) {
             bb = latest;

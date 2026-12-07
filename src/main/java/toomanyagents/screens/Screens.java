@@ -60,6 +60,15 @@ public final class Screens {
 
     public static void downloadBrowser() { Chromium.agree(); }
 
+    /** The bytes of sign-ins, site data, history and cache screens keep. Reads the disk. */
+    public static long browsingDataSize() { return Chromium.browsingDataSize(); }
+
+    /** Clears them, and answers whether some wait for Minecraft's next start: cookies go at once. */
+    public static boolean clearBrowsingData() throws java.io.IOException { return Chromium.clearBrowsingData(); }
+
+    /** Whether cleared browsing data waits for Minecraft's next start. */
+    public static boolean clearWaiting() { return Chromium.clearWaiting(); }
+
     public static void register(IEventBus modBus) {
         ITEMS.register(modBus);
         ENTITIES.register(modBus);

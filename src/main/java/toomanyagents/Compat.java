@@ -122,6 +122,14 @@ public final class Compat {
         //return new ClickEvent(ClickEvent.Action.RUN_COMMAND, command);
     }
 
+    /** Opens file, or a folder in the system's file manager, when clicked. */
+    public static ClickEvent openFile(java.nio.file.Path file) {
+        //? if >=1.21.5 {
+        return new ClickEvent.OpenFile(file);
+        //?} else
+        //return new ClickEvent(ClickEvent.Action.OPEN_FILE, file.toAbsolutePath().toString());
+    }
+
     /** Shows text on hover. */
     public static HoverEvent showText(Component text) {
         //? if >=1.21.5 {

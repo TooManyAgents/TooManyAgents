@@ -142,6 +142,8 @@ final class ScreenView implements ScreenBrowser.View {
     private ScreenBrowser departing;
     private long historyReading;
     String url = "", title = "";
+    /** Files the page saved, or failed to, since an agent's call last reported them. */
+    final java.util.List<String> downloads = new java.util.ArrayList<>();
     /**
      * The player's last click or key on the page, unless an agent's call has come since, and whether the page's next
      * address is the player's doing.
@@ -958,14 +960,13 @@ final class ScreenView implements ScreenBrowser.View {
         if (picker != null) throw new ScreenTools.ScreenError("view_only", "The file picker is view-only. Use screen_screenshot to see it.");
         if (browser == null) throw new ScreenTools.ScreenError("unavailable", "Open a page on the screen first.");
         if (browser.builtin) throw new ScreenTools.ScreenError("view_only", "Built-in pages are view-only. Use screen_screenshot to see them.");
-        var call = com.google.gson.JsonParser.parseString(params);
-        ScreenCalls.refuseUnsafe(method, call, deviceScale);
+        var call = ScreenCalls.checked(method, com.google.gson.JsonParser.parseString(params), deviceScale, browser.getURL());
         deviceScale = ScreenCalls.deviceScale(method, call, deviceScale);
         agentInput();
         var result = track(new CompletableFuture<String>());
         commands.add(result);
         result.whenComplete((value, failure) -> commands.remove(result));
-        browser.devTools(method, params).whenComplete((value, failure) -> {
+        browser.devTools(method, call.toString()).whenComplete((value, failure) -> {
             if (failure != null) result.completeExceptionally(failure);
             else result.complete(value);
         });
