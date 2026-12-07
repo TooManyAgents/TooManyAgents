@@ -22,4 +22,4 @@ stonecutter {
     }
 }
 
-rootProject.name = "too-many-agents"
+rootProject.name = "TooManyAgents"

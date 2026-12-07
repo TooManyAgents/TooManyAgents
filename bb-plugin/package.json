@@ -1,7 +1,7 @@
 {
   "name": "bb-plugin-tma",
   "version": "0.17.1",
-  "repository": "toomanyagents/toomanyagents",
+  "repository": "TooManyAgents/TooManyAgents",
   "private": true,
   "type": "module",
   "engines": {
