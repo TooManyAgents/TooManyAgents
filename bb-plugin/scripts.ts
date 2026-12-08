@@ -29,14 +29,16 @@ const KEEP_PLAYING = 'Your turn ended, and your character is standing idle. If t
   + 'you have already said what there was to say, and it is not shown again.';
 const WORLD_BACK = 'The Minecraft world is connected again. Your last script may have been cut off partway: check where you are and what you hold, '
   + 'then carry on with what you were doing.';
-// Scripts use files in the agent's working folder through BB, whose daemon refuses any real path outside it.
+// Scripts use files in the agent's working folder, or its extra folders, through BB, whose daemon refuses any real path
+// outside the one it names. A relative path is in the working folder.
 async function workingFile(bb: BbPluginApi, threadId: string, path: unknown) {
   if (typeof path !== 'string' || !path) throw new Error('Expected a file path in your working folder');
   const folder = await environmentFolder(bb, threadId);
   const given = hostPath(folder.path, path);
   const absolute = isAbsolutePath(given) ? given : pathStyle(folder.path).join(folder.path, given);
-  if (relativeInside(folder.path, absolute) === null) throw new Error(`${path} is outside your working folder ${folder.path}`);
-  return { ...(folder.hostId ? { hostId: folder.hostId } : {}), rootPath: folder.path, path: absolute };
+  const root = [folder.path, ...folder.folders].find((root) => relativeInside(root, absolute) !== null);
+  if (!root) throw new Error(`${path} is outside your working folder ${folder.path}${folder.folders.length ? ` and your extra folders ${folder.folders.join(', ')}` : ''}`);
+  return { ...(folder.hostId ? { hostId: folder.hostId } : {}), rootPath: root, path: absolute };
 }
 
 // Text crosses as a JSON string within the 8 MiB message limit. Bytes cross as base64, which the

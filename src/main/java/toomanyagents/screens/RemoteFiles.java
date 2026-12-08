@@ -80,21 +80,21 @@ final class RemoteFiles {
     }
 
     /**
-     * Opens a path on a machine: a folder as itself, a file in its folder. With an environment, the result must lie
-     * within it. A blank path opens the machine's home folder.
+     * Opens a path on a machine: a folder as itself, a file in its folder. With roots, an agent's folders, the result must
+     * lie within one of them. A blank path opens the machine's home folder.
      */
-    static FilePages.Opened grant(String hostId, String path, Map<String, String> query, String fragment, Root environment) throws IOException {
+    static FilePages.Opened grant(String hostId, String path, Map<String, String> query, String fragment, List<String> roots) throws IOException {
         var args = new JsonObject();
         args.addProperty("hostId", hostId);
         if (!path.isEmpty()) args.addProperty("path", path);
         var opened = call("files.open", args);
         var root = new Root(hostId, text(opened, "machine"), text(opened, "root"));
-        if (environment != null && !Path.of(root.path()).normalize().startsWith(Path.of(environment.path()).normalize()))
+        if (roots != null && roots.stream().noneMatch(folder -> Path.of(root.path()).normalize().startsWith(Path.of(folder).normalize())))
             throw new ConfinedFiles.OutsideRoot(path);
         String file = text(opened, "file");
         var params = new ArrayList<String>();
         params.add("machine=" + FilePages.encode(root.machine()));
-        boolean pick = file.isEmpty() && environment == null && query.containsKey("pick");
+        boolean pick = file.isEmpty() && roots == null && query.containsKey("pick");
         if (pick) params.add("pick");
         if (pick && query.containsKey("hidden")) params.add("hidden");
         String open = file.isEmpty() ? query.getOrDefault("open", "") : file;

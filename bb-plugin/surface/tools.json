@@ -92,7 +92,7 @@
   },
   {
     "name": "screen_open",
-    "description": "Show on a screen: a web page (`url`), a file or folder (`file`), your own .html file live, reloading when it or its assets change (`page`), Git changes (`changes`), or an existing BB terminal of your environment (`terminal`; only the user can type into it). Built-in views (file, changes, terminal) are view-only: no CDP. File, page and changes are confined to your environment folder, on whichever machine you run. Waits for the load (about 15 s) and returns `{ screen, url, title }`. Opening replaces the page and any drawing on it. Rename a screen only when its name no longer describes its use. After a timeout the outcome is unknown: check with screen_list or screen_screenshot before acting again.",
+    "description": "Show on a screen: a web page (`url`), a file or folder (`file`), your own .html file live, reloading when it or its assets change (`page`), Git changes (`changes`), or an existing BB terminal of your environment (`terminal`; only the user can type into it). Built-in views (file, changes, terminal) are view-only: no CDP. File, page and changes are confined to your environment folder and its extra folders, on whichever machine you run. Waits for the load (about 15 s) and returns `{ screen, url, title }`. Opening replaces the page and any drawing on it. Rename a screen only when its name no longer describes its use. After a timeout the outcome is unknown: check with screen_list or screen_screenshot before acting again.",
     "inputSchema": {
       "type": "object",
       "properties": {

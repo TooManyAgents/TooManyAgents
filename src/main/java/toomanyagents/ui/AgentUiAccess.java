@@ -73,7 +73,8 @@ public interface AgentUiAccess {
     CompletableFuture<JsonObject> chatAsset(String agentId, String kind, String source, int pixels);
     /** Renders a Mermaid diagram without a conversation. */
     CompletableFuture<JsonObject> diagram(String source, int pixels);
-    CompletableFuture<Void> openChatLink(String agentId, String target);
+    /** Where a file link in the agent's chat is: {path, machine, line}, with machine blank for this computer. */
+    CompletableFuture<JsonObject> locateChatLink(String agentId, String target);
     CompletableFuture<JsonObject> timelineTurnSummaryDetails(String agentId, JsonObject query);
     CompletableFuture<Void> checkBody(String agentId);
     CompletableFuture<Void> interrupt(String agentId);

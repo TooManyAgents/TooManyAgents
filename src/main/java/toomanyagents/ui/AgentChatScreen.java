@@ -855,7 +855,9 @@ public final class AgentChatScreen extends PlainInputScreen {
 
     private VisualCards visualCards() {
         if (visualCards == null) visualCards = new VisualCards(() -> font, () -> agentId, () -> AgentModels.text(state, "threadId"),
-            source -> loadChatAsset("page", source, textPixels()), this::note, this::fail);
+            source -> loadChatAsset("page", source, textPixels()),
+            target -> preview!=null ? CompletableFuture.failedFuture(new Errors.Told("The preview has no agent to find files for.")) : access.locateChatLink(agentId,target),
+            this::note, this::fail);
         return visualCards;
     }
 
@@ -2648,21 +2650,32 @@ public final class AgentChatScreen extends PlainInputScreen {
         return ChatMarkdown.link(style);
     }
 
-    private void openLink(String target) {
+    /** A clicked link: another agent's chat, or the nearby screens to show a page or file on, or for a web page the browser. */
+    private void openLink(String target,int x,int y) {
+        if(target.startsWith("@thread:")) { openThread(target.substring(8)); return; }
+        int right=left+contentWidth;
         try {
             if(target.matches("(?i)^https?://.*")) {
                 var uri=net.minecraft.util.Util.parseAndValidateUntrustedUri(target);
                 if(uri.getHost()==null)throw new java.net.URISyntaxException(target,"Missing host");
-                if(!minecraft.options.chatLinks().get()){fail("Web links are off in Chat Settings.");return;}
-                com.mojang.blaze3d.Blaze3D.openUri(uri);
-            } else if(!target.matches("(?i)^[a-z][\\w+.-]*:.*") || target.matches("(?i)^[a-z]:[\\\\/].*") || target.startsWith("@thread:") || target.matches(".*:\\d+(?::\\d+)?$")) {
-                if(preview!=null){note("Would open in BB: "+target);return;}
-                note("Opening in BB…");
-                access.openChatLink(agentId,target).whenComplete((ignored,failure)->executeUi(()->{
-                    if(failure==null)note("Opened in BB"); else {LOG.warn("Could not open link {}",target,failure);fail(Errors.reasonOr(failure,"Could not open link."));}
-                }));
+                // With web links off in Chat Settings, the page can still go on a screen.
+                visualCards().openWebLink(target,minecraft.options.chatLinks().get()?()->com.mojang.blaze3d.Blaze3D.openUri(uri):null,x,y,right);
+            } else if(!target.matches("(?i)^[a-z][\\w+.-]*:.*") || target.matches("(?i)^[a-z]:[\\\\/].*") || target.matches(".*:\\d+(?::\\d+)?$")) {
+                visualCards().openFileLink(target,x,y,right);
             } else fail("Unsupported link.");
         } catch(java.net.URISyntaxException failure) { fail("Invalid link."); }
+    }
+
+    /** A link to another agent's conversation shows that agent's chat, as the sidebar does. */
+    private void openThread(String threadId) {
+        if(!threadId.isBlank()) for(var item:access.list()) {
+            var agent=item.getAsJsonObject();
+            if(!AgentModels.text(agent,"threadId").equals(threadId) || !AgentModels.flag(agent,"currentWorld")) continue;
+            if(preview!=null){note("Would show "+AgentModels.text(agent,"name"));return;}
+            if(!InventoryAgents.openAgent(AgentModels.text(agent,"id")))fail("Open the agent list to go to "+AgentModels.text(agent,"name")+".");
+            return;
+        }
+        fail("That thread isn't an agent in this world.");
     }
 
     private void renderRichPanels(GuiGraphicsExtractor graphics,int mouseX,int mouseY) {
@@ -3047,7 +3060,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             if(hasSelection())replyX=(int)mouseX;
             String target=pressedLink;
             pressedLink=null;
-            if(target!=null && !hasSelection() && target.equals(linkAt(mouseX,mouseY))) openLink(target);
+            if(target!=null && !hasSelection() && target.equals(linkAt(mouseX,mouseY))) openLink(target,(int)mouseX,(int)mouseY);
             return true;
         }
         return super.mouseReleased(mouseX,mouseY,button);

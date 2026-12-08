@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -372,8 +373,8 @@ public final class ScreenCalls {
     }
 
     /**
-     * Asks the game's agent service for an agent thread's environment folder, {path, hostId, machine} with hostId blank on
-     * this computer; null until it can answer.
+     * Asks the game's agent service for an agent thread's environment folder and extra folders, {path, folders, hostId,
+     * machine} with hostId blank on this computer; null until it can answer.
      */
     private static volatile Function<String, CompletableFuture<JsonObject>> environments = thread -> null;
 
@@ -409,8 +410,9 @@ public final class ScreenCalls {
     public static void terminals(TerminalRpc rpc, BooleanSupplier connected) { terminalRpc = rpc; bbConnected = connected; }
 
     /**
-     * Grants an agent's files location inside its environment folder, freshly reported by its plugin. address builds the
-     * location from that folder, which relative paths resolve against. Null until the agent service can answer.
+     * Grants an agent's files location inside its environment folder or one of its extra folders, freshly reported by its
+     * plugin. address builds the location from the environment folder, which relative paths resolve against. Null until
+     * the agent service can answer.
      */
     static CompletableFuture<FilePages.Opened> agentFiles(String thread, Function<Path, String> address) {
         var folder = environments.apply(thread);
@@ -420,10 +422,11 @@ public final class ScreenCalls {
                 throw new ScreenError("no_environment", failure == null ? "This thread has no environment folder." : reason(failure));
             return environment;
         }).thenCompose(environment -> {
-            String path = text(environment, "path"), hostId = text(environment, "hostId");
+            String path = text(environment, "path"), hostId = text(environment, "hostId"), machine = text(environment, "machine");
+            var folders = new ArrayList<String>(List.of(path));
+            if (environment.has("folders")) for (var extra : environment.getAsJsonArray("folders")) folders.add(extra.getAsString());
             String url = address.apply(Path.of(path));
-            return FilePages.submit(() -> hostId.isEmpty() ? agentGrant(url, path)
-                : remoteGrant(url, new RemoteFiles.Root(hostId, text(environment, "machine"), path)));
+            return FilePages.submit(() -> hostId.isEmpty() ? agentGrant(url, folders) : remoteGrant(url, hostId, machine, folders));
         }).handle((opened, failure) -> {
             if (failure == null) return opened;
             var cause = failure instanceof CompletionException && failure.getCause() != null ? failure.getCause() : failure;
@@ -431,35 +434,50 @@ public final class ScreenCalls {
         });
     }
 
-    private static FilePages.Opened agentGrant(String url, String folder) throws IOException {
-        ConfinedFiles.Root environment;
-        try {
-            // Its ancestors may be aliases, such as /tmp, but the folder itself must be real, not a link elsewhere.
-            Path lexical = Path.of(folder).normalize(), parent = lexical.getParent();
-            environment = parent == null ? ConfinedFiles.grantExact(lexical)
-                : ConfinedFiles.grantExact(Path.of(ConfinedFiles.grant(parent).path()).resolve(lexical.getFileName()));
-        } catch (IOException | RuntimeException missing) {
-            throw new ScreenError("no_environment", "Your environment folder " + folder + " isn't available.");
+    /** Grants the location in the first of the agent's folders that holds it; the first is its environment folder. */
+    private static FilePages.Opened agentGrant(String url, List<String> folders) throws IOException {
+        var unavailable = new ArrayList<String>();
+        for (String folder : folders) {
+            ConfinedFiles.Root root;
+            try {
+                // Its ancestors may be aliases, such as /tmp, but the folder itself must be real, not a link elsewhere.
+                Path lexical = Path.of(folder).normalize(), parent = lexical.getParent();
+                root = parent == null ? ConfinedFiles.grantExact(lexical)
+                    : ConfinedFiles.grantExact(Path.of(ConfinedFiles.grant(parent).path()).resolve(lexical.getFileName()));
+            } catch (IOException | RuntimeException missing) {
+                if (folder.equals(folders.getFirst())) throw new ScreenError("no_environment", "Your environment folder " + folder + " isn't available.");
+                unavailable.add(folder);
+                continue;
+            }
+            try { return FilePages.grant(url, root); }
+            catch (ConfinedFiles.OutsideRoot outside) { continue; }
+            catch (java.nio.file.NoSuchFileException missing) {
+                throw new ScreenError("not_found", "Nothing exists at " + FilePages.path(url) + ".");
+            } catch (IOException failure) {
+                throw new ScreenError("unavailable", failure.getMessage() == null ? "Could not open this location." : failure.getMessage());
+            }
         }
-        try { return FilePages.grant(url, environment); }
-        catch (ConfinedFiles.OutsideRoot outside) {
-            throw new ScreenError("outside_environment", "That location is outside your environment folder " + environment.path() + ".");
-        } catch (java.nio.file.NoSuchFileException missing) {
-            throw new ScreenError("not_found", "Nothing exists at " + FilePages.path(url) + ".");
-        } catch (IOException failure) {
+        throw outside(folders, unavailable, "");
+    }
+
+    /** An agent on another machine sees files there, confined to its folders by path. */
+    private static FilePages.Opened remoteGrant(String url, String hostId, String machine, List<String> folders) throws IOException {
+        var uri = URI.create(url);
+        try { return RemoteFiles.grant(hostId, FilePages.path(url).toString(), FilePages.query(uri), uri.getRawFragment(), folders); }
+        catch (ConfinedFiles.OutsideRoot outside) { throw outside(folders, List.of(), machine); }
+        catch (IOException failure) {
             throw new ScreenError("unavailable", failure.getMessage() == null ? "Could not open this location." : failure.getMessage());
         }
     }
 
-    /** An agent on another machine sees files there, confined to its environment folder by path. */
-    private static FilePages.Opened remoteGrant(String url, RemoteFiles.Root environment) throws IOException {
-        var uri = URI.create(url);
-        try { return RemoteFiles.grant(environment.hostId(), FilePages.path(url).toString(), FilePages.query(uri), uri.getRawFragment(), environment); }
-        catch (ConfinedFiles.OutsideRoot outside) {
-            throw new ScreenError("outside_environment", "That location is outside your environment folder " + environment.path() + " on " + environment.machine() + ".");
-        } catch (IOException failure) {
-            throw new ScreenError("unavailable", failure.getMessage() == null ? "Could not open this location." : failure.getMessage());
-        }
+    /** Names the agent's folders, on machine when it isn't this computer, and any that couldn't be opened. */
+    private static ScreenError outside(List<String> folders, List<String> unavailable, String machine) {
+        var extra = folders.subList(1, folders.size());
+        return new ScreenError("outside_environment", "That location is outside your environment folder " + folders.getFirst()
+            + (extra.isEmpty() ? "" : " and your extra folders " + String.join(", ", extra))
+            + (machine.isEmpty() ? "" : " on " + machine) + "."
+            + (unavailable.isEmpty() ? "" : unavailable.size() == 1 ? " Your extra folder " + unavailable.getFirst() + " isn't available."
+                : " Your extra folders " + String.join(", ", unavailable) + " aren't available."));
     }
 
     private static String reason(Throwable failure) {

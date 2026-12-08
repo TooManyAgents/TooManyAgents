@@ -980,8 +980,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     @Override public CompletableFuture<JsonObject> chatAsset(String id,String kind,String source,int pixels) {
         return agentRpc("chat.asset",id,object("kind",kind,"source",source,"pixels",pixels)).thenApply(JsonElement::getAsJsonObject);
     }
-    @Override public CompletableFuture<Void> openChatLink(String id,String target) {
-        return agentRpc("chat.open",id,object("target",target)).thenApply(ignored->null);
+    @Override public CompletableFuture<JsonObject> locateChatLink(String id,String target) {
+        return agentRpc("chat.locate",id,object("target",target)).thenApply(JsonElement::getAsJsonObject);
     }
     @Override public CompletableFuture<JsonObject> diagram(String source,int pixels) {
         return rpc("chat.asset",object("kind","mermaid","source",source,"pixels",pixels)).thenApply(JsonElement::getAsJsonObject);

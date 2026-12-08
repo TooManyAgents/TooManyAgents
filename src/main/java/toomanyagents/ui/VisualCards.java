@@ -15,17 +15,20 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import toomanyagents.screens.ScreenChoices;
 
 /**
- * Visualization cards in the chat. One button lists the few nearest screens with what they show now, so the player
- * always chooses where it goes.
+ * Visualization cards in the chat, and the links in it. A card's button, or a click on a link, lists the few nearest
+ * screens with what they show now, so the player always chooses where it goes. A web link can also open in the browser.
  */
 final class VisualCards {
     private static final int LIMIT = 5, BUTTON = 14, MENU_ROW = 22, MENU_WIDTH = 236;
 
     interface PagePath { CompletableFuture<JsonObject> resolve(String source); }
+    /** Finds where a file link is: {path, machine, line}. */
+    interface FileLinks { CompletableFuture<JsonObject> locate(String target); }
 
     private final Supplier<Font> font;
     private final Supplier<String> agentId, threadId;
     private final PagePath pages;
+    private final FileLinks files;
     private final Consumer<String> note, fail;
     private List<ScreenChoices.Choice> choices = List.of();
     private long fetchedAt;
@@ -33,6 +36,7 @@ final class VisualCards {
     private boolean fetching, fetched, listFailed;
     /** Where each visualization was last shown, by its source. */
     private final Map<String, ScreenChoices.Choice> shown = new HashMap<>();
+    /** A card's button, or where a link was clicked (no panel). */
     private record Hit(ChatMarkdown.Panel panel, int x0, int y0, int x1, int y1) {
         boolean contains(double x, double y) { return x >= x0 && x < x1 && y >= y0 && y < y1; }
     }
@@ -40,9 +44,52 @@ final class VisualCards {
     /** The button whose list is open, and where that list was last drawn. */
     private Hit menu;
     private int[] menuBounds;
+    /**
+     * An open link's destination, shown above the screens: its address once known, what the player reads of it, and
+     * for a web link what opens it in the browser instead.
+     */
+    private record Link(String address, String title, String detail, Runnable browser) {}
+    private Link link;
+    private CompletableFuture<JsonObject> locating;
 
-    VisualCards(Supplier<Font> font, Supplier<String> agentId, Supplier<String> threadId, PagePath pages, Consumer<String> note, Consumer<String> fail) {
-        this.font = font; this.agentId = agentId; this.threadId = threadId; this.pages = pages; this.note = note; this.fail = fail;
+    VisualCards(Supplier<Font> font, Supplier<String> agentId, Supplier<String> threadId, PagePath pages, FileLinks files, Consumer<String> note, Consumer<String> fail) {
+        this.font = font; this.agentId = agentId; this.threadId = threadId; this.pages = pages; this.files = files; this.note = note; this.fail = fail;
+    }
+
+    /** Lists screens for a web link clicked at x, y, within right. browser, if any, opens it in the browser instead. */
+    void openWebLink(String url, Runnable browser, int x, int y, int right) {
+        openLink(new Link(url, browser != null ? "Open in browser" : "Web page", url, browser), x, y, right);
+    }
+
+    /** Lists screens for a file link clicked at x, y, within right, naming the file it found before any is picked. */
+    void openFileLink(String target, int x, int y, int right) {
+        openLink(new Link(null, "Finding the file…", target, null), x, y, right);
+        var request = files.locate(target);
+        locating = request;
+        request.whenComplete((where, failure) -> Minecraft.getInstance().execute(() -> {
+            if (locating != request) return;
+            locating = null;
+            if (menu == null || menu.panel != null) return;
+            if (failure != null) {
+                menu = null;
+                if (!(Errors.cause(failure) instanceof Errors.Told)) LOG.warn("Could not find a linked file", failure);
+                fail.accept(Errors.reasonOr(failure, "Could not find that file."));
+                return;
+            }
+            String path = AgentModels.text(where, "path"), machine = AgentModels.text(where, "machine");
+            int line = where.has("line") ? where.get("line").getAsInt() : 0;
+            String name = path.substring(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+            link = new Link(ScreenChoices.fileAddress(path, machine, line), line > 0 ? name + " line " + line : name,
+                machine.isEmpty() ? path : path + " on " + machine, null);
+        }));
+    }
+
+    private void openLink(Link link, int x, int y, int right) {
+        int x1 = Math.min(right, x - 20 + MENU_WIDTH);
+        this.link = link;
+        locating = null;
+        menu = new Hit(null, x1 - MENU_WIDTH, y - 6, x1, y + 6);
+        refresh();
     }
 
     /** Called before the cards are drawn each frame. */
@@ -91,7 +138,9 @@ final class VisualCards {
         var font = this.font.get();
         if (menu == null) return;
         var rows = choices;
-        int height = Composer.ROW + Math.max(1, rows.size()) * MENU_ROW + 6;
+        // A link's destination comes first.
+        int linkRow = menu.panel == null ? MENU_ROW : 0;
+        int height = linkRow + Composer.ROW + Math.max(1, rows.size()) * MENU_ROW + 6;
         int x = Math.max(4, menu.x1 - MENU_WIDTH), y = menu.y1 + 1;
         if (y + height > bottom) y = Math.max(top, menu.y0 - 1 - height);
         int x1 = x + MENU_WIDTH;
@@ -99,11 +148,19 @@ final class VisualCards {
         Draw.lift(graphics, 400);
         graphics.fill(x, y, x1, y + height, 0xFF101010);
         Composer.panel(graphics, x, y, x1, y + height, Composer.EDGE);
-        graphics.text(font, "Nearby screens", x + 6, y + 5, Composer.MUTED, false);
-        int listY = y + 3 + Composer.ROW;
+        if (linkRow > 0) {
+            int ly = y + 3, room = MENU_WIDTH - 12;
+            if (link.browser != null && Composer.within(mouseX, mouseY, x + 2, ly, x1 - 2, ly + MENU_ROW)) graphics.fill(x + 2, ly, x1 - 2, ly + MENU_ROW, Composer.HOVER);
+            graphics.text(font, Draw.ellipsis(font, link.title, room), x + 6, ly + 2, link.address == null ? Composer.DIM : Composer.WHITE, false);
+            // A path keeps its end, where the file is.
+            String detail = font.width(link.detail) <= room ? link.detail : "…" + font.plainSubstrByWidth(link.detail, room - font.width("…"), true);
+            graphics.text(font, detail, x + 6, ly + 12, Composer.MUTED, false);
+        }
+        graphics.text(font, "Nearby screens", x + 6, y + linkRow + 5, Composer.MUTED, false);
+        int listY = y + linkRow + 3 + Composer.ROW;
         if (rows.isEmpty())
             graphics.text(font, !fetched ? "Finding screens…" : listFailed ? "Could not find screens." : "You have no screens nearby", x + 6, listY + 2, Composer.DIM, false);
-        var last = shown.get(menu.panel.source);
+        var last = menu.panel == null ? null : shown.get(menu.panel.source);
         for (int i = 0; i < rows.size(); i++) {
             var choice = rows.get(i);
             int ry = listY + i * MENU_ROW;
@@ -135,7 +192,15 @@ final class VisualCards {
             if (bounds != null && mouseX >= bounds[0] && mouseX < bounds[2] && mouseY >= bounds[1] && mouseY < bounds[3]) {
                 int row = (int) Math.floor((mouseY - bounds[4]) / MENU_ROW);
                 var rows = choices;
-                if (row >= 0 && row < rows.size()) show(open.panel, rows.get(row));
+                if (open.panel == null && mouseY < bounds[1] + 3 + MENU_ROW) {
+                    if (link.browser != null) link.browser.run();
+                    else menu = open;
+                } else if (row >= 0 && row < rows.size()) {
+                    if (open.panel != null) show(open.panel, rows.get(row));
+                    // A file still being found keeps the list open.
+                    else if (link.address == null) menu = open;
+                    else showLink(link.address, rows.get(row));
+                }
                 return true;
             }
             if (open.contains(mouseX, mouseY)) return true;
@@ -167,6 +232,20 @@ final class VisualCards {
             // Each reason says what failed: the screen, the page, or BB.
             if (failure != null) { fail.accept(reason(failure)); return; }
             shown.put(panel.source, choice);
+            note.accept("Showing on " + choice.name());
+            refresh();
+        }));
+    }
+
+    /** Opens a link's address on the chosen screen. */
+    private void showLink(String address, ScreenChoices.Choice choice) {
+        note.accept("Showing on " + choice.name() + "…");
+        ScreenChoices.open(choice.id(), address).whenComplete((ignored, failure) -> Minecraft.getInstance().execute(() -> {
+            if (failure != null) {
+                if (!(Errors.cause(failure) instanceof Errors.Told)) LOG.warn("Could not show a link", failure);
+                fail.accept(Errors.reasonOr(failure, "Could not show the link."));
+                return;
+            }
             note.accept("Showing on " + choice.name());
             refresh();
         }));

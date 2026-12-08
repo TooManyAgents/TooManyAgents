@@ -135,7 +135,7 @@ const SIDE_CHAT_PLUGIN = "side-chat";
 // What a side chat's panel does with its fork. Anything that syncs the agent's own view stays with the agent.
 const SIDE_CHAT_OPS = new Set([
   "agent.message", "agent.stop", "agent.queue.steer", "agent.queue.cancel", "agent.queue.hold", "agent.queue.release",
-  "agent.queue.update", "timeline", "timeline.summary", "chat.asset", "chat.open", "interaction.resolve",
+  "agent.queue.update", "timeline", "timeline.summary", "chat.asset", "chat.locate", "interaction.resolve",
   "interaction.respond", "interaction.cancel", "composer.commands", "composer.mentions", "sidechat.view", "sidechat.toMain",
 ]);
 
@@ -340,7 +340,7 @@ export function registerGameApi(
           providers: await bb.sdk.providers.catalog(),
         };
       case "project.create":
-        return projects.create(string(data.name, "name"), string(data.folder, "folder"), data.color);
+        return projects.create(string(data.name, "name"), string(data.folder, "folder"), data.color, data.extra);
       case "project.configure":
         return projects.configure(live(), string(data.projectId, "projectId"), data.name, data.color, data.folders);
       case "project.remove":
@@ -439,8 +439,8 @@ export function registerGameApi(
           : data.kind === "page"
             ? chat.page(threadId(), string(data.source, "source"))
             : chat.image(threadId(), string(data.source, "source"));
-      case "chat.open":
-        return chat.open(threadId(), string(data.target, "target"));
+      case "chat.locate":
+        return chat.locate(threadId(), string(data.target, "target"));
       // The player's speech, transcribed by whichever voice service they chose in BB.
       case "voice.transcribe": {
         // Named, because Codex's transcription fails on audio that arrives without a file name.

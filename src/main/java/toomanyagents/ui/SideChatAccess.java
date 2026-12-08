@@ -95,7 +95,7 @@ final class SideChatAccess implements AgentUiAccess {
         arguments.addProperty("pixels", pixels);
         return fork("chat.asset", arguments).thenApply(JsonElement::getAsJsonObject);
     }
-    @Override public CompletableFuture<Void> openChatLink(String id, String target) { return fork("chat.open", "target", target).thenApply(done -> null); }
+    @Override public CompletableFuture<JsonObject> locateChatLink(String id, String target) { return fork("chat.locate", "target", target).thenApply(JsonElement::getAsJsonObject); }
     @Override public CompletableFuture<JsonObject> timelineTurnSummaryDetails(String id, JsonObject query) {
         return fork("timeline.summary", "query", query).thenApply(JsonElement::getAsJsonObject);
     }

@@ -148,7 +148,13 @@ public final class ScreenChoices {
     }
 
     /** The player's own choice: shows the file as a page on that screen of theirs, like typing its address there. */
-    public static CompletableFuture<Void> show(String screenId, Path file) {
+    public static CompletableFuture<Void> show(String screenId, Path file) { return open(screenId, HtmlPages.url(file)); }
+
+    /**
+     * The player's own choice: opens a web address or a files location on that screen of theirs, like typing it there.
+     * Completes once a files location is shown; a web page goes on loading after.
+     */
+    public static CompletableFuture<Void> open(String screenId, String address) {
         var mc = Minecraft.getInstance();
         return CompletableFuture.supplyAsync(() -> {
             var entry = ScreenViews.records().get(java.util.UUID.fromString(screenId));
@@ -156,8 +162,18 @@ public final class ScreenChoices {
             var screen = loaded(entry);
             if (screen == null) throw new IllegalStateException("That screen is too far away.");
             if (!ScreenViews.owned(screen)) throw new IllegalStateException("That screen is another player's.");
-            try { return ScreenViews.view(screen).showPage(HtmlPages.url(file)); }
-            catch (ScreenTools.ScreenError error) { throw new IllegalStateException(error.getMessage()); }
+            var view = ScreenViews.view(screen);
+            if (FilePages.location(address) || HtmlPages.location(address)) {
+                try { return view.showPage(address); }
+                catch (ScreenTools.ScreenError error) { throw new IllegalStateException(error.getMessage()); }
+            }
+            view.navigate(address);
+            return CompletableFuture.<Void>completedFuture(null);
         }, mc).thenCompose(shown -> shown);
+    }
+
+    /** A file's files location, on machine when it isn't this computer, at line when it's above 0. */
+    public static String fileAddress(String path, String machine, int line) {
+        return RemoteFiles.address(machine, path) + (line > 0 ? "#L" + line : "");
     }
 }

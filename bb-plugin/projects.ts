@@ -2,6 +2,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type { MinecraftWorlds } from "./minecraft.js";
 import { ApiError, describe, object, string, type ObjectValue, type Session, type SpawnOptions } from "./protocol.js";
+import { samePath } from "./paths.js";
 
 // Minecraft dye names. This world's own project is always white and "No project" light gray.
 const DYES = ["red", "orange", "yellow", "lime", "green", "cyan", "light_blue", "blue", "purple", "magenta", "pink"];
@@ -47,30 +48,61 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     return project;
   }
 
-  // BB keeps one folder per computer for each project. A row without an id is this computer's first folder.
+  /**
+   * BB keeps one folder per computer for each project, each with extra folders its agents there can also use. A row
+   * without an id is this computer's first folder. A row's removed and added name the extra folders to take out and put in.
+   */
   async function moveFolders(projectId: string, sources: { id: string; path: string }[], value: unknown) {
     if (!Array.isArray(value)) throw new ApiError("invalid_request", "folders must be a list");
     for (const row of value) {
       const folder = object(row, "folder");
       const path = string(folder.path, "folder path").trim();
+      let sourceId: string;
       if (folder.id === undefined) {
         const { primaryHostId } = await bb.sdk.system.config();
         if (!primaryHostId) throw new ApiError("host_unavailable", "BB local host daemon is unavailable");
-        await bb.sdk.projects.sources.add({ projectId, type: "local_path", hostId: primaryHostId, path });
-        continue;
+        sourceId = (await bb.sdk.projects.sources.add({ projectId, type: "local_path", hostId: primaryHostId, path })).id;
+      } else {
+        sourceId = string(folder.id, "folder id");
+        const source = sources.find((source) => source.id === sourceId);
+        if (!source) throw new ApiError("folder_missing", "That folder was removed in BB");
+        if (source.path !== path) await bb.sdk.projects.sources.update({ projectId, sourceId, type: "local_path", path });
       }
-      const id = string(folder.id, "folder id");
-      const source = sources.find((source) => source.id === id);
-      if (!source) throw new ApiError("folder_missing", "That folder was removed in BB");
-      if (source.path !== path) await bb.sdk.projects.sources.update({ projectId, sourceId: id, type: "local_path", path });
+      await moveExtraFolders(projectId, sourceId, folder.removed, folder.added);
     }
   }
 
-  async function create(name: string, folder: string, value: unknown) {
+  /**
+   * Takes extra folders out by id and puts others in by path. Sent again after a save that failed partway, so a folder
+   * already gone or already listed is skipped, and changes made in BB meanwhile stay.
+   */
+  async function moveExtraFolders(projectId: string, sourceId: string, removed: unknown = [], added: unknown = []) {
+    const strings = (value: unknown, label: string) => {
+      if (!Array.isArray(value)) throw new ApiError("invalid_request", `${label} must be a list`);
+      return value.map((item) => string(item, label).trim());
+    };
+    const out = new Set(strings(removed, "removed folders")), paths = strings(added, "added folders");
+    if (!out.size && !paths.length) return;
+    const folders = bb.sdk.projects.sources.experimental_folders;
+    const current = await folders.list({ projectId, sourceId });
+    for (const folder of current)
+      if (out.has(folder.id)) await folders.remove({ projectId, sourceId, folderId: folder.id });
+    for (const path of paths)
+      if (!current.some((folder) => !out.has(folder.id) && samePath(folder.path, path)))
+        await folders.add({ projectId, sourceId, path });
+  }
+
+  async function create(name: string, folder: string, value: unknown, extra: unknown) {
     const selectedColor = color(value);
     const { primaryHostId } = await bb.sdk.system.config();
     if (!primaryHostId) throw new ApiError("host_unavailable", "BB local host daemon is unavailable");
     const project = await bb.sdk.projects.create({ name, source: { type: "local_path", hostId: primaryHostId, path: folder } });
+    // A project whose extra folders BB refuses isn't made, so creating it again doesn't make two.
+    try { await moveExtraFolders(project.id, project.sources[0]!.id, [], extra); }
+    catch (error) {
+      await bb.sdk.projects.delete({ projectId: project.id }).catch((failure) => bb.log.warn(`Could not remove project ${project.id}: ${describe(failure)}`));
+      throw error;
+    }
     if (selectedColor !== undefined) await bb.storage.kv.set(`project-color:${project.id}`, selectedColor);
     return project;
   }
@@ -400,13 +432,17 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     }
     const { primaryHostId } = await bb.sdk.system.config();
     const hosts = new Map((await bb.sdk.hosts.list()).map((host) => [host.id, host.name]));
-    return rows.map((project) => ({
+    // Each folder's extra folders. One BB couldn't list is left out, so saving the project leaves them as they are.
+    const extras = await Promise.all(rows.map((project) => Promise.all(project.sources.map((source) =>
+      bb.sdk.projects.sources.experimental_folders.list({ projectId: project.id, sourceId: source.id })
+        .then((folders) => folders.map(({ id, path }) => ({ id, path })), () => undefined)))));
+    return rows.map((project, index) => ({
       id: project.id,
       url: project.id === "world" || project.kind === "personal" ? "" : new URL(`/settings/projects/${project.id}`, bb.server.loopbackBaseUrl).href,
       name: project.name,
       kind: project.kind,
       color: colors.get(project.id)!,
-      folders: project.sources.map((source) => ({
+      folders: project.sources.map((source, row) => ({
         id: source.id,
         path: source.path,
         primary: source.isDefault,
@@ -414,6 +450,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
         local: source.hostId === primaryHostId,
         machine: hosts.get(source.hostId) ?? "Other computer",
         hostId: source.hostId,
+        extra: extras[index]![row],
       })),
       folder: (project.sources.find((row) => row.isDefault) ?? project.sources[0])?.path ?? "",
     }));

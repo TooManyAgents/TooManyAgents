@@ -376,6 +376,12 @@ public final class InventoryAgents {
         if (!(parent instanceof WorldLocationScreen)) leaveFor(new WorldLocationScreen(access.get(), backTo(parent)));
     }
 
+    /** Shows an agent's chat as clicking it in the sidebar does; false when no agent list is open to show it in. */
+    static boolean openAgent(String id) {
+        if (instance == null || instance.parent == null || instance.sidebar == null) return false;
+        if (icons(instance.parent)) instance.openInFull(id); else instance.open(id);
+        return true;
+    }
     private void openInFull(String agentId) { leaveFor(new AgentWorkspaceScreen(agentId)); }
 
     /**

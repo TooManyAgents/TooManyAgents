@@ -417,7 +417,7 @@ final class ScreenView implements ScreenBrowser.View {
         }
         if (url.isBlank() && awake()) close();
         // A saved location is granted afresh before its page starts. An agent's waits until its environment can be checked.
-        boolean grantDue = owned && (FilePages.location(url) || HtmlPages.location(url) || TerminalPages.location(url)) && fileGrant == null && !url.equals(grantAttempt);
+        boolean grantDue = owned && granting == null && (FilePages.location(url) || HtmlPages.location(url) || TerminalPages.location(url)) && fileGrant == null && !url.equals(grantAttempt);
         if (grantDue) {
             if (TerminalPages.location(url)) openTerminal(url, false, entry.screen().openedBy());
             else openFiles(url, false, entry.screen().openedBy());
@@ -596,6 +596,8 @@ final class ScreenView implements ScreenBrowser.View {
             if (granting != request) { shown.completeExceptionally(new IllegalStateException("Another location replaced it.")); return; }
             granting = null;
             if (failure != null) {
+                // A failed takeover leaves the saved location as it was, not to be granted again.
+                if (takeover) grantAttempt = url;
                 fileError = FilePages.reason(failure, OPEN_FAILED);
                 shown.completeExceptionally(new IllegalStateException(fileError));
                 return;

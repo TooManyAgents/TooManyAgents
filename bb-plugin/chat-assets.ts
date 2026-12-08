@@ -97,27 +97,26 @@ export function chatAssets(bb: BbPluginApi) {
     return pack(Buffer.from(file.content, file.contentEncoding === 'base64' ? 'base64' : 'utf8'), file.mimeType);
   }
 
-  async function open(threadId: string, target: string) {
-    if (target.startsWith('@thread:')) return bb.sdk.threads.open({threadId:target.slice(8),file:null});
-    const match = /^(.*?)(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?)?$/.exec(target)!;
-    let path = decodeURIComponent(match[1]!);
+  /**
+   * Where a file link in a reply is, so the player can show it on a screen: its full path, the machine it's on ("" for
+   * this computer), and its line. A relative path is in the agent's working folder.
+   */
+  async function locate(threadId: string, target: string) {
+    // A heading fragment is dropped; #L12 and :12 name a line.
+    const match = /^(.*?)(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?|#[^#]*)?$/.exec(target)!;
+    let path = match[1]!;
+    try { path = decodeURIComponent(path); } catch { /* a literal % in the name */ }
     if (!path || (!isAbsolutePath(path) && /^[a-z][\w+.-]*:/i.test(path))) throw shown('Unsupported link.');
+    const thread = await bb.sdk.threads.get({threadId});
+    const environment = thread.environmentId ? await bb.sdk.environments.get({environmentId:thread.environmentId}) : null;
     const storage = await bb.sdk.threads.storageLocation({threadId});
-    path = hostPath(storage.storageRootPath, path);
-    const relative = relativeInside(storage.storageRootPath, path);
-    const inStorage = relative !== null;
-    let filePath = relative ?? path;
-    if (!inStorage && isAbsolutePath(path)) {
-      const thread = await bb.sdk.threads.get({threadId});
-      const environment = thread.environmentId ? await bb.sdk.environments.get({environmentId:thread.environmentId}) : null;
-      const workspaceRelative = environment?.path ? relativeInside(environment.path, path) : null;
-      if (workspaceRelative === null) throw shown('That file is outside the agent\'s workspace.');
-      filePath = workspaceRelative;
-    }
-    const opened = await bb.sdk.threads.open({threadId,file:{path:filePath,
-      source:inStorage?'thread-storage':'workspace',lineNumber:match[2] || match[3] ? Math.max(1,Number(match[2] || match[3])) : null}});
-    if (!opened.delivered) throw shown('No BB window is open.');
-    return opened;
+    const root = environment?.path ?? storage.storageRootPath;
+    path = hostPath(root, path);
+    if (!isAbsolutePath(path)) path = pathStyle(root).join(root, path);
+    const hostId = relativeInside(storage.storageRootPath, path) !== null ? storage.hostId : environment?.hostId ?? storage.hostId;
+    const { primaryHostId } = await bb.sdk.system.config();
+    const machine = hostId === primaryHostId ? '' : (await bb.sdk.hosts.get({hostId})).name;
+    return {path, machine, line: Number(match[2] || match[3]) || 0};
   }
 
   /**
@@ -148,7 +147,7 @@ export function chatAssets(bb: BbPluginApi) {
   return {
     diagram: (source: string, pixels: number) => guard(diagram(source, pixels), 'Could not render diagram.'),
     image: (threadId: string, source: string) => guard(image(threadId, source), 'Could not load image.'),
-    open: (threadId: string, target: string) => guard(open(threadId, target), 'Could not open link.'),
+    locate: (threadId: string, target: string) => guard(locate(threadId, target), 'Could not find that file.'),
     page: (threadId: string, source: string) => guard(page(threadId, source), 'Could not find that visualization.'),
   };
 }

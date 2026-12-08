@@ -17,10 +17,19 @@ import net.minecraft.world.item.ItemStack;
 
 /** One project's name, color and folders; with no project id it creates one. */
 public final class ProjectScreen extends SettingsFormScreen {
-    /** A project's folder on one machine; BB keeps one per machine. Only this computer's can be chosen here. */
+    /**
+     * A project's folder on one machine; BB keeps one per machine, each with extra folders its agents there can also use.
+     * Only this computer's can be chosen here. Extra is null when BB couldn't list them. Saving sends only what changed:
+     * the ids of extra folders taken out, and the new ones.
+     */
     private static final class Folder {
-        final String id,machine; final boolean local; String path;
-        Folder(String id,String path,boolean local,String machine){this.id=id;this.path=path;this.local=local;this.machine=machine;}
+        final String id,machine; final boolean local; String path; final List<Extra> extra; final Set<String> removed=new LinkedHashSet<>();
+        Folder(String id,String path,boolean local,String machine,List<Extra> extra){this.id=id;this.path=path;this.local=local;this.machine=machine;this.extra=extra;}
+    }
+    /** An extra folder; a new one has no id until saved. */
+    private static final class Extra {
+        final String id; final String path;
+        Extra(String id,String path){this.id=id;this.path=path;}
     }
     private final AgentUiAccess access;
     private JsonObject data;
@@ -42,15 +51,20 @@ public final class ProjectScreen extends SettingsFormScreen {
         var p=project();name=text(p,"name");
         color=projectId.isBlank()?unusedColor():ProjectColor.of(p);
         for(var item:array(p,"folders")){var f=item.getAsJsonObject();
-            folders.add(new Folder(text(f,"id"),text(f,"path"),f.has("local")&&f.get("local").getAsBoolean(),text(f,"machine")));}
+            List<Extra> extra=null;
+            if(f.has("extra")){extra=new ArrayList<>();for(var e:array(f,"extra"))extra.add(new Extra(text(e.getAsJsonObject(),"id"),text(e.getAsJsonObject(),"path")));}
+            folders.add(new Folder(text(f,"id"),text(f,"path"),f.has("local")&&f.get("local").getAsBoolean(),text(f,"machine"),extra));}
         // This computer's folder leads; a project without one can choose it here.
         folders.sort(Comparator.comparing(f->!f.local));
-        if(folders.stream().noneMatch(f->f.local))folders.add(0,new Folder(null,"",true,""));
+        if(folders.stream().noneMatch(f->f.local))folders.add(0,new Folder(null,"",true,"",new ArrayList<>()));
         saved=fields();
     }
     private String fields(){
         var text=new StringBuilder(name.strip()+"\n"+color);
-        for(var f:folders)text.append("\n").append(f.id).append("=").append(f.path.strip());
+        for(var f:folders){
+            text.append("\n").append(f.id).append("=").append(f.path.strip());
+            if(f.extra!=null)for(var e:f.extra)text.append("\n+").append(e.id).append("=").append(e.path);
+        }
         return text.toString();
     }
     private static JsonArray array(JsonObject o,String key){return AgentModels.array(o,key);}
@@ -134,10 +148,34 @@ public final class ProjectScreen extends SettingsFormScreen {
         var pool=free.isEmpty()?ProjectColor.CHOICES.stream().map(DyeColor::getSerializedName).toList():free;
         return pool.get(new Random().nextInt(pool.size()));
     }
-    // This computer's folder is chosen with the native picker, from its button; other machines' change in BB.
+    // This computer's folders are chosen with the native picker, from their buttons; other machines' change in BB.
     private void folderRow(Folder folder,boolean enabled){
-        if(!folder.local){row(folder.machine,"This project's folder on that machine. Change it in BB.",value(folder.path.isBlank()?"None chosen":home(folder.path)));return;}
-        row("Folder","",button(folder.path.isBlank()?"Choose…":home(folder.path),()->chooseFolder(folder),enabled&&!choosing));
+        var extra=folder.extra==null?List.<Extra>of():folder.extra;
+        if(!folder.local){
+            row(folder.machine,"This project's folder on that machine. Change it in BB.",value(folder.path.isBlank()?"None chosen":home(folder.path)));
+            for(var e:extra)row("","",value(home(e.path)));
+            return;
+        }
+        row("Main folder","",(x,width,y)->pathButton(folder.path,()->chooseFolder(folder),enabled&&!choosing,x,width,y));
+        if(folder.extra==null||folder.path.isBlank())return;
+        for(var e:folder.extra)row("","",new ExtraControls(folder,e,enabled&&!choosing));
+        row("","",button("Add folder…",()->chooseExtra(folder,null),enabled&&!choosing));
+    }
+    /** A folder's button, which chooses it again; its tooltip has the full path. */
+    private void pathButton(String path,Runnable choose,boolean enabled,int x,int width,int y){
+        var button=place(Button.builder(Component.literal(path.isBlank()?"Choose…":home(path)),b->choose.run()).bounds(x,0,width,20).build(),y);
+        if(!path.isBlank())button.setTooltip(Tooltip.create(Component.literal(path)));
+        button.active=enabled;
+    }
+    /** An extra folder's button and one that takes it out of the project. */
+    private final class ExtraControls implements Controls {
+        private final Folder folder; private final Extra extra; private final boolean enabled;
+        ExtraControls(Folder folder,Extra extra,boolean enabled){this.folder=folder;this.extra=extra;this.enabled=enabled;}
+        @Override public void place(int x,int width,int y){
+            pathButton(extra.path,()->chooseExtra(folder,extra),enabled,x,width-22,y);
+            var remove=ProjectScreen.this.place(Button.builder(Component.literal("×"),b->{take(folder,extra);rebuildForm();}).bounds(x+width-20,0,20,20).build(),y);
+            remove.setTooltip(Tooltip.create(Component.literal("Remove from this project. The folder stays on disk.")));remove.active=enabled;
+        }
     }
     // Home folders read as ~ on any machine; the tooltip keeps the full path.
     static String home(String path){return path.replaceFirst("^(/Users/[^/]+|/home/[^/]+|[A-Za-z]:\\\\Users\\\\[^\\\\]+)(?=$|[/\\\\])","~");}
@@ -146,10 +184,46 @@ public final class ProjectScreen extends SettingsFormScreen {
         FolderDialog.choose("Project folder",row.path).thenAccept(path->{
             choosing=false;
             String folder=path==null?"":path.replaceAll("/+$","");
-            if(!folder.isBlank())row.path=folder;
+            String clash=folder.isBlank()||row.extra==null?"":clash(folder,row.extra.stream().map(e->e.path).toList());
+            feedback=clash;
+            if(!folder.isBlank()&&clash.isEmpty())row.path=folder;
             defaultName();
             rebuildForm();
         });
+    }
+    /** Chooses an extra folder for row, or adds one when row is null. */
+    private void chooseExtra(Folder folder,Extra row){
+        choosing=true;rebuildForm();
+        FolderDialog.choose("Extra folder",row==null?folder.path:row.path).thenAccept(path->{
+            choosing=false;
+            String chosen=path==null?"":path.replaceAll("/+$","");
+            if(chosen.isBlank()||row!=null&&chosen.equals(row.path)){rebuildForm();return;}
+            var others=new ArrayList<String>(List.of(folder.path.strip()));
+            for(var e:folder.extra)if(e!=row)others.add(e.path);
+            feedback=clash(chosen,others);
+            // A changed folder is the old one taken out and the new one put in its place.
+            if(feedback.isEmpty()){
+                int at=row==null?folder.extra.size():folder.extra.indexOf(row);
+                if(row!=null)take(folder,row);
+                folder.extra.add(at,new Extra(null,chosen));
+            }
+            rebuildForm();
+        });
+    }
+    private static void take(Folder folder,Extra extra){folder.extra.remove(extra);if(extra.id!=null)folder.removed.add(extra.id);}
+    /** Why chosen can't join a project beside others, as BB would refuse it, or "" when it can. */
+    private static String clash(String chosen,List<String> others){
+        try{
+            var path=Path.of(chosen);
+            for(String other:others){
+                if(other.isBlank())continue;
+                var existing=Path.of(other);
+                if(path.equals(existing))return "That folder is already in this project.";
+                if(path.startsWith(existing))return "That folder is inside "+home(other)+", which is already in this project.";
+                if(existing.startsWith(path))return "That folder holds "+home(other)+", which is already in this project.";
+            }
+        }catch(RuntimeException invalid){return "That folder can't be used.";}
+        return "";
     }
     private void defaultName(){
         String primary=folders.isEmpty()?"":folders.get(0).path.strip();
@@ -163,11 +237,18 @@ public final class ProjectScreen extends SettingsFormScreen {
         var req=request(creating?"create":"configure");req.addProperty("projectId",projectId);
         req.addProperty("name",name.strip());
         req.addProperty("color",color);
-        if(creating)req.addProperty("folder",folders.get(0).path.strip());
+        if(creating){req.addProperty("folder",folders.get(0).path.strip());req.add("extra",added(folders.get(0)));}
         else {
             var rows=new JsonArray();
             // Only this computer's folder is sent; a new one is added.
-            for(var f:folders)if(f.local&&!f.path.isBlank()){var row=new JsonObject();if(f.id!=null)row.addProperty("id",f.id);row.addProperty("path",f.path.strip());rows.add(row);}
+            for(var f:folders)if(f.local&&!f.path.isBlank()){
+                var row=new JsonObject();if(f.id!=null)row.addProperty("id",f.id);row.addProperty("path",f.path.strip());
+                if(f.extra!=null){
+                    var removed=new JsonArray();for(String id:f.removed)removed.add(id);
+                    row.add("removed",removed);row.add("added",added(f));
+                }
+                rows.add(row);
+            }
             req.add("folders",rows);
         }
         run(req,r->{
@@ -178,6 +259,11 @@ public final class ProjectScreen extends SettingsFormScreen {
             if(created!=null){var callback=created;created=null;callback.accept(id);return;}
             minecraft.gui.setScreen(edit(access,id,back()));
         });
+    }
+    private static JsonArray added(Folder folder){
+        var paths=new JsonArray();
+        for(var e:folder.extra)if(e.id==null)paths.add(e.path);
+        return paths;
     }
     private void resolve(String choice){var req=request("world-resolve");req.addProperty("choice",choice);run(req,r->{});}
     private void run(JsonObject req,Consumer<JsonObject> done){

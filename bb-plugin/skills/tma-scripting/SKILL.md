@@ -64,7 +64,7 @@ When you aren't in a turn, two things can move your character: your behavior and
 <!-- api -->
 ```ts
 declare const bot: Bot;
-declare const fs: Files;   // relative paths start in your working folder; nothing outside it is reachable
+declare const fs: Files;   // relative paths start in your working folder; nothing outside it and your extra folders is reachable
 declare const args: Record<string, unknown>;   // minecraft_run's args; empty in an idle script
 
 interface Bot {

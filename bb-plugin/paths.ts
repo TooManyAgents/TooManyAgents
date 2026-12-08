@@ -15,6 +15,11 @@ export function hostPath(root: string, path: string) {
   return drive ? win32.join(`${drive[1]!.toUpperCase()}:\\`, path.slice(2)) : path;
 }
 
+/** Whether two absolute paths name the same folder, by their machine's rules. */
+export function samePath(a: string, b: string) {
+  return relativeInside(a, b) === "";
+}
+
 export function relativeInside(root: string, path: string): string | null {
   const paths = pathStyle(root);
   if (!isAbsolutePath(root) || !isAbsolutePath(path) || pathStyle(path) !== paths) return null;

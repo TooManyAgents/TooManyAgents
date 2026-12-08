@@ -1,25 +1,49 @@
 import type { BbPluginApi, PluginAgentToolContext, PluginAgentToolResult } from "@get-bb/plugin-sdk";
 import type { MinecraftWorlds } from "./minecraft.js";
-import { isAbsolutePath } from "./paths.js";
+import { isAbsolutePath, samePath } from "./paths.js";
 import { ApiError, describe, object } from "./protocol.js";
 import { saveScreenSnapshot } from "./images.js";
 
 // Java times out its own calls first (open ~15s, CDP ~30s). This only catches a game that never answers.
 const CALL_TIMEOUT_MS = 60_000;
 
+type Environment = Awaited<ReturnType<BbPluginApi["sdk"]["environments"]["get"]>>;
+
 /**
- * The folder a thread's agent may show on screens, and the machine it is on. Java asks for it through the game API, pins
- * it and confines file views to it; agent arguments never carry it.
+ * The extra folders BB gives a thread in this environment besides its main one, merged as BB merges them: the project's
+ * on the environment's machine, then the environment's own, leaving out those the environment's own replace.
+ */
+export async function extraFolders(bb: BbPluginApi, environment: Environment) {
+  const main = environment.path;
+  if (!main) return [];
+  const project = await bb.sdk.projects.get({ projectId: environment.projectId });
+  const shared = (await Promise.all(project.sources.filter((source) => source.hostId === environment.hostId).map((source) =>
+    bb.sdk.projects.sources.experimental_folders.list({ projectId: project.id, sourceId: source.id })))).flat().map((folder) => folder.path);
+  const own = environment.additionalPaths;
+  const folders: string[] = [];
+  for (const path of [...shared.filter((path) => !own.some((row) => row.replaces && samePath(row.replaces, path))), ...own.map((row) => row.path)])
+    if (!samePath(main, path) && !folders.some((folder) => samePath(folder, path))) folders.push(path);
+  return folders;
+}
+
+/**
+ * The folders a thread's agent may show on screens, its main one first, and the machine they are on. Java asks for them
+ * through the game API, pins them and confines file views to them; agent arguments never carry them.
  */
 export async function environmentFolder(bb: BbPluginApi, threadId: string) {
   const thread = await bb.sdk.threads.get({ threadId });
   const environment = thread.environmentId ? await bb.sdk.environments.get({ environmentId: thread.environmentId }) : null;
   if (!environment?.path || !isAbsolutePath(environment.path))
     throw new ApiError("no_environment", "This thread has no environment folder, so it can't show files on screens.");
+  // Without its extra folders, the agent still has its main one.
+  const folders = await extraFolders(bb, environment).catch((error) => {
+    bb.log.warn(`Could not list extra folders for ${threadId}: ${describe(error)}`);
+    return [];
+  });
   const { primaryHostId } = await bb.sdk.system.config();
-  if (environment.hostId === primaryHostId) return { path: environment.path, hostId: "", machine: "" };
+  if (environment.hostId === primaryHostId) return { path: environment.path, folders, hostId: "", machine: "" };
   const host = await bb.sdk.hosts.get({ hostId: environment.hostId });
-  return { path: environment.path, hostId: host.id, machine: host.name };
+  return { path: environment.path, folders, hostId: host.id, machine: host.name };
 }
 
 /** Screen tools run in Minecraft's client. Java owns access, leases, paths and screen errors; this adds screenshots and transport errors. */
