@@ -602,9 +602,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
         archivePending = "";
         access.archiveConversation(id, true).whenComplete((unused, failure) -> minecraft.execute(() -> {
             // The sidebar has no line of its own and the action bar is behind it.
-            if (failure != null) net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(minecraft./*? if >=26.2 {*/gui.toastManager()/*?} else {*//*getToasts()*//*?}*/,
-                net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
-                Component.literal(Errors.couldNot("archive", failure)), null);
+            if (failure != null) Toasts.show("Could not archive", Errors.sentence(failure));
             // The open chat closes with its agent; ClientControls clears the selection.
             else if (id.equals(selected)) AgentChatScreen.archived = id;
         }));

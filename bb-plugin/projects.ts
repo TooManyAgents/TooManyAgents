@@ -20,6 +20,8 @@ function worldProjectName(world: ObjectValue) {
   return `Too Many Agents: ${world.name} (${typeof world.host === "string" && world.host ? `${world.host}'s` : "server"})`;
 }
 
+export type ProviderState = Awaited<ReturnType<BbPluginApi["sdk"]["system"]["providerStates"]>>["providers"][number];
+
 export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   const creating = new Map<string, Promise<string>>();
 
@@ -196,7 +198,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
 
   /**
    * The providers a machine can run: all of them but those BB finds missing there, or too old to run. Pickers offer these.
-   * Whether each is signed in takes BB most of a second to find out, which readyProviders asks ahead of a spawn.
+   * Whether each is signed in takes BB most of a second to find out, which providerStates asks ahead of a spawn.
    */
   async function installedProviders(hostId: string) {
     const [{ providers }, status] = await Promise.all([bb.sdk.system.executionOptions({ hostId }), bb.sdk.hosts.providerCliStatus({ hostId })]);
@@ -204,18 +206,17 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
       .filter((id) => !status[id] || (status[id].installed && !status[id].versionUnsupported));
   }
 
-  const readiness = new Map<string, { at: number; providers: Promise<string[]> }>();
+  const readiness = new Map<string, { at: number; providers: Promise<ProviderState[]> }>();
 
   /**
-   * Providers installed and signed in on a machine, as BB's settings show them; none while it's disconnected.
-   * BB takes most of a second to find out, so an open draft asks ahead of its spawn and an answer serves for five
-   * minutes: a provider signed out in that time is found out only when its thread starts. fresh asks again.
+   * Each provider on a machine as BB's settings show it: ready, or what it needs, such as a sign-in; none while it's
+   * disconnected. BB takes most of a second to find out, so an open draft asks ahead of its spawn and an answer serves
+   * for five minutes: a provider signed out in that time is found out only when its thread starts. fresh asks again.
    */
-  async function readyProviders(hostId: string, fresh = false) {
+  async function providerStates(hostId: string, fresh = false) {
     const known = readiness.get(hostId);
     if (known && !fresh && Date.now() - known.at < 300_000) return known.providers;
-    const providers = bb.sdk.system.providerStates({ hostId })
-      .then(({ providers }) => providers.filter((row) => row.status === "ready").map((row) => row.providerId));
+    const providers = bb.sdk.system.providerStates({ hostId }).then(({ providers }) => providers);
     readiness.set(hostId, { at: Date.now(), providers });
     // A failed read is asked again.
     providers.catch(() => { if (readiness.get(hostId)?.providers === providers) readiness.delete(hostId); });
@@ -241,7 +242,8 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   async function hostOf(projectId: string, environment: NonNullable<SpawnOptions["environment"]>) {
     const { primaryHostId, hosts } = await machines();
     const id = (await environmentHost(projectId, environment, primaryHostId)) ?? primaryHostId;
-    return { id, name: id === primaryHostId ? "this computer" : hosts.find((row) => row.id === id)?.name ?? "that machine" };
+    const local = id === primaryHostId;
+    return { id, local, name: local ? "this computer" : hosts.find((row) => row.id === id)?.name ?? "that machine" };
   }
 
   /** A project's folder on a machine; without one named, this computer's folder, else the project's default. */
@@ -457,6 +459,6 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   }
 
   bb.onDispose(() => creating.clear());
-  return { selection, ownFolder, list, metadata, creationOptions, machineList, installedProviders, readyProviders, hostOf, create, configure };
+  return { selection, ownFolder, list, metadata, creationOptions, machineList, installedProviders, providerStates, hostOf, create, configure };
 }
 export type MinecraftProjects = ReturnType<typeof minecraftProjects>;

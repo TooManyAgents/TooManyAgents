@@ -1572,7 +1572,7 @@ public final class AgentChatScreen extends PlainInputScreen {
                 if (failure != null) {
                     sending = false;
                     // A second send for a placed ghost that is already becoming its agent changes nothing.
-                    unsent(Errors.cause(failure) instanceof SpawnGhost.Taken ? "" : Errors.couldNot("create the agent", failure));
+                    unsent("create the agent", Errors.cause(failure) instanceof SpawnGhost.Taken ? null : failure);
                     refreshButtons();
                     return;
                 }
@@ -1601,8 +1601,9 @@ public final class AgentChatScreen extends PlainInputScreen {
         return "";
     }
 
-    /** The message on its way couldn't go: it returns to the composer, ahead of anything written since, under why. */
-    private void unsent(String why) {
+    /** The message on its way couldn't go: it returns to the composer, ahead of anything written since, under why, if failure says. */
+    private void unsent(String action, Throwable failure) {
+        String why = failure == null ? "" : Errors.couldNot(action, failure);
         var back = leaving;
         leaving = null;
         transcriptKey = "";
@@ -1623,9 +1624,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         }
         fail(why);
         // Away from this chat, the failure shows as a toast.
-        if (!why.isBlank() && side == null && !InventoryAgents.showing(this)) net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(
-            net.minecraft.client.Minecraft.getInstance()./*? if >=26.2 {*/gui.toastManager()/*?} else {*//*getToasts()*//*?}*/,
-            net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION, Component.literal(why), null);
+        if (failure != null && side == null && !InventoryAgents.showing(this)) Toasts.show("Could not " + action, Errors.reasonOr(failure, ""));
     }
 
     /** Whether a message to a working agent steers it: BB's setting, the other way while the agent key is held. BB's side chat always queues. */
@@ -1647,7 +1646,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         request.add("images", images);
         dismissForReply().thenCompose(unused -> access.send(agentId, request)).whenComplete((unused, failure) -> executeUi(() -> {
             sending = false;
-            if (failure != null) unsent(Errors.couldNot("send", failure));
+            if (failure != null) unsent("send", failure);
             else {
                 // Its place in the transcript holds until the conversation is read with it in.
                 if (leaving != null) leaving = leaving.row() == null ? null : new Leaving(leaving.text(), leaving.mentions(), leaving.row(), leaving.after(), true);

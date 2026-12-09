@@ -523,9 +523,7 @@ public final class InventoryAgents {
             if (request != newAgentRequest || client.level != requestWorld || client.gui.screen() != requestScreen
                     || world != requestWorld || parent != requestScreen || access.get() != requestAccess) return;
             if (failure != null) {
-                net.minecraft.client.gui.components.toasts.SystemToast.addOrUpdate(client./*? if >=26.2 {*/gui.toastManager()/*?} else {*//*getToasts()*//*?}*/,
-                    net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
-                    net.minecraft.network.chat.Component.literal("Could not start a new chat"), net.minecraft.network.chat.Component.literal(Errors.sentence(failure)));
+                Toasts.show("Could not start a new chat", Errors.sentence(failure));
                 if (overlay()) parent.onClose();
                 return;
             }

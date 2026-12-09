@@ -1,7 +1,7 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { MinecraftWorlds } from "./minecraft.js";
 import { heldBy, type MinecraftThreads } from "./threads.js";
-import type { MinecraftProjects } from "./projects.js";
+import type { MinecraftProjects, ProviderState } from "./projects.js";
 import { changes } from "./notices.js";
 import {
   ApiError,
@@ -42,6 +42,23 @@ function split(request: ObjectValue) {
 const inputText = (text: string, mentions: Json[] = []) => ({ type: "text" as const, text, mentions });
 // What the game tells an agent; the player doesn't see it.
 const gameText = (texts: string[]) => ({ ...inputText(texts.join("\n\n")), visibility: "agent-only" as const });
+
+/** Why a provider can't run on a machine, and the one thing to do about it, short enough for a toast. */
+async function notReady(bb: BbPluginApi, state: ProviderState | undefined, providerId: string, host: { id: string; name: string; local: boolean }) {
+  const name = state?.displayName ?? providerId;
+  if (state?.status === "unauthenticated" || state?.status === "expired") {
+    const why = state.status === "expired" ? `${name}'s sign-in on ${host.name} expired.` : `${name} isn't signed in on ${host.name}.`;
+    // BB's local command signs in with a browser; the other works over a remote terminal. Some providers name theirs only in their hint.
+    const login = (host.local && state.localLoginCommand) || state.loginCommand
+      || (await bb.sdk.system.executionOptions({ hostId: host.id })).providers.find((row) => row.id === providerId)?.strings?.signInHint?.match(/`([^`]+)`/)?.[1];
+    return login ? `${why} Run '${login}' ${host.local ? "in a terminal" : "there"}.` : `${why} Sign in to it there.`;
+  }
+  if (state?.status === "not_installed")
+    return `${name} isn't installed on ${host.name}.${state.canInstall ? " Install it from BB's settings." : ""}`;
+  if (state?.status === "unsupported_version")
+    return `${name} is too old on ${host.name}.${state.canUpdate ? " Update it from BB's settings." : ""}`;
+  return state?.statusMessage ?? `${name} isn't set up on ${host.name}. Choose another provider.`;
+}
 
 /** One orchestration path for the Minecraft UI and the embodied-agent CLI. */
 export function minecraftAgents(
@@ -226,15 +243,16 @@ export function minecraftAgents(
     const inherits = !atStation && !!choices.parentThreadId;
     // Only a provider set up on the agent's machine can run it. A chosen one must be; a station's or default gives way.
     const host = await projects.hostOf(selected.projectId, selected.environment!);
-    let ready = await projects.readyProviders(host.id);
+    let states = await projects.providerStates(host.id);
+    const ready = (providerId: string) => states.some((row) => row.providerId === providerId && row.status === "ready");
     // That answer may be minutes old, and a provider it lacks may have been signed in since: a no is asked again, once.
     let asked = false;
     const isReady = async (providerId: string) => {
-      if (!ready.includes(providerId) && !asked) {
+      if (!ready(providerId) && !asked) {
         asked = true;
-        ready = await projects.readyProviders(host.id, true);
+        states = await projects.providerStates(host.id, true);
       }
-      return ready.includes(providerId);
+      return ready(providerId);
     };
     const stationReady = !atStation?.providerId || await isReady(atStation.providerId as string);
     for (const key of executionFields)
@@ -244,12 +262,13 @@ export function minecraftAgents(
       choices.sessionOptions = { ...atStation.sessionOptions as AgentOptions, ...choices.sessionOptions };
     const askedMode = !!choices.permissionMode;
     if (choices.providerId && !(await isReady(choices.providerId)))
-      throw new ApiError("provider_not_set_up", `${choices.providerId} isn't set up on ${host.name}. Choose another provider, or sign in to it there.`);
+      throw new ApiError("provider_not_set_up", await notReady(bb, states.find((row) => row.providerId === choices.providerId), choices.providerId, host));
     if (!inherits) {
       const defaults = await projectDefaults(selected.projectId);
       if (!choices.providerId && !(await isReady(defaults.providerId as string))) {
-        if (!ready.length) throw new ApiError("provider_not_set_up", `No provider is set up on ${host.name}.`);
-        choices.providerId = ready[0];
+        const first = states.find((row) => row.status === "ready");
+        if (!first) throw new ApiError("provider_not_set_up", `No provider is set up on ${host.name}.`);
+        choices.providerId = first.providerId;
       }
       // A different provider must choose its own model/effort/tier rather than inherit another provider's values,
       // and another model its own effort and tier.
