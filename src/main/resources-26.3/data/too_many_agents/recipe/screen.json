@@ -1,11 +1,11 @@
 {
   "type": "minecraft:crafting_shaped",
   "category": "redstone",
-  "pattern": ["GGG", "SCS"],
+  "pattern": ["SSS", "GGG", "SCS"],
   "key": {
-    "G": "minecraft:glass_pane",
+    "G": "minecraft:glass",
     "C": "minecraft:copper_ingot",
-    "S": "minecraft:stone_bricks"
+    "S": "minecraft:stone"
   },
   "result": {"id": "too_many_agents:screen", "count": 1}
 }

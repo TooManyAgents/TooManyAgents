@@ -3,7 +3,7 @@
   "category": "misc",
   "pattern": ["S S", "SCS", "SSS"],
   "key": {
-    "S": {"item": "minecraft:stone_bricks"},
+    "S": {"item": "minecraft:stone"},
     "C": {"item": "minecraft:copper_ingot"}
   },
   "result": {"id": "too_many_agents:project_block", "count": 1}
