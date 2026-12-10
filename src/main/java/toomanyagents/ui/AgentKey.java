@@ -29,7 +29,7 @@ import org.lwjgl.system.macosx.ObjCRuntime;
 
 /**
  * The agent key. Hold it and press a number to open that agent's chat, or scroll to one and let go; hold it and
- * right-click a block to spawn an agent there, or hit an agent twice to archive it, which its nametag shows it would.
+ * right-click a block or your station to spawn an agent there, or hit an agent twice to archive it, which its nametag shows it would.
  * In the chats, holding it turns letters and numbers into commands. It takes only the keys it uses, so you can keep
  * walking.
  */
@@ -170,7 +170,7 @@ public final class AgentKey {
         } else choosing = order.get(Math.clamp(Math.max(0, order.indexOf(choosing)) + (event.getScrollDeltaY() > 0 ? -1 : 1), 0, order.size() - 1));
     }
 
-    /** The agent key + right-click a block within reach spawns an agent there instead of using the held item. */
+    /** The agent key + right-click a block within reach spawns an agent there instead of using the held item; on your station with a project, at the station. */
     private void use(InputEvent.InteractionKeyMappingTriggered event) {
         var client = Minecraft.getInstance();
         var current = access.get();
@@ -180,8 +180,7 @@ public final class AgentKey {
         event.setCanceled(true);
         event.setSwingHand(false);
         choosing = null;
-        var spot = SpawnGhost.inReach();
-        if (spot != null && AgentModels.bbConnected(current)) SpawnGhost.place(new JsonObject(), spot);
+        if (AgentModels.bbConnected(current)) SpawnGhost.placeHeld();
     }
 
     /** Agents that want you, the one that most needs you first. */

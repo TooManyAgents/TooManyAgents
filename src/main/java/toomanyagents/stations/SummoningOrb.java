@@ -1,6 +1,6 @@
 package toomanyagents.stations;
 
-import java.util.function.BiConsumer;
+import javax.annotation.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.syncher.EntityDataAccessor;
@@ -25,18 +25,24 @@ public final class SummoningOrb extends ThrowableProjectile {
     private static final EntityDataAccessor<Boolean> SOUL = SynchedEntityData.defineId(SummoningOrb.class, EntityDataSerializers.BOOLEAN);
     /** Arrows fall out of range long before this. */
     private static final int LIFETIME = 120;
-    /** Server thread: who cast it, the spawn request the bow cast, and the space it landed in. Tells the caster's client. */
-    public static volatile Landed landed = (caster, spawn, pos) -> {};
+    /**
+     * Server thread: who cast it, the spawn request the bow cast, the space it landed in, and the caster's station it hit,
+     * or null. Tells the caster's client.
+     */
+    public static volatile Landed landed = (caster, spawn, pos, station) -> {};
     /** Any thread, on the hosting client: its player's cast landed, so it asks BB to spawn there. A guest's lands through BowCasting.landed. */
-    public static volatile BiConsumer<String, BlockPos> summon = (spawn, pos) -> {};
+    public static volatile Summon summon = (spawn, pos, station) -> {};
 
-    public interface Landed { void accept(ServerPlayer caster, String spawn, BlockPos pos); }
+    public interface Landed { void accept(ServerPlayer caster, String spawn, BlockPos pos, @Nullable BlockPos station); }
+    public interface Summon { void accept(String spawn, BlockPos pos, @Nullable BlockPos station); }
 
     private String spawn = "";
+    /** The bow's project in its caster's BB, or blank: what a station it hits takes when it has none. */
+    private String project = "";
 
     SummoningOrb(EntityType<? extends SummoningOrb> type, Level level) { super(type, level); }
 
-    public SummoningOrb(LivingEntity caster, int rgb, String spawn, float power, boolean soul) {
+    public SummoningOrb(LivingEntity caster, int rgb, String spawn, String project, float power, boolean soul) {
         //? if >=26.3 {
         super(Stations.SUMMONING_ORB.get(), caster.getX(), caster.getEyeY() - 0.1F, caster.getZ(), caster.level());
         setOwner(caster);
@@ -44,6 +50,7 @@ public final class SummoningOrb extends ThrowableProjectile {
         //super(Stations.SUMMONING_ORB.get(), caster, caster.level());
         entityData.set(COLOR, rgb);
         this.spawn = spawn;
+        this.project = project;
         entityData.set(FULL, power >= 1);
         entityData.set(SOUL, soul);
         // As fast as an arrow from a vanilla bow drawn as far.
@@ -87,6 +94,25 @@ public final class SummoningOrb extends ThrowableProjectile {
         server.sendParticles(soul() ? ParticleTypes.SOUL : ParticleTypes.LARGE_SMOKE, at.x, at.y + 0.2, at.z, 5, 0.3, 0.2, 0.3, 0.02);
         server.playSound(null, at.x, at.y, at.z, SoundEvents.EVOKER_PREPARE_SUMMON, SoundSource.PLAYERS, 1.0F, 1.0F);
         discard();
-        if (getOwner() instanceof ServerPlayer caster) landed.accept(caster, spawn, pos);
+        if (getOwner() instanceof ServerPlayer caster) landed.accept(caster, spawn, pos, station(result, pos, caster));
+    }
+
+    /**
+     * The caster's empty station it hit, or whose space the face it hit touches, once that station has a project: one
+     * without takes the bow's. Null otherwise, and the cast lands as anywhere else, since world agents have no station.
+     */
+    private @Nullable BlockPos station(HitResult result, BlockPos landed, ServerPlayer caster) {
+        if (!(result instanceof BlockHitResult hit)) return null;
+        var station = level().getBlockEntity(hit.getBlockPos()) instanceof StationBlockEntity struck ? struck
+            : level().getBlockEntity(landed) instanceof StationBlockEntity touched ? touched : null;
+        if (station == null || !Stations.owns(caster.getUUID(), station.owner()) || station.station().occupied()) return null;
+        if (station.station().projectId().isEmpty()) {
+            if (project.isEmpty()) return null;
+            var request = new com.google.gson.JsonObject();
+            request.addProperty("projectId", project);
+            try { station.configure(caster.getUUID(), request); } catch (IllegalArgumentException refused) { return null; }
+            level().playSound(null, station.getBlockPos(), SoundEvents.DYE_USE, SoundSource.PLAYERS, 1.0F, 1.0F);
+        }
+        return station.getBlockPos();
     }
 }

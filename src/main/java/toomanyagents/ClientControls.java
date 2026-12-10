@@ -130,6 +130,7 @@ public final class ClientControls {
         new toomanyagents.ui.AgentKey(modBus, () -> service.get(), avatars, id -> openChatOnTick = id);
         new toomanyagents.ui.BowCasting(modBus, () -> service.get(), this::managed);
         toomanyagents.ui.SpawnGhost.register();
+        toomanyagents.ui.SpawnStar.register(modBus);
         new toomanyagents.ui.UnownedBodiesPrompt(service);
     }
 

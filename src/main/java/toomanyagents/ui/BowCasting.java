@@ -101,7 +101,7 @@ public final class BowCasting {
         toomanyagents.Contained.listen(LivingEntityUseItemEvent.Stop.class, this::release);
         toomanyagents.Contained.listen(AttackEntityEvent.class, this::hit);
         toomanyagents.Contained.listen(InputEvent.InteractionKeyMappingTriggered.class, this::keyHit);
-        SummoningOrb.summon = (spawn, pos) -> Minecraft.getInstance().execute(() -> summon(spawn, pos));
+        SummoningOrb.summon = (spawn, pos, station) -> Minecraft.getInstance().execute(() -> summon(spawn, pos, station));
     }
 
     private static String key(SummoningBow.Settings bow) { return bow.providerId() + "|" + bow.projectId(); }
@@ -226,10 +226,10 @@ public final class BowCasting {
     }
 
     /** A guest's client, any thread: summons where its own cast landed, once; a landing it didn't cast does nothing. */
-    public static void landed(String nonce, BlockPos pos) {
+    public static void landed(String nonce, BlockPos pos, BlockPos station) {
         String spawn;
         synchronized (CASTS) { spawn = CASTS.remove(nonce); }
-        if (spawn != null) Minecraft.getInstance().execute(() -> summon(spawn, pos));
+        if (spawn != null) Minecraft.getInstance().execute(() -> summon(spawn, pos, station));
     }
 
     private void release(LivingEntityUseItemEvent.Stop event) {
@@ -349,10 +349,11 @@ public final class BowCasting {
         if (player != null) toomanyagents.Compat.tell(player, Component.empty(), true);
     }
 
-    /** Places the new agent's ghost where the cast landed, waiting for its first message. */
-    private static void summon(String spawn, BlockPos pos) {
+    /** Places the new agent's ghost where the cast landed, or on the station it hit, waiting for its first message. */
+    private static void summon(String spawn, BlockPos pos, BlockPos station) {
         if (Minecraft.getInstance().gui.screen() != null) return;
-        SpawnGhost.place(JsonParser.parseString(spawn).getAsJsonObject(), pos);
+        var request = JsonParser.parseString(spawn).getAsJsonObject();
+        if (station == null || !StationSpawn.cast(request, station)) SpawnGhost.place(request, pos);
     }
 
     /**

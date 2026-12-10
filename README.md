@@ -137,7 +137,10 @@ and no station or confinement. Agents in other BB projects do coding work and
 can optionally occupy a station; both kinds can use screens.
 
 A **station** is a physical block with a project, instructions, body choice and
-optional execution settings. Right-click to configure it or **Spawn agent here**.
+optional execution settings. Right-click to configure it or **Spawn agent here**,
+or spawn at it by holding the agent key and right-clicking it, or by shooting it,
+or the block face it touches, with a summoning bow. The bow's provider and model
+replace the station's, and a station without a project takes the bow's.
 Blank execution fields inherit BB's project defaults; set a field to pin it.
 Station instructions precede the first task. Execution, instructions and body
 changes affect future spawns; area and behavior changes affect the occupant now.

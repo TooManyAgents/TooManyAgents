@@ -117,7 +117,7 @@ public final class SummoningBow extends Item {
         var bow = settings(stack);
         float power = power(ticks);
         // A bow without a project casts into this world, in the world project's white.
-        caster.level().addFreshEntity(new SummoningOrb(caster, ProjectColor.worldRgb(bow.hasProject() ? bow.color() : "white"), spawn, power, item.soul));
+        caster.level().addFreshEntity(new SummoningOrb(caster, ProjectColor.worldRgb(bow.hasProject() ? bow.color() : "white"), spawn, bow.projectId(), power, item.soul));
         // One cooldown for both bows, so swapping to the other doesn't cast again sooner.
         Stations.BOWS.forEach(each -> Compat.cooldown(caster, new ItemStack(each.get()), COOLDOWN));
         caster.level().playSound(null, caster.getX(), caster.getY(), caster.getZ(), SoundEvents.TRIAL_SPAWNER_OMINOUS_ACTIVATE, SoundSource.PLAYERS, 1.0F, 1.0F);

@@ -8,6 +8,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.ColorParticleOption;
+import net.minecraft.core.particles.ParticleType;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.Identifier;
@@ -15,16 +17,13 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.common.NeoForge;
-import net.minecraft.client.renderer.rendertype.RenderType;
 //? if >=26.3 {
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.util.LightCoordsUtil;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
@@ -34,12 +33,14 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 *///?}
 import toomanyagents.ProjectColor;
+import toomanyagents.stations.Stations;
 import toomanyagents.SpawnSpot;
 import toomanyagents.StarterAgents;
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
- * Where a new agent will stand. Holding the agent key outlines the block a right-click would spawn on. A new agent placed in
+ * Where a new agent will stand, marked by stars rising in its project's color. Holding the agent key marks the tile a
+ * right-click would put the next agent on, as the server would choose it: near the block you look at, or at your station. A new agent placed in
  * the world, by that right-click, a summoning bow's cast or a station, waits there as a ghost for its first message: talk to it, or
  * right-click it to type in its composer. Punching it, placing another, or walking out of earshot lets it go, with its draft.
  * The ghost is a body only this client sees, so it has an agent's nametag and glow, and it stays until the real body replaces it.
@@ -48,8 +49,6 @@ import toomanyagents.TooManyAgentsClientSettings;
 public final class SpawnGhost {
     /** As far as voice carries; a ghost you can't talk to is gone. */
     public static final double EARSHOT = 16;
-    // The outline fades over this last stretch before earshot ends.
-    private static final double FADE = 4;
     // How long a ghost waits for its real body before giving up on it.
     private static final long ARRIVAL_MS = 15_000;
     private static final Map<String, Entity> GHOSTS = new HashMap<>();
@@ -65,6 +64,9 @@ public final class SpawnGhost {
     // Once spawning, the agent it becomes ("" until BB names it), and when to stop waiting for that agent's body.
     private static String becoming;
     private static long arrivalBy;
+    // The agent key's next agent, picked ahead so its stars show where it would stand: what it was picked for, and its body (null while BB is asked).
+    private static JsonObject nextFor;
+    private static Mob next;
 
     private SpawnGhost() {}
 
@@ -77,6 +79,7 @@ public final class SpawnGhost {
         //?} else
         //toomanyagents.Contained.listen(RenderLevelStageEvent.class, SpawnGhost::render);
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, SpawnGhost::tick);
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, SpawnGhost::stars);
         toomanyagents.Contained.listen(InputEvent.InteractionKeyMappingTriggered.class, SpawnGhost::click);
     }
 
@@ -90,15 +93,8 @@ public final class SpawnGhost {
         var client = Minecraft.getInstance();
         var level = client.level;
         long placement = placements;
-        // The provider BB would choose, as a draft's composer finds it, so the ghost is the mob the agent will be.
-        String chosen = AgentModels.text(draft, "providerId");
-        var provider = !chosen.isBlank() ? CompletableFuture.completedFuture(chosen)
-            : access.backendConfig().thenCombine(access.projectExecutionOptions(AgentModels.text(draft, "projectId")), (config, defaults) -> {
-                String id = AgentModels.text(defaults, "providerId");
-                return id.isBlank() ? AgentModels.text(AgentModels.object(config, "generalSettings"), "defaultProviderId") : id;
-            });
         // And the mobs it may be, as its composer would offer them.
-        var choice = provider.thenCompose(id -> access.catalog(id, "", AgentModels.text(draft, "machine"))
+        var choice = provider(access, draft).thenCompose(id -> access.catalog(id, "", AgentModels.text(draft, "machine"))
             .thenApply(catalog -> Map.entry(id, AgentModels.array(catalog, "mobs"))));
         choice.whenComplete((chosenBy, failure) -> client.execute(() -> {
             if (placement != placements || client.level != level) return;
@@ -121,6 +117,108 @@ public final class SpawnGhost {
             waiting = draft;
             waitingIn = level.dimension();
         }));
+    }
+
+    /** The provider BB would choose for a draft, as its composer finds it, so the ghost is the mob the agent will be. */
+    private static CompletableFuture<String> provider(AgentUiAccess access, JsonObject draft) {
+        String chosen = AgentModels.text(draft, "providerId");
+        return !chosen.isBlank() ? CompletableFuture.completedFuture(chosen)
+            : access.backendConfig().thenCombine(access.projectExecutionOptions(AgentModels.text(draft, "projectId")), (config, defaults) -> {
+                String id = AgentModels.text(defaults, "providerId");
+                return id.isBlank() ? AgentModels.text(AgentModels.object(config, "generalSettings"), "defaultProviderId") : id;
+            });
+    }
+
+    /** The agent key's right-click: places its next agent where its stars are, at your station or near the block you look at. */
+    static void placeHeld() {
+        var station = StationSpawn.aimed();
+        var settings = heldSettings(station, InventoryAgents.access());
+        var spot = station != null ? StationSpawn.pos(station).above() : inReach();
+        if (spot == null) return;
+        // The mob its stars were for, so it stands where they were.
+        if (next != null && settings.equals(nextFor) && AgentModels.text(settings, "mob").isBlank())
+            settings.addProperty("mob", BuiltInRegistries.ENTITY_TYPE.getKey(next.getType()).toString());
+        nextFor = null;
+        place(settings, spot);
+    }
+
+    /** The agent key's next agent: at the station it's aimed at with that station's settings, else with none of its own. */
+    private static JsonObject heldSettings(JsonObject station, AgentUiAccess access) {
+        return InventoryAgents.withDefaultProject(station != null ? StationSpawn.settings(station) : new JsonObject(), access);
+    }
+
+    /** Where the agent key's next agent would stand, picking it first when what it's for changed; null while BB is asked or there's no room. */
+    private static BlockPos nextSpot(AgentUiAccess access) {
+        var station = StationSpawn.aimed();
+        var settings = heldSettings(station, access);
+        if (!settings.equals(nextFor)) {
+            nextFor = settings;
+            next = null;
+            var picking = settings;
+            var level = Minecraft.getInstance().level;
+            provider(access, settings).whenComplete((provider, failure) -> Minecraft.getInstance().execute(() -> {
+                if (picking != nextFor || Minecraft.getInstance().level != level) return;
+                String mob = AgentModels.text(picking, "mob");
+                if (mob.isBlank()) mob = TooManyAgentsClientSettings.get().fallbackMob(provider == null ? "" : provider);
+                next = newEntity(mob) instanceof Mob body ? body : null;
+            }));
+        }
+        if (next == null) return null;
+        if (station != null) return stand(settings, next, null);
+        var target = inReach();
+        return target == null ? null : SpawnSpot.find(Minecraft.getInstance().level, Minecraft.getInstance().player, target, next) ? next.blockPosition() : null;
+    }
+
+    /**
+     * Each tick, stars in the project's color mark where a new agent will stand: sparks crackle on the tile the agent
+     * key's next agent would stand on while the key is held, and a slow few drift up from the feet of the waiting ghost
+     * and of a draft's body drawn beside the player.
+     */
+    private static void stars(ClientTickEvent.Post event) {
+        var client = Minecraft.getInstance();
+        var access = InventoryAgents.access();
+        if (client.level == null || client.player == null || client.isPaused() || access == null) return;
+        var held = AgentKey.spawnAccess();
+        if (held == null) {
+            nextFor = null;
+            next = null;
+        } else if (client.gui.screen() == null && AgentModels.bbConnected(held) && !aimed() && !BowCasting.hovering()) {
+            var spot = nextSpot(held);
+            if (spot != null) {
+                int rgb = rgb(nextFor);
+                for (int i = 0; i < 2; i++) spark(spot, rgb);
+            }
+        }
+        var ghost = standing();
+        if (ghost != null) drift(ghost, ghost.blockPosition(), waiting());
+        var shown = InventoryAgents.shownDraft();
+        if (shown != null && shown != InventoryAgents.placedDraft()) {
+            var body = drawn(AgentModels.text(shown, "mob"));
+            var spot = body == null ? null : spot(shown, body);
+            if (spot != null) drift(body, spot, shown);
+        }
+    }
+
+    /** A spark crackling somewhere in the block of spot, jolted a little sideways. */
+    private static void spark(BlockPos spot, int rgb) {
+        var random = Minecraft.getInstance().level.getRandom();
+        emit(Stations.SPAWN_SPARK.get(), rgb, spot.getX() + 0.5 + (random.nextDouble() - 0.5) * 0.8, spot.getY() + random.nextDouble() * 0.9,
+            spot.getZ() + 0.5 + (random.nextDouble() - 0.5) * 0.8, (random.nextDouble() - 0.5) * 0.12, random.nextDouble() * 0.06, (random.nextDouble() - 0.5) * 0.12);
+    }
+
+    /** Now and then a star drifts a little way up from around a body standing at spot, more often for a bigger body. */
+    private static void drift(Entity body, BlockPos spot, JsonObject draft) {
+        var random = Minecraft.getInstance().level.getRandom();
+        if (random.nextFloat() >= 0.35F * Math.max(1, body.getBbWidth())) return;
+        double half = body.getBbWidth() / 2 + 0.4;
+        emit(Stations.SPAWN_STAR.get(), rgb(draft), spot.getX() + 0.5 + (random.nextDouble() * 2 - 1) * half, spot.getY() + 0.05,
+            spot.getZ() + 0.5 + (random.nextDouble() * 2 - 1) * half, 0, 0.03, 0);
+    }
+
+    private static int rgb(JsonObject draft) { return 0xFF000000 | ProjectColor.rgb(color(draft)); }
+
+    private static void emit(ParticleType<ColorParticleOption> type, int rgb, double x, double y, double z, double xa, double ya, double za) {
+        Minecraft.getInstance().level.addParticle(ColorParticleOption.create(type, rgb), x, y, z, xa, ya, za);
     }
 
     /** The waiting ghost's draft, as its composer last left it; null when none waits. */
@@ -220,10 +318,16 @@ public final class SpawnGhost {
     }
 
     private static BlockPos lookedAt(double range) {
+        var block = picked(range);
+        return block == null ? null : block.above();
+    }
+
+    /** The block under the crosshair within range; null for none. */
+    static BlockPos picked(double range) {
         var client = Minecraft.getInstance();
         if (client.player == null) return null;
         float partial = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
-        return client.player.pick(range, partial, false) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos().above() : null;
+        return client.player.pick(range, partial, false) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos() : null;
     }
 
     private static void tick(ClientTickEvent.Post event) {
@@ -309,13 +413,8 @@ public final class SpawnGhost {
         }
     }
 
-    //? if >=26.3 {
-    /** Translucent lines, as 1.21.1's line type drew them. */
-    private static final RenderType LINES = RenderTypes.linesTranslucentNoDepthWrite();
-    //?} else {
-    /*private static final RenderType LINES = RenderType.lines();
-
-    private static void render(RenderLevelStageEvent event) {
+    //? if <26.3 {
+    /*private static void render(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_LEVEL) return;
         var pose = new PoseStack();
         pose.mulPose(event.getModelViewMatrix());
@@ -325,47 +424,25 @@ public final class SpawnGhost {
     }
     *///?}
 
-    /** The camera is 26.3's, to draw the preview body with; 1.21.1 draws it without one. */
+    /** A draft's body drawn beside the player while its composer shows. The camera is 26.3's, to draw it with; 1.21.1 draws it without one. */
     private static void render(SurveyMode.Overlay overlay, Vec3 camera, /*? if >=26.3 {*/ CameraRenderState /*?} else {*/ /*Object*//*?}*/ cameraState) {
         var client = Minecraft.getInstance();
         if (client.level == null || client.player == null) return;
-        var access = AgentKey.spawnAccess();
-        if (client.gui.screen() == null && access != null && AgentModels.bbConnected(access) && !aimed()) {
-            // No box offers a new agent while the crosshair is on one of yours.
-            var spot = BowCasting.hovering() ? null : inReach();
-            if (spot == null) return;
-            var box = new AABB(spot).move(-camera.x, -camera.y, -camera.z).deflate(0.02);
-            overlay.draw(LINES, (pose, lines) -> SurveyMode.lineBox(pose, lines, box, 1, 1, 1, 0.6F));
-            return;
-        }
         var shown = InventoryAgents.shownDraft();
-        Entity ghost;
-        float alpha = 1;
-        if (shown != null && shown != InventoryAgents.placedDraft()) {
-            ghost = drawn(AgentModels.text(shown, "mob"));
-            var spot = ghost == null ? null : spot(shown, ghost);
-            if (spot == null) return;
-            var at = Vec3.atBottomCenterOf(spot);
-            ghost.snapTo(at.x, at.y, at.z, 0, 0);
-            face(ghost);
-            var dispatcher = client.getEntityRenderDispatcher();
-            //? if >=26.3 {
-            var state = dispatcher.extractEntity(ghost, 1);
-            state.lightCoords = LightCoordsUtil.getLightCoords(client.level, spot);
-            dispatcher.submit(state, cameraState, at.x - camera.x, at.y - camera.y, at.z - camera.z, overlay.pose(), overlay.collector());
-            //?} else
-            //dispatcher.render(ghost, at.x - camera.x, at.y - camera.y, at.z - camera.z, ghost.getYRot(), 1, overlay.pose(), overlay.buffers(), LevelRenderer.getLightColor(client.level, spot));
-        } else {
-            // The placed ghost draws itself; it is outlined until it glows, hearing you, or starts becoming its agent.
-            ghost = standing();
-            if (ghost == null || ghost.getUUID().equals(AgentNameTags.listener())) return;
-            shown = waiting();
-            alpha = (float) Math.clamp((EARSHOT - distance()) / FADE, 0.15, 1);
-        }
-        int rgb = ProjectColor.rgb(color(shown));
-        var box = ghost.getBoundingBox().move(-camera.x, -camera.y, -camera.z).inflate(0.02);
-        float a = alpha;
-        overlay.draw(LINES, (pose, lines) -> SurveyMode.lineBox(pose, lines, box, (rgb >> 16 & 255) / 255F, (rgb >> 8 & 255) / 255F, (rgb & 255) / 255F, a));
+        if (shown == null || shown == InventoryAgents.placedDraft()) return;
+        var ghost = drawn(AgentModels.text(shown, "mob"));
+        var spot = ghost == null ? null : spot(shown, ghost);
+        if (spot == null) return;
+        var at = Vec3.atBottomCenterOf(spot);
+        ghost.snapTo(at.x, at.y, at.z, 0, 0);
+        face(ghost);
+        var dispatcher = client.getEntityRenderDispatcher();
+        //? if >=26.3 {
+        var state = dispatcher.extractEntity(ghost, 1);
+        state.lightCoords = LightCoordsUtil.getLightCoords(client.level, spot);
+        dispatcher.submit(state, cameraState, at.x - camera.x, at.y - camera.y, at.z - camera.z, overlay.pose(), overlay.collector());
+        //?} else
+        //dispatcher.render(ghost, at.x - camera.x, at.y - camera.y, at.z - camera.z, ghost.getYRot(), 1, overlay.pose(), overlay.buffers(), LevelRenderer.getLightColor(client.level, spot));
     }
 
     /** Faces the player, as the spawned body will. */
@@ -401,9 +478,7 @@ public final class SpawnGhost {
             var station = item.getAsJsonObject();
             if (!AgentModels.text(station, "id").equals(stationId)) continue;
             if (!AgentModels.text(station, "dimension").equals(client.level.dimension().identifier().toString())) return null;
-            var p = station.getAsJsonArray("pos");
-            var on = new BlockPos(p.get(0).getAsInt(), p.get(1).getAsInt() + 1, p.get(2).getAsInt());
-            return SpawnSpot.find(client.level, on, mob, station) ? mob.blockPosition() : null;
+            return SpawnSpot.find(client.level, StationSpawn.pos(station).above(), mob, station) ? mob.blockPosition() : null;
         }
         return null;
     }

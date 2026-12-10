@@ -1,4 +1,3 @@
-# Local runs, caches and build output
 run/
 build/
 .gradle/
@@ -9,20 +8,15 @@ scratch/
 __pycache__/
 node_modules/
 bb-plugin/dist/
-
-# Local agent/editor state
 .claude/*
-!.claude/skills/
 .claude/skills/*
-!.claude/skills/minecraft-dev
+AGENTS.md
+CLAUDE.md
 .local/
 .idea/
 .vscode/
 *.iml
 .DS_Store
 .agents/*
-!.agents/skills/
 .agents/skills/*
-!.agents/skills/minecraft-dev/
 skills-lock.json
-.cloudflare/

@@ -5,6 +5,8 @@ import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.particles.ColorParticleOption;
+import net.minecraft.core.particles.ParticleType;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.network.chat.Component;
@@ -62,6 +64,11 @@ public final class Stations {
     public static final DeferredItem<SummoningBow> SUMMONING_BOW = ITEMS.registerItem("summoning_bow", properties -> new SummoningBow(properties, true), /*? if >=1.21.2 {*/ () -> /*?}*/ new Item.Properties().stacksTo(1));
     public static final DeferredItem<SummoningBow> SPAWN_BOW = ITEMS.registerItem("spawn_bow", properties -> new SummoningBow(properties, false), /*? if >=1.21.2 {*/ () -> /*?}*/ new Item.Properties().stacksTo(1));
     public static final List<DeferredItem<SummoningBow>> BOWS = List.of(SUMMONING_BOW, SPAWN_BOW);
+    private static final DeferredRegister<ParticleType<?>> PARTICLES = DeferredRegister.create(Registries.PARTICLE_TYPE, "too_many_agents");
+    /** Crackles where a new agent will stand, in its project's color; see the client's SpawnStar. */
+    public static final DeferredHolder<ParticleType<?>, ParticleType<ColorParticleOption>> SPAWN_SPARK = colored("spawn_spark");
+    /** Drifts up from a ghost's feet, in its project's color. */
+    public static final DeferredHolder<ParticleType<?>, ParticleType<ColorParticleOption>> SPAWN_STAR = colored("spawn_star");
     public static final DeferredHolder<EntityType<?>, EntityType<SummoningOrb>> SUMMONING_ORB = ENTITIES.register("summoning_orb",
         () -> EntityType.Builder.<SummoningOrb>of(SummoningOrb::new, MobCategory.MISC).sized(0.25F, 0.25F)
             .clientTrackingRange(4).updateInterval(10).noSave().noSummon().build(toomanyagents.Compat.entityId("summoning_orb")));
@@ -92,6 +99,15 @@ public final class Stations {
 
     private Stations() {}
 
+    private static DeferredHolder<ParticleType<?>, ParticleType<ColorParticleOption>> colored(String name) {
+        return PARTICLES.register(name, () -> new ParticleType<ColorParticleOption>(false) {
+            @Override public com.mojang.serialization.MapCodec<ColorParticleOption> codec() { return ColorParticleOption.codec(this); }
+            @Override public net.minecraft.network.codec.StreamCodec<? super net.minecraft.network.RegistryFriendlyByteBuf, ColorParticleOption> streamCodec() {
+                return ColorParticleOption.streamCodec(this);
+            }
+        });
+    }
+
     public static void register(IEventBus modBus) {
         MENUS.register(modBus);
         BLOCKS.register(modBus);
@@ -102,6 +118,7 @@ public final class Stations {
         BLOCK_ENTITIES.register(modBus);
         ENTITIES.register(modBus);
         COMPONENTS.register(modBus);
+        PARTICLES.register(modBus);
         modBus.addListener((BuildCreativeModeTabContentsEvent event) -> {
             if (event.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) BOWS.forEach(event::accept);
             if (event.getTabKey() != CreativeModeTabs.FUNCTIONAL_BLOCKS) return;

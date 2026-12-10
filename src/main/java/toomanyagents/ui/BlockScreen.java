@@ -396,15 +396,9 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     // A ghost waits on the station with its saved defaults; the agent appears once you talk to it or send from its composer.
     private void spawn() {
         var row = stationRow();
-        var settings = new JsonObject(); settings.addProperty("stationId", block.stationId()); settings.addProperty("projectId", projectId);
-        for (String key : new String[]{"machine", "providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "mob"})
-            if (!AgentModels.text(row, key).isBlank()) settings.addProperty(key, AgentModels.text(row, key));
-        settings.addProperty("worktree", worktree());
-        settings.add("behaviors", AgentModels.object(row, "behaviors").deepCopy());
-        if (!AgentModels.object(row, "sessionOptions").isEmpty()) settings.add("sessionOptions", AgentModels.object(row, "sessionOptions").deepCopy());
         InventoryAgents.leaveContainer();
         minecraft.gui.setScreen(null);
-        SpawnGhost.place(settings, block.pos().above());
+        StationSpawn.place(row);
     }
     private void create() {
         InventoryAgents.leaveContainer();

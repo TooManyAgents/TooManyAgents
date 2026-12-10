@@ -143,9 +143,9 @@ final class WorldServer {
         Contained.listen(PlayerEvent.PlayerLoggedOutEvent.class, this::loggedOut);
         // A cast summons through its caster's own client: the host's in process, a guest's over the link.
         // A guest's cast carries only its nonce here: its choices stay on its client, which takes back only its own casts.
-        SummoningOrb.landed = (caster, spawn, pos) -> {
-            if (isHost(caster)) SummoningOrb.summon.accept(spawn, pos);
-            else Link.send(caster, "bow.landed", JsonState.object("nonce", spawn, "pos", Link.json(pos)));
+        SummoningOrb.landed = (caster, spawn, pos, station) -> {
+            if (isHost(caster)) SummoningOrb.summon.accept(spawn, pos, station);
+            else Link.send(caster, "bow.landed", JsonState.object("nonce", spawn, "pos", Link.json(pos), "station", Link.json(station)));
         };
     }
 

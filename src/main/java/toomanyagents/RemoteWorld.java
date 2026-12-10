@@ -194,7 +194,7 @@ final class RemoteWorld implements World {
             case "body.observed" -> observed.accept(JsonState.text(data, "agentId"), Link.body(data.get("body")));
             case "body.lost" -> lost.accept(Link.body(data.get("body")), JsonState.flag(data, "died"));
             // Only a cast this client sent comes back: the host names it by the nonce sent with it.
-            case "bow.landed" -> BowCasting.landed(JsonState.text(data, "nonce"), Link.blockPos(data.get("pos")));
+            case "bow.landed" -> BowCasting.landed(JsonState.text(data, "nonce"), Link.blockPos(data.get("pos")), Link.blockPos(data.get("station")));
             case "tags" -> tags.accept(data);
             case "told" -> {
                 if (!data.has("from")) { told.accept(JsonState.text(data, "agentId"), null, JsonState.text(data, "text")); return; }
