@@ -40,6 +40,9 @@ public final class ScreenViews {
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent event) -> event.registerPipeline(ScreenView.Texture.SWAP_RED_BLUE));
         //?}
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> tick());
+        // At the start of a tick, before the development client or a click can open a world in it. Quick play opens
+        // one as loading finishes, before this.
+        toomanyagents.Contained.listen(ClientTickEvent.Pre.class, event -> { if (Minecraft.getInstance().gui.overlay() == null) Chromium.preloadEarly(); });
         ScreenInput.register();
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> ScreenMining.tick());
         // After ScreenInput's own frame step, so pickers draw with this frame's pointer.

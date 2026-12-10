@@ -53,7 +53,7 @@ import org.slf4j.Logger;
 /**
  * The one embedded Chromium shared by every screen, started on first use off the render thread. It is downloaded only
  * once the player agrees, both the first time and when a new version of the mod needs a newer one.
- * macOS loads its native library on the main thread before asynchronous startup, which needs the main event loop.
+ * macOS loads its native libraries on the main thread before a world starts (preload); startup needs the main event loop.
  */
 final class Chromium {
     private static final Logger LOG = LogUtils.getLogger();
@@ -255,6 +255,41 @@ final class Chromium {
 
     private static Path installDir() { return HOME.resolve(MANAGED ? "cef-152.0.6" : "cef"); }
 
+    private static final boolean MAC = System.getProperty("os.name", "").startsWith("Mac");
+    /** Render thread only. */
+    private static boolean preloadTried, preloaded;
+
+    /**
+     * macOS: loads Chromium's libraries on the main thread once the game has loaded, before a world starts, if the
+     * browser is installed, so every Mac game with it maps them then. Chromium's allocator replaces the system malloc
+     * zone as its framework loads; for a moment the system zone is unregistered, and another thread freeing memory then
+     * aborts the game. Out of a world, few threads are. JCEF's own load of the framework later finds it loaded.
+     */
+    static void preloadEarly() {
+        if (preloadTried || !MAC) return;
+        preloadTried = true;
+        try { preload(); }
+        // Starting the browser tries again, and fails with the reason.
+        catch (Throwable failure) { LOG.warn("Could not load Chromium's libraries early", failure); }
+    }
+
+    /**
+     * On the main thread: JCEF's +load installs a mouse listener before its C++ globals are constructed, so loading it
+     * on the event thread keeps mouse events from reaching it half-initialized (SIGSEGV).
+     */
+    private static void preload() {
+        if (preloaded || download() != Download.NONE) return;
+        long started = System.nanoTime();
+        var dir = installDir().toAbsolutePath();
+        System.load(dir.resolve("libjcef.dylib").toString());
+        // RTLD_LAZY | RTLD_LOCAL | RTLD_FIRST, as JCEF's cef_load_library. 1.21.1's LWJGL lacks RTLD_FIRST.
+        var framework = dir.resolve("Chromium Embedded Framework.framework/Chromium Embedded Framework").toString();
+        if (org.lwjgl.system.macosx.DynamicLinkLoader.dlopen(framework, 0x105) == 0)
+            throw new IllegalStateException("Could not load Chromium's framework: " + org.lwjgl.system.macosx.DynamicLinkLoader.dlerror());
+        preloaded = true;
+        LOG.info("Loaded Chromium's libraries in {} ms", (System.nanoTime() - started) / 1_000_000);
+    }
+
     /** Read once from the install itself, as jcefmaven decides whether to download, and nothing once it has installed. */
     static Download download() {
         var known = download;
@@ -292,8 +327,7 @@ final class Chromium {
             });
             // M152 soft-navigation metrics CHECK on stale NSApp timestamps from synthetic macOS input.
             // Disable only those metrics; retain native OSR input routing, including select popups.
-            if (System.getProperty("os.name", "").startsWith("Mac"))
-                builder.addJcefArgs("--disable-features=SoftNavigationDetection");
+            if (MAC) builder.addJcefArgs("--disable-features=SoftNavigationDetection");
             if (System.getProperty("os.name", "").startsWith("Linux")) {
                 // Linux first-run handling on a new profile ends CEF initialization with exit code 28.
                 builder.addJcefArgs("--no-first-run");
@@ -343,15 +377,9 @@ final class Chromium {
             // The game may have closed meanwhile, and would never run the task below.
             if (phase != Phase.STARTING) return;
             builder.setSkipInstallation(true);
-            if (System.getProperty("os.name", "").startsWith("Mac")) {
-                // JCEF's +load installs a mouse listener before its C++ globals are constructed. Loading on the
-                // event thread prevents mouse events from reaching that half-initialized listener (SIGSEGV).
-                // Only load the library here: builder.build() waits on the main loop and must stay off-thread.
-                Minecraft.getInstance().submit(() -> {
-                    if (phase == Phase.STARTING)
-                        System.load(installDir.resolve("libjcef.dylib").toAbsolutePath().toString());
-                }).get();
-            }
+            // Already done unless the browser was installed in this game, which loads them in the world.
+            // builder.build() waits on the main loop and must stay off it.
+            if (MAC) Minecraft.getInstance().submit(() -> { if (phase == Phase.STARTING) preload(); }).get();
             if (phase != Phase.STARTING) return;
             long started = System.nanoTime();
             var app = builder.build();
