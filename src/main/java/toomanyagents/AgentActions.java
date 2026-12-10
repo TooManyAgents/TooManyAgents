@@ -134,9 +134,7 @@ final class AgentActions {
         if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation ground) { ground.setCanOpenDoors(true); ground.setCanFloat(true); }
         if (mob.getPathfindingMalus(net.minecraft.world.level.pathfinder.PathType.WATER) > 2) mob.setPathfindingMalus(net.minecraft.world.level.pathfinder.PathType.WATER, 2);
         if (mob.getPathfindingMalus(net.minecraft.world.level.pathfinder.PathType.WATER_BORDER) > 0) mob.setPathfindingMalus(net.minecraft.world.level.pathfinder.PathType.WATER_BORDER, 0);
-        // Search as many cells as a 64-block follow range gives, whatever this species' own.
-        var follow = mob.getAttribute(Attributes.FOLLOW_RANGE);
-        if (follow != null && follow.getValue() > 0) mob.getNavigation().setMaxVisitedNodesMultiplier((float) Math.max(1, 64 / follow.getValue()));
+        searchFar(mob);
         hands.messageSink = (message, overlay) -> recordMessage(GameAccess.chatRecord((ServerLevel) mob.level(), message,
             overlay ? "game_info" : "system", null));
         hands.presentationSink = this::recordMessage;
@@ -510,7 +508,13 @@ final class AgentActions {
         if (walking && !heldControls.isEmpty()) throw ScriptRequestRejection.beforeStart("release_manual_controls_before_navigation");
         if (mob.isSleeping() && (walking
             || type.equals("control") && request.has("state") && request.get("state").getAsBoolean())) throw ScriptRequestRejection.beforeStart("wake_before_movement");
-        if (walking && mob.isPassenger()) throw ScriptRequestRejection.beforeStart("dismount_before_navigation");
+        // A walk or approach rides a mount the body steers. Building needs the ground. Otherwise it says why it can't
+        // steer, such as a pig wanting a carrot on a stick.
+        if (walking && mob.isPassenger()) {
+            boolean building = type.equals("build") || type.equals("pillar");
+            var why = building || !(mob.getVehicle() instanceof Mob) ? null : ScriptVehicleControls.ineligible(mob, hands, mob.getVehicle());
+            if (building || GameAccess.mount(mob) == null) throw ScriptRequestRejection.beforeStart("dismount_before_navigation" + (why == null ? "" : ": " + why));
+        }
         if (type.equals("control") && (!CONTROLS.contains(text(request, "control")) || !request.has("state")
             || !request.get("state").isJsonPrimitive() || !request.getAsJsonPrimitive("state").isBoolean())) throw ScriptRequestRejection.beforeStart("invalid_control");
         if (mob.isFallFlying() && (walking || type.equals("creative_fly")))
@@ -546,6 +550,8 @@ final class AgentActions {
             && !(text(request, "control").equals("sneak") && !(mob.getVehicle() instanceof /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/))) {
             requireVehicleController();
         }
+        // A ridden walk takes the reins from manual vehicle controls.
+        if (walking && mob.isPassenger()) clearVehicleControls();
         // An idle script acting between turns must not hold the behavior until the next turn ends; speech moves nothing.
         if (!idleScript) holdBehavior();
         else if (!type.equals("chat") && !type.equals("tab_complete")) pinned = true;
@@ -657,7 +663,7 @@ final class AgentActions {
                     // A goal must reach the requested tile, not just come within distance of it.
                     // Navigation targets whole tiles, so a coordinate goal arrives anywhere in its tile.
                     var tile = BlockPos.containing(wanted);
-                    if (standsAt(tile) && (!args.has("entity") || mob.position().distanceTo(wanted) <= 2.0)) finish("completed", "arrived", null);
+                    if (standsAt(tile) && (!args.has("entity") || moving().position().distanceTo(wanted) <= 2.0)) finish("completed", "arrived", null);
                     else navigate(wanted);
                 }
                 case "approach" -> approach();
@@ -967,8 +973,11 @@ final class AgentActions {
     // A walker that has just pushed off for a jump still reads as on the ground for that tick, then rises a block.
     private boolean settled() {
         if (flightPace() != null || !(mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation)) return true;
-        return mob.onGround() && !(mob.getDeltaMovement().y > 0 && !mob.isInWater() && !mob.isInLava());
+        var moving = moving();
+        return moving.onGround() && !(moving.getDeltaMovement().y > 0 && !moving.isInWater() && !moving.isInLava());
     }
+
+    private Mob moving() { return GameAccess.moving(mob); }
 
     // How the body flies now: in creative flight, or as its flying species does; null while it walks.
     private FlightRoute.Pace flightPace() { return creativeFlying ? FlightRoute.CREATIVE : Gait.flies(mob) ? Gait.flight(mob) : null; }
@@ -1189,6 +1198,10 @@ final class AgentActions {
     // Accuracy 1 is for a chase: a creature can stand where the body can't.
     private void navigate(Vec3 target, int accuracy) {
         var level = (ServerLevel) mob.level();
+        // A mount walks the path itself, as for a player it rides; its rider only plans and sets the pace.
+        var moving = moving();
+        boolean riding = moving != mob;
+        if (mob.isPassenger() && !riding) throw error("dismount_before_navigation");
         if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk's goal is at most 64 blocks away. Go there in steps");
         var pos = BlockPos.containing(target);
         // A new walk, or one after a pause (a build placing between walks), is judged afresh. A chase's goal moves.
@@ -1198,7 +1211,7 @@ final class AgentActions {
         // A body in the air plans once it lands, since a path planned mid-step starts in the air. Until then it steers
         // along the path it has, as a mob does, or with none just falls; one in water or lava swims from where it is.
         boolean airborne = mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation
-            && !mob.onGround() && !mob.isInWater() && !mob.isInLava();
+            && !moving.onGround() && !moving.isInWater() && !moving.isInLava();
         if (airborne && mob.getNavigation().isDone()) {
             GameAccess.stopInPlace(mob);
             travelled = true;
@@ -1218,7 +1231,7 @@ final class AgentActions {
             // Navigation keeps a path it already has; once walked to its end, the body is there.
             // A chase walks as close as it can get, and gives up only when that is where the body already stands.
             var end = path == null ? null : path.getEndNode();
-            boolean reaches = path != null && (path.canReach() || end != null && (end.asBlockPos().equals(pos) || accuracy > 0 && !end.asBlockPos().equals(mob.blockPosition())));
+            boolean reaches = path != null && (path.canReach() || end != null && (end.asBlockPos().equals(pos) || accuracy > 0 && !end.asBlockPos().equals(moving.blockPosition())));
             boolean found = reaches && (mob.getNavigation().moveTo(path, 1.0) || mob.getNavigation().isDone());
             if (!found) throw error(unreachable(switch (net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos)) {
                 case OPEN -> "nothing to stand on at " + at(pos);
@@ -1232,8 +1245,12 @@ final class AgentActions {
         if (path != null && !path.isDone() && !level.hasChunkAt(path.getNextNodePos())) throw error("path_enters_unloaded_chunk");
         if (path != null && !path.isDone() && !level.isPositionEntityTicking(path.getNextNodePos())) throw error("path_leaves_simulated_chunks");
         mob.getLookControl().setLookAt(target.x,target.y,target.z,30,30);
-        GameAccess.steer(mob, Gait.travel(mob));
-        climb();
+        // A mount gallops, slowing to its travel pace over the last few blocks so it stops where it means to.
+        double pace = Gait.travel(moving);
+        if (riding) pace += (Gait.gallop(moving) - pace) * Math.clamp((moving.position().distanceTo(target) - 2) / 4, 0, 1);
+        GameAccess.steer(mob, pace);
+        // A mount takes its own steps up; it climbs no ladders.
+        if (!riding) climb();
         travelled = true;
         GameAccess.travelFollowingBody(mob, null);
         action.addProperty("phase", "approaching");
@@ -1448,12 +1465,13 @@ final class AgentActions {
             result.addProperty("distance", plan.end().distanceTo(position(args)));
             return result;
         }
-        if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation && !mob.onGround() && !mob.isInLiquid())
-            throw error("not_on_ground: you are in the air at " + at(mob.blockPosition()) + ", falling, jumping or bobbing on water; a walking path starts from where you stand, so wait until you land or are in the water");
+        var moving = moving();
+        if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation && !moving.onGround() && !moving.isInLiquid())
+            throw error("not_on_ground: you are in the air at " + at(moving.blockPosition()) + ", falling, jumping or bobbing on water; a walking path starts from where you stand, so wait until you land or are in the water");
         var path = plan(goal, 0);
         var cells = new com.google.gson.JsonArray();
         if (path != null) for (int i = 0; i < path.getNodeCount(); i++) cells.add(cell(path.getNodePos(i)));
-        var end = path == null || path.getNodeCount() == 0 ? mob.blockPosition() : path.getEndNode().asBlockPos();
+        var end = path == null || path.getNodeCount() == 0 ? moving.blockPosition() : path.getEndNode().asBlockPos();
         var result = new JsonObject();
         result.addProperty("status", path == null || path.getNodeCount() == 0 ? "noPath" : path.canReach() ? "success" : "partial");
         result.add("path", cells);
@@ -1494,11 +1512,11 @@ final class AgentActions {
                 if (approachRejected.size() >= 4) throw error(unreachable("you reached several spots near " + at(pos) + " but none had it in view", pos, null));
                 // Against the side of a block it can walk onto, the body steps to that block's edge, as a player
                 // bridges, rather than climbing down to reach it from below.
-                if (canStepToEdge(pos, face)) { approachCell = pos.above(); edgeFace = face; }
+                if (!mob.isPassenger() && canStepToEdge(pos, face)) { approachCell = pos.above(); edgeFace = face; }
                 else approachCell = approachSpot(pos, face);
             } catch (RuntimeException noWalk) {
                 // A creative body takes off when it can't walk there, as a player would.
-                if (!hands.mode().creative) throw noWalk;
+                if (!hands.mode().creative || mob.isPassenger()) throw noWalk;
                 requireCreativeFlight();
                 creativeFlying = true;
                 mob.getNavigation().stop();
@@ -1524,7 +1542,7 @@ final class AgentActions {
             try { navigate(target.position(), 1); }
             catch (RuntimeException noWalk) {
                 // A creative body takes off when it can't walk there, as a player would.
-                if (!hands.mode().creative) throw noWalk;
+                if (!hands.mode().creative || mob.isPassenger()) throw noWalk;
                 requireCreativeFlight();
                 creativeFlying = true;
                 mob.getNavigation().stop();
@@ -1795,9 +1813,10 @@ final class AgentActions {
     // navigation calls it there once within half its width. On a chest or slab the feet are
     // partway up the cell below.
     private boolean standsAt(BlockPos cell) {
-        double span = (int) (mob.getBbWidth() + 1), near = Math.max(0.5, mob.getBbWidth() / 2);
-        return Math.abs(mob.getX() - cell.getX() - span / 2) < near && Math.abs(mob.getZ() - cell.getZ() - span / 2) < near
-            && Math.abs(mob.getY() - cell.getY()) < 1 && !(mob.onClimbable() && mob.getY() < cell.getY());
+        var moving = moving();
+        double span = (int) (moving.getBbWidth() + 1), near = Math.max(0.5, moving.getBbWidth() / 2);
+        return Math.abs(moving.getX() - cell.getX() - span / 2) < near && Math.abs(moving.getZ() - cell.getZ() - span / 2) < near
+            && Math.abs(moving.getY() - cell.getY()) < 1 && !(moving.onClimbable() && moving.getY() < cell.getY());
     }
 
     private void resetMovement() {
@@ -1924,8 +1943,16 @@ final class AgentActions {
     // Whether the last plan left out a way for being longer than a walk goes (AgentWalkLengthMixin).
     boolean planTooLong;
 
-    // The body's own pathfinder, planning a walk.
+    // Search as many cells as a 64-block follow range gives, whatever this species' own.
+    private static void searchFar(Mob mob) {
+        var follow = mob.getAttribute(Attributes.FOLLOW_RANGE);
+        if (follow != null && follow.getValue() > 0) mob.getNavigation().setMaxVisitedNodesMultiplier((float) Math.max(1, 64 / follow.getValue()));
+    }
+
+    // The body's own pathfinder, or its mount's, planning a walk.
     private net.minecraft.world.level.pathfinder.Path plan(BlockPos goal, int accuracy) {
+        // A mount searches as far as the body would.
+        if (moving() != mob) searchFar(moving());
         planning = this;
         planTooLong = false;
         try { return mob.getNavigation().createPath(goal, accuracy, WALK_LENGTH); } finally { planning = null; }

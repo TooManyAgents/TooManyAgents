@@ -25,10 +25,11 @@ public final class Mobs {
             .build(Compat.entityId("clawd")));
     public static final DeferredHolder<EntityType<?>, EntityType<Claude>> CLAUDE = TYPES.register("claude",
         // Its spark reaches about half a block over its head, so its nametag sits above that, as Small Claude's sits over its own.
-        () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.6F, 1.9F).eyeHeight(1.65F).nameTagOffset(2.15F)
+        // Riding, it sits on its hips as a zombie does, three quarters of a block down. Small Claude's are 5px up, not 12.
+        () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.6F, 1.9F).eyeHeight(1.65F).nameTagOffset(2.15F).ridingOffset(-0.7F)
             .build(Compat.entityId("claude")));
     public static final DeferredHolder<EntityType<?>, EntityType<Claude>> SMALL_CLAUDE = TYPES.register("small_claude",
-        () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.4F, 1.1F).eyeHeight(0.85F)
+        () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.4F, 1.1F).eyeHeight(0.85F).ridingOffset(-0.3F)
             .build(Compat.entityId("small_claude")));
     public static final DeferredHolder<EntityType<?>, EntityType<Codex>> CODEX = TYPES.register("codex",
         () -> EntityType.Builder.of(Codex::new, MobCategory.CREATURE).sized(0.8F, 1.6F).eyeHeight(1.15F)

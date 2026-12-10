@@ -2464,8 +2464,11 @@ final class GameAccess {
     /** Follow the owner wherever they go; a following body is not kept to a station's area. */
     static void follow(Mob mob, ServerPlayer owner) {
         var current = mob.level().getServer();
+        // A body on a mount it can steer rides it after its player.
+        var moving = moving(mob);
+        boolean riding = moving != mob;
         if (owner == null || !owner.isAlive() || owner.isSpectator() || owner.level() != mob.level()
-            || mob.isPassenger() || mob.isVehicle() || mob.isLeashed()) {
+            || mob.isPassenger() && !riding || mob.isVehicle() || mob.isLeashed() || moving.isLeashed()) {
             stopFollowingMotion(mob);
             rest(mob);
             travelFollowingBody(mob, null);
@@ -2475,23 +2478,24 @@ final class GameAccess {
         var goal = owner.position();
         // A body that keeps up on foot only falls this far behind a player who flies or glides, or when there is
         // no route: then it catches up as pets do, without needing one.
-        if (mob.position().distanceToSqr(goal) >= 32 * 32 && current.getTickCount() % 10 == 0
-            && teleportNear(mob, BlockPos.containing(goal))) return;
-        if (mob.position().distanceToSqr(goal) > 64 * 64) {
+        if (moving.position().distanceToSqr(goal) >= 32 * 32 && current.getTickCount() % 10 == 0
+            && teleportNear(moving, BlockPos.containing(goal))) return;
+        if (moving.position().distanceToSqr(goal) > 64 * 64) {
             stopFollowingMotion(mob);
             return;
         }
         // Leave room for the next physics step and never navigate into an unloaded chunk.
-        if (!loaded(level, mob.getBoundingBox().inflate(2)) || !level.hasChunkAt(BlockPos.containing(goal))) {
+        if (!loaded(level, moving.getBoundingBox().inflate(2)) || !level.hasChunkAt(BlockPos.containing(goal))) {
             stopFollowingMotion(mob);
             return;
         }
         var navigation = mob.getNavigation();
         mob.getLookControl().setLookAt(owner, 30, 30);
-        // The further behind, the faster, up to a sprint.
-        double travel = Gait.travel(mob), behind = Math.sqrt(mob.position().distanceToSqr(goal));
-        double pace = travel + (Gait.SPRINT - travel) * Math.clamp((behind - 3) / 3, 0, 1);
-        if (mob.distanceToSqr(owner) <= 9) {
+        // The further behind, the faster, up to a sprint, or a mount's gallop.
+        double travel = Gait.travel(moving), behind = Math.sqrt(moving.position().distanceToSqr(goal));
+        double top = riding ? Gait.gallop(moving) : Gait.SPRINT;
+        double pace = travel + (top - travel) * Math.clamp((behind - 3) / 3, 0, 1);
+        if (moving.distanceToSqr(owner) <= 9) {
             stopFollowingMotion(mob);
             rest(mob);
             mob.getLookControl().tick();
@@ -2500,7 +2504,11 @@ final class GameAccess {
         }
         if (mob.tickCount % 10 == 0) {
             // Vanilla PathNavigationRegion uses getChunkNow, so pathfinding never loads chunks.
-            var path = navigation.createPath(owner, 1);
+            // To the ground under a player who flies or glides, as far as it catches up from, whatever the species' own
+            // follow range.
+            var target = owner.blockPosition();
+            while (target.getY() > level.getMinY() && level.getBlockState(target.below()).isAir()) target = target.below();
+            var path = navigation.createPath(target, 1, 32);
             if (path == null || !navigation.moveTo(path, 1.0)) stopFollowingMotion(mob);
         }
         var path = navigation.getPath();
@@ -2605,16 +2613,38 @@ final class GameAccess {
         return true;
     }
 
+    /**
+     * The mount a body steers as a player would, or null. Its navigation and move control are the body's own then,
+     * and its own AI walks the path its rider gives it, as a jockey's mount does.
+     */
+    static Mob mount(Mob mob) {
+        if (!(mob.getControlledVehicle() instanceof Mob mount)) return null;
+        var hands = AgentHands.of(mob);
+        return hands != null && ScriptVehicleControls.ineligible(mob, hands, mount) == null ? mount : null;
+    }
+
+    /** What moves the body: the mount it steers, or the body itself. */
+    static Mob moving(Mob mob) {
+        var mount = mount(mob);
+        return mount != null ? mount : mob;
+    }
+
     /** Advance navigation and the movement controls, in the order of a vanilla AI tick. */
     static void steer(Mob mob, double pace) {
+        // A mount's own AI tick walks it; its rider only sets the pace. Ridden by a mob, it no longer floats by itself.
+        var mount = mount(mob);
+        if (mount != null) {
+            mount.getNavigation().setSpeedModifier(Gait.riding(mount, pace));
+            if (sinks(mount)) mount.getJumpControl().jump();
+            mob.getLookControl().tick();
+            return;
+        }
         mob.getNavigation().setSpeedModifier(Gait.modifier(mob, pace));
         mob.getNavigation().tick();
         // Rabbits only move by hopping, which their own AI step starts.
         if (mob instanceof Rabbit rabbit) rabbit.customServerAiStep(/*? if >=1.21.2 {*/(ServerLevel) rabbit.level()/*?}*/);
         // Walking bodies float up in deep water and lava, as most species' own AI makes them.
-        if (mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation
-            && (mob.isInWater() && mob.getFluidHeight(net.minecraft.tags.FluidTags.WATER) > mob.getFluidJumpThreshold() || mob.isInLava()))
-            mob.getJumpControl().jump();
+        if (sinks(mob)) mob.getJumpControl().jump();
         mob.getMoveControl().tick();
         Gait.set(mob, pace);
         mob.getLookControl().tick(); mob.getJumpControl().tick();
@@ -2629,9 +2659,17 @@ final class GameAccess {
         mob.setDeltaMovement(motion);
     }
 
+    // A walker deep in water or lava, which swims up.
+    private static boolean sinks(Mob mob) {
+        return mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation
+            && (mob.isInWater() && mob.getFluidHeight(net.minecraft.tags.FluidTags.WATER) > mob.getFluidJumpThreshold() || mob.isInLava());
+    }
+
     static void stopFollowingMotion(Mob mob) {
         stopInPlace(mob);
-        mob.getMoveControl().setWantedPosition(mob.getX(), mob.getY(), mob.getZ(), 0);
+        // A rider's move control is its mount's. Held where the rider sits, above it, the mount would jump up for it.
+        var moving = mob.getControlledVehicle() instanceof Mob mount ? mount : mob;
+        mob.getMoveControl().setWantedPosition(moving.getX(), moving.getY(), moving.getZ(), 0);
         mob.getJumpControl().tick();
         mob.setJumping(false);
         mob.setDeltaMovement(0, mob.getDeltaMovement().y, 0);

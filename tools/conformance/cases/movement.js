@@ -299,6 +299,31 @@ test('a saddled horse carries the agent forward', ['bot.mount', 'bot.moveVehicle
     return { vehicle: bot.vehicle?.name, saddled, north: horse.position.z < start.z - 2 };
   });
 
+test('moveTo rides a saddled horse there, and a pig without its stick refuses', ['bot.mount', 'bot.moveTo', 'bot.vehicle'],
+  { setup: [...clear, 'summon minecraft:horse ~-4 ~ ~-3 {Tags:["conf"]}', 'data merge entity @e[type=minecraft:horse,tag=conf,limit=1] {Tame:1b}',
+    `item replace entity @e[type=minecraft:horse,tag=conf] ${forms.saddle} with minecraft:saddle`,
+    // Before 1.21.5 a pig's saddle is a flag.
+    old ? 'summon minecraft:pig ~4 ~ ~-3 {Tags:["conf"],Saddle:1b}' : 'summon minecraft:pig ~4 ~ ~-3 {Tags:["conf"],equipment:{saddle:{id:"minecraft:saddle",count:1}}}'] }, async t => {
+    await bot.creative.clearInventory();
+    const horse = near('horse', -4, -3), pig = near('pig', 4, -3);
+    await bot.approach(horse);
+    bot.mount(horse);
+    await bot.waitForTicks(5);
+    await bot.moveTo(at(8, 0, 6));
+    // A horse is wider than a block: it stands in the cell with its middle on the cell's far corner.
+    // Written with decimals, the command's point is that corner, not a block centre.
+    const corner = at(9, 0, 7), horseThere = await holds(`execute positioned ${corner.x}.0 ${corner.y}.0 ${corner.z}.0 if entity @e[type=minecraft:horse,tag=conf,distance=..0.75]`);
+    const rode = bot.vehicle === horse && await holds(riding('minecraft:horse'));
+    bot.dismount();
+    await bot.waitForTicks(5);
+    await bot.approach(pig);
+    bot.mount(pig);
+    await bot.waitForTicks(5);
+    t.oracle(riding('minecraft:pig'));
+    const refused = await bot.moveTo(at(0, 0, 6)).then(() => null, error => error.message.match(/dismount_before_navigation\S*( \S+)?/)?.[0]);
+    return { horseThere, rode, refused };
+  });
+
 test('a minecart takes the agent and lets it off', ['bot.mount', 'bot.dismount', 'bot.vehicle', 'Entity.passengers'],
   { setup: [...clear, 'fill ~3 ~ ~-6 ~3 ~ ~-1 minecraft:rail', 'summon minecraft:minecart ~3 ~ ~-2 {Tags:["conf"]}'] }, async t => {
     await bot.creative.clearInventory();

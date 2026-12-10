@@ -7,6 +7,7 @@ import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.navigation.FlyingPathNavigation;
 import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
+import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.entity.animal.rabbit.Rabbit;
 
 /** How fast a body moves on land and in the air, in blocks per second. Server thread only. */
@@ -95,6 +96,19 @@ final class Gait {
         var speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
         if (speed == null || speed.getBaseValue() <= 0) return 1;
         return speed.getValue() / speed.getBaseValue() / (mob.isSprinting() ? 1.3 : 1);
+    }
+
+    /** A mount flat out under a body: as fast as a player rides a horse, donkey or mule, and never slower than a sprint. */
+    static double gallop(Mob mount) {
+        double ridden = mount instanceof AbstractHorse ? 20 * mount.getAttributeBaseValue(Attributes.MOVEMENT_SPEED) / (1 - GROUND) : 0;
+        return Math.max(SPRINT, ridden);
+    }
+
+    /** What a mount's own controls are told to carry its rider at a pace. Unlike a body it has AI, so it keeps all of its motion. */
+    static double riding(Mob mount, double pace) {
+        double base = mount.getAttributeBaseValue(Attributes.MOVEMENT_SPEED);
+        if (base <= 0) return 1;
+        return Math.sqrt(pace * (1 - GROUND) / 20) / base;
     }
 
     /**

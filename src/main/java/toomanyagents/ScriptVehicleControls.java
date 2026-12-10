@@ -51,25 +51,32 @@ public final class ScriptVehicleControls {
     }
 
     static void requireEligible(Mob body, AgentHands hands, Entity vehicle) {
-        if (vehicle == null) throw error("not_mounted");
+        var why = ineligible(body, hands, vehicle);
+        if (why != null) throw error(why);
+    }
+
+    /** Why the body can't steer this vehicle as a player would, or null when it can. */
+    static String ineligible(Mob body, AgentHands hands, Entity vehicle) {
+        if (vehicle == null) return "not_mounted";
         if (vehicle.isRemoved() || !vehicle.isAlive() || vehicle.level() != body.level()
             || body.getVehicle() != vehicle || vehicle.getFirstPassenger() != body || !body.canControlVehicle())
-            throw error("not_vehicle_controller");
+            return "not_vehicle_controller";
         var controller = vehicle.getControllingPassenger();
-        if (controller != null && controller != body) throw error("not_vehicle_controller");
-        if (vehicle instanceof Llama) throw error("vehicle_not_natively_steerable");
+        if (controller != null && controller != body) return "not_vehicle_controller";
+        if (vehicle instanceof Llama) return "vehicle_not_natively_steerable";
         if (vehicle instanceof AbstractHorse horse) {
-            if (!horse.isTamed() || horse.isBaby()) throw error("vehicle_not_tamed_adult");
-            if (!horse.isSaddled()) throw error("vehicle_requires_saddle");
+            if (!horse.isTamed() || horse.isBaby()) return "vehicle_not_tamed_adult";
+            if (!horse.isSaddled()) return "vehicle_requires_saddle";
         } else if (vehicle instanceof Pig pig) {
-            if (!pig.isSaddled()) throw error("vehicle_requires_saddle");
-            if (!hands.isHolding(Items.CARROT_ON_A_STICK)) throw error("vehicle_requires_carrot_on_a_stick");
+            if (!pig.isSaddled()) return "vehicle_requires_saddle";
+            if (!hands.isHolding(Items.CARROT_ON_A_STICK)) return "vehicle_requires_carrot_on_a_stick";
         } else if (vehicle instanceof Strider strider) {
-            if (!strider.isSaddled()) throw error("vehicle_requires_saddle");
-            if (!hands.isHolding(Items.WARPED_FUNGUS_ON_A_STICK)) throw error("vehicle_requires_warped_fungus_on_a_stick");
+            if (!strider.isSaddled()) return "vehicle_requires_saddle";
+            if (!hands.isHolding(Items.WARPED_FUNGUS_ON_A_STICK)) return "vehicle_requires_warped_fungus_on_a_stick";
         } else if (!(vehicle instanceof AbstractMinecart cart && cart./*? if >=1.21.2 {*/ isRideable() /*?} else {*/ /*canBeRidden()*//*?}*/)) {
-            throw error("vehicle_controls_not_implemented_for_mob");
+            return "vehicle_controls_not_implemented_for_mob";
         }
+        return null;
     }
 
     boolean matches(Entity current) { return current == vehicle; }
