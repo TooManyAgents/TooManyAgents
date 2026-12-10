@@ -444,8 +444,8 @@ public abstract class SettingsFormScreen extends Screen {
         };
     }
 
-    /** A mob dropdown: portraits and typed search. A blank selection is the fallback, labeled as given. */
-    protected Controls mobDropdown(String selected, String fallback, List<String> mobs, Consumer<String> change, boolean enabled) {
+    /** A mob dropdown: portraits and typed search, and a last row that runs changeList. A blank selection is the fallback, labeled as given. */
+    protected Controls mobDropdown(String selected, String fallback, List<String> mobs, Consumer<String> change, boolean enabled, Runnable changeList) {
         return (x, width, y) -> {
             var all = new ArrayList<MobPicker.Choice>();
             all.add(new MobPicker.Choice("", fallback));
@@ -454,7 +454,8 @@ public abstract class SettingsFormScreen extends Screen {
             String label = selected.isBlank() ? fallback : Composer.mobLabel(selected);
             var button = new LabelButton(x, 0, width, 20, Component.literal(label), b -> {
                 closeDropdown();
-                mobPicker = new MobPicker(all, selected, v -> { mobPicker = null; change.accept(v); }, b.getX(), b.getY(), b.getWidth(), height);
+                mobPicker = new MobPicker(all, selected, v -> { mobPicker = null; change.accept(v); }, MobPicker.EDIT_LIST, changeList,
+                    b.getX(), b.getY(), b.getWidth(), height);
             }) {
                 @Override public void renderString(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int color) {
                     String text = font.plainSubstrByWidth(label, getWidth() - 40) + " ▾";

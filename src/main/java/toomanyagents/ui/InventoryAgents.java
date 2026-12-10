@@ -158,7 +158,7 @@ public final class InventoryAgents {
             chat = drafts.get(draftKey);
             selected = null;
             sidebar.selected(null);
-            chat.dock(parent, this::closeChat, this::openInventory, this::openWorldAgentSettings, this::chatHasKeyboard);
+            chat.dock(parent, this::closeChat, this::openInventory, this::openSettings, this::chatHasKeyboard);
             right = null;
         }
         if (saved.has("settings") && saved.get("settings").getAsBoolean()) openModSettings();
@@ -227,7 +227,7 @@ public final class InventoryAgents {
                 if (chat != null) select.accept(selected);
             }
             sidebar.selected(selected);
-            if (chat != null) chat.dock(parent, this::closeChat, this::openInventory, this::openWorldAgentSettings, this::chatHasKeyboard);
+            if (chat != null) chat.dock(parent, this::closeChat, this::openInventory, this::openSettings, this::chatHasKeyboard);
             left = right = focus = pressed = null;
         }
         if (screen instanceof AgentWorkspaceScreen) {
@@ -368,8 +368,8 @@ public final class InventoryAgents {
         if (!(parent instanceof TooManyAgentsSettingsScreen)) leaveFor(new TooManyAgentsSettingsScreen(access.get(), backTo(parent)));
     }
 
-    private void openWorldAgentSettings() {
-        if (!(parent instanceof TooManyAgentsSettingsScreen)) leaveFor(new TooManyAgentsSettingsScreen(access.get(), backTo(parent)).onWorldAgents());
+    private void openSettings(String tab) {
+        if (!(parent instanceof TooManyAgentsSettingsScreen)) leaveFor(new TooManyAgentsSettingsScreen(access.get(), backTo(parent)).on(tab));
     }
 
     private void openWorldLocation() {
@@ -578,7 +578,7 @@ public final class InventoryAgents {
         selected = null;
         select.accept(null);
         sidebar.selected(null);
-        chat.dock(parent, this::closeChat, this::openInventory, this::openWorldAgentSettings, this::chatHasKeyboard);
+        chat.dock(parent, this::closeChat, this::openInventory, this::openSettings, this::chatHasKeyboard);
         right = null;
         prepare(parent);
         focus = right;
@@ -604,7 +604,7 @@ public final class InventoryAgents {
         var next = chats.computeIfAbsent(id, key -> new AgentChatScreen(access.get(), key));
         if (chat != null && chat != next) chat.removed();
         chat = next;
-        chat.dock(parent, this::closeChat, this::openInventory, this::openWorldAgentSettings, this::chatHasKeyboard);
+        chat.dock(parent, this::closeChat, this::openInventory, this::openSettings, this::chatHasKeyboard);
         right = null;
         prepare(parent);
         focus = right;

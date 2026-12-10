@@ -70,7 +70,7 @@ public final class StationScreen extends SettingsFormScreen {
         var mobs = new ArrayList<String>();
         for (var mob : AgentModels.array(catalog, "mobs")) mobs.add(mob.getAsString());
         row("Mob", "The mob it spawns as. Mod default draws one from the Mod settings' default mobs.",
-            mobDropdown(text("mob"), "Mod default", mobs, value -> { change("mob", value); rebuildForm(); }, choices), null);
+            mobDropdown(text("mob"), "Mod default", mobs, value -> { change("mob", value); rebuildForm(); }, choices, this::changeMobList), null);
         for (String[] state : STATES)
             row(state[1], "What agents at this station do when " + state[2] + ".",
                 dropdown(behaviorType(state[0]), BEHAVIORS, v -> { setBehavior(state[0], v); rebuildForm(); }, enabled), null);
@@ -236,6 +236,12 @@ public final class StationScreen extends SettingsFormScreen {
         if (field.equals("model")) { change("reasoningLevel", ""); change("serviceTier", ""); }
         rebuildForm();
     }
+    /** The mod settings' mob lists; the mobs load again on return, since they may change there. */
+    private void changeMobList() {
+        catalogKey = null;
+        minecraft.gui.setScreen(new TooManyAgentsSettingsScreen(access, backTo(this)).on(TooManyAgentsSettingsScreen.AGENTS));
+    }
+
     private void requestCatalog() {
         String key = text("providerId") + ":" + text("projectId") + ":" + text("machine"); if (key.equals(catalogKey)) return;
         catalogKey = key; loadingCatalog = true; String pinned = text("providerId"), project = text("projectId"), machine = text("machine");

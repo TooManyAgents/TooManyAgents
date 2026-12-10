@@ -56,6 +56,9 @@ final class Composer {
         Consumer<String> choose = value -> {};
         BooleanSupplier shown = () -> true, locked = () -> false, on;
         Runnable action;
+        // A row under the list that leads elsewhere; clicked only, never keyed.
+        String footer = "";
+        Runnable footerAction;
         Mark mark = Mark.NONE;
         Supplier<String> markValue = () -> "";
         IntSupplier color = () -> WHITE;
@@ -67,6 +70,7 @@ final class Composer {
         Control label(Supplier<String> value) { label = value; return this; }
         Control tip(Supplier<String> value) { tip = value; return this; }
         Control options(Supplier<List<Option>> value, Consumer<String> chosen) { options = value; choose = chosen; return this; }
+        Control footer(String label, Runnable run) { footer = label; footerAction = run; return this; }
         Control shown(BooleanSupplier value) { shown = value; return this; }
         Control locked(BooleanSupplier value) { locked = value; return this; }
         /** A switch: the letter flips it. */
@@ -919,6 +923,7 @@ final class Composer {
         var row = dropsFrom(control);
         int bottom = row.isPresent() ? screenBottom : Math.max(60, identityY - 2), top = row.map(hit -> hit.y1() + 1).orElse(8);
         if (searchable(control)) bottom -= ROW;
+        if (control.footerAction != null) bottom -= ROW;
         return Math.max(3, (bottom - top - 8) / ROW);
     }
 
@@ -930,12 +935,14 @@ final class Composer {
         int rows = Math.max(1, Math.min(options.size(), visibleRows(control)));
         int labelWidth = font.width("No matches");
         for (var option : all) labelWidth = Math.max(labelWidth, font.width(option.label()) + (option.row() != Row.HEADING || option.note().isEmpty() ? 0 : font.width(option.note()) + 10));
+        labelWidth = Math.max(labelWidth, font.width(control.footer));
         String reason = null;
         boolean icons = control.mark != Mark.NONE;
         var drop = dropsFrom(control);
         int minX = popupX0, maxX = drop.isPresent() ? Math.max(popupX1, Math.min(widest, detailsX1 + 3)) : popupX1;
         int width = Math.min(maxX - minX, 10 + KeyBadge.width("9") + 5 + (icons ? 13 : 0) + labelWidth + 10 + font.width("default") + 6 + font.width("✔") + 8);
-        int height = rows * ROW + 6 + (header ? ROW : 0);
+        boolean footer = control.footerAction != null;
+        int height = rows * ROW + 6 + (header ? ROW : 0) + (footer ? ROW : 0);
         var anchor = hits.stream().filter(hit -> hit.control() == control).findFirst();
         int x0 = Math.clamp(anchor.map(Hit::x0).orElse(minX), minX, maxX - width);
         int y0 = drop.map(hit -> Math.min(hit.y1() + 1, screenBottom - height)).orElse(identityY - 2 - height);
@@ -1003,6 +1010,16 @@ final class Composer {
             graphics.text(font, font.plainSubstrByWidth(option.label(), room), at, rowY + 2, WHITE, false);
             if (option.current()) graphics.text(font, "✔", end - font.width("✔"), rowY + 2, WHITE, false);
             if (option.isDefault()) graphics.text(font, "default", end - font.width("✔") - 6 - font.width("default"), rowY + 2, DIM, false);
+        }
+        if (footer) {
+            int rowY = y + rows * ROW;
+            boolean over = within(mouseX, mouseY, x0 + 2, rowY, x1 - 2, rowY + ROW);
+            graphics.fill(x0 + 2, rowY, x1 - 2, rowY + 1, EDGE);
+            if (over) graphics.fill(x0 + 2, rowY + 1, x1 - 2, rowY + ROW, HOVER);
+            int textX = x0 + 6 + KeyBadge.width("9") + 5;
+            graphics.text(font, font.plainSubstrByWidth(control.footer, x1 - 6 - textX), textX, rowY + 3, over ? WHITE : MUTED, false);
+            var run = control.footerAction;
+            hits.add(new Hit(x0 + 2, rowY, x1 - 2, rowY + ROW, () -> { close(); run.run(); }, null));
         }
         if (options.size() > rows) {
             // A thin bar shows where the visible rows sit in a longer list.

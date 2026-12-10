@@ -29,8 +29,9 @@ import toomanyagents.TooManyAgentsClientSettings;
 
 /** The mod's BB connection and links, your preferences and keys, and this world's rules for agents, by tab. Each change saves at once. */
 public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
-    private static final String OVERVIEW = "Overview", INTERFACE = "Interface", SCREENS = "Screens", AGENTS = "Agents",
-        PROJECT_AGENTS = "Project agents", WORLD_AGENTS = "World agents", NAME = "Too Many Agents";
+    private static final String OVERVIEW = "Overview", INTERFACE = "Interface", SCREENS = "Screens", PROJECT_AGENTS = "Project agents", NAME = "Too Many Agents";
+    // Tabs other screens open the settings on.
+    static final String AGENTS = "Agents", WORLD_AGENTS = "World agents";
     // The tab last looked at, for the next time these open.
     private static String lastTab = OVERVIEW;
     // Null outside a world.
@@ -65,9 +66,9 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         showTab(bb.ready() ? lastTab : OVERVIEW);
     }
 
-    /** Opens on the World agents tab, unless BB still needs setting up. */
-    TooManyAgentsSettingsScreen onWorldAgents() {
-        if (bb.ready()) showTab(WORLD_AGENTS);
+    /** Opens on this tab, unless BB still needs setting up. */
+    TooManyAgentsSettingsScreen on(String tab) {
+        if (bb.ready()) showTab(tab);
         return this;
     }
 
@@ -286,11 +287,11 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         };
     }
 
-    /** Without a world there's no mob list, so the starter mobs are offered. */
+    /** Without a world there's no mob list, so the default mobs are offered. */
     private List<String> mobs() {
         var mobs = new java.util.TreeSet<String>();
         if (catalog != null) for (var mob : AgentModels.array(catalog, "allMobs")) mobs.add(mob.getAsString());
-        if (mobs.isEmpty()) mobs.addAll(StarterAgents.MOBS);
+        if (mobs.isEmpty()) mobs.addAll(StarterAgents.DEFAULT_MOBS);
         return List.copyOf(mobs);
     }
 

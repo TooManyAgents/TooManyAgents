@@ -52,7 +52,10 @@ public final class AgentChatScreen extends PlainInputScreen {
     private boolean stationPinsChecked;
     private Screen dockParent;
     private Runnable closePanel;
-    private Runnable openInventory, openWorldAgentSettings;
+    private Runnable openInventory;
+    private Consumer<String> openSettings;
+    // The settings' revision the mobs were loaded at; the selected mobs may have changed since.
+    private int mobsRevision;
     private final AgentModels models = new AgentModels();
     private final SupportCard supportCard = new SupportCard();
     // Where the support card's row begins, between the transcript and the queue.
@@ -196,7 +199,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         () -> hasMinecraftInventory() ? carried : null,
         () -> inReach() ? "" : "Get closer to trade with " + nameOr("the agent") + ".",
         () -> { if (openInventory != null) openInventory.run(); },
-        () -> { if (openWorldAgentSettings != null) openWorldAgentSettings.run(); });
+        () -> showSettings(TooManyAgentsSettingsScreen.WORLD_AGENTS));
     private JsonObject catalog = new JsonObject(), turnDetails = new JsonObject();
     /** Rows older than the live page, oldest first, and the cursor before them; a null cursor means the live page's. */
     private JsonArray earlier = new JsonArray();
@@ -714,14 +717,17 @@ public final class AgentChatScreen extends PlainInputScreen {
     private BooleanSupplier keyboard = () -> true;
 
     /** The host owns this chat's bounds and input while retaining its draft; keyboard says when keys come here. */
-    public AgentChatScreen dock(Screen parent, Runnable closePanel, Runnable openInventory, Runnable openWorldAgentSettings, BooleanSupplier keyboard) {
+    public AgentChatScreen dock(Screen parent, Runnable closePanel, Runnable openInventory, Consumer<String> openSettings, BooleanSupplier keyboard) {
         this.keyboard = java.util.Objects.requireNonNull(keyboard);
         this.dockParent = java.util.Objects.requireNonNull(parent);
         this.closePanel = java.util.Objects.requireNonNull(closePanel);
         this.openInventory = java.util.Objects.requireNonNull(openInventory);
-        this.openWorldAgentSettings = java.util.Objects.requireNonNull(openWorldAgentSettings);
+        this.openSettings = java.util.Objects.requireNonNull(openSettings);
         return this;
     }
+
+    /** The mod settings on this tab, where the host can show them. */
+    private void showSettings(String tab) { if (openSettings != null) openSettings.accept(tab); }
 
     private boolean docked() { return dockParent != null; }
 
@@ -1015,7 +1021,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         Supplier<String> busy = () -> actionWorking() ? "Stop " + nameOr("the agent") + " first." : "";
         var face = new Composer.Control("B", InputConstants.KEY_B, "Mob").locked(() -> !identityEditable() || mobs.isEmpty() || actionWorking()).tip(busy)
             .mark(Composer.Mark.MOB, this::mob).label(() -> Composer.mobLabel(mob()))
-            .options(() -> mobs.stream().map(id -> new Composer.Option(id, Composer.mobLabel(id), 0, false, id.equals(mob()))).toList(), this::setMob);
+            .options(() -> mobs.stream().map(id -> new Composer.Option(id, Composer.mobLabel(id), 0, false, id.equals(mob()))).toList(), this::setMob)
+            .footer(MobPicker.EDIT_LIST, () -> showSettings(TooManyAgentsSettingsScreen.AGENTS));
         var result = new Composer(composer, List.of(provider, model, reasoning, fast, agentOptions, approvals), List.of(project, worktree, ownFolder), face,
             this::agentName, this::rename, this::behaviors, this::behaviorsChanged);
         result.name.locked(this::actionWorking).tip(busy);
@@ -1225,6 +1232,19 @@ public final class AgentChatScreen extends PlainInputScreen {
         positionDisclosures();
     }
 
+    /** Loads the mobs again, keeping the models as they are. */
+    private void reloadMobs() {
+        mobsRevision = toomanyagents.TooManyAgentsClientSettings.get().revision();
+        access.catalog(AgentModels.text(state, "providerId"), AgentModels.text(AgentModels.object(state, "thread"), "environmentId"),
+            draft() ? AgentModels.text(creationSettings, "machine") : "").thenAccept(result -> executeUi(() -> loadMobs(result)));
+    }
+
+    private void loadMobs(JsonObject catalog) {
+        mobs.clear();
+        for (var item : AgentModels.array(catalog, "mobs")) mobs.add(item.getAsString());
+        mobs.sort(String::compareTo);
+    }
+
     private void requestModels(Runnable change) {
         if (models.available()) {
             change.run();
@@ -1237,6 +1257,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         refreshButtons();
         String provider = AgentModels.text(state, "providerId");
         int version = ++catalogVersion;
+        mobsRevision = toomanyagents.TooManyAgentsClientSettings.get().revision();
         var catalog = access.catalog(provider, AgentModels.text(AgentModels.object(state,"thread"),"environmentId"), draft() ? AgentModels.text(creationSettings,"machine") : "");
         var defaults = draft() ? access.projectExecutionOptions(AgentModels.text(creationSettings,"projectId")) : CompletableFuture.completedFuture(new JsonObject());
         catalog.thenCombine(defaults, (result, options) -> {
@@ -1286,9 +1307,7 @@ public final class AgentChatScreen extends PlainInputScreen {
                     if(!creationSettings.has("permissionMode") && !mode.isBlank()) creationSettings.addProperty("permissionMode",mode);
                 }
                 models.load(result);
-                mobs.clear();
-                for (var item : AgentModels.array(result, "mobs")) mobs.add(item.getAsString());
-                mobs.sort(String::compareTo);
+                loadMobs(result);
                 if (draft()) {
                     for (var item : AgentModels.array(result, "providers")) {
                         var info = item.getAsJsonObject();
@@ -1465,6 +1484,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         if (controls == null) return;
         // The modern chat font setting changed while this chat was open.
         if (font != ChatFont.get(textPixels())) rebuildWidgets();
+        if (models.available() && mobsRevision != toomanyagents.TooManyAgentsClientSettings.get().revision()) reloadMobs();
         if (draft()) readCreationProject();
         else if (preview == null) {
             state = access.snapshot(agentId);

@@ -248,7 +248,7 @@ public final class TooManyAgentsClientSettings {
         if (world) spawnWorldAgents = on; else spawnProjectAgents = on;
         save();
     }
-    public synchronized List<String> defaultMobs() { return defaultMobs == null ? StarterAgents.MOBS : strings(defaultMobs); }
+    public synchronized List<String> defaultMobs() { return defaultMobs == null ? StarterAgents.DEFAULT_MOBS : strings(defaultMobs); }
     public synchronized void setDefaultMobs(List<String> mobs) { defaultMobs = array(mobs); save(); }
     public synchronized List<String> defaultNames() { return defaultNames == null ? StarterAgents.NAMES : strings(defaultNames); }
     /** Blank and overlong names are dropped; none left means the built-in names. */
@@ -303,7 +303,12 @@ public final class TooManyAgentsClientSettings {
     }
     public String error() { return error; }
 
+    // Counts saves, so screens can tell their copies of these settings are stale.
+    private int revision;
+    public synchronized int revision() { return revision; }
+
     private synchronized void save() {
+        revision++;
         if (path == null) return;
         try {
             Files.createDirectories(path.getParent());
