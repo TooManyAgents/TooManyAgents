@@ -942,7 +942,7 @@ final class Composer {
         int x1 = x0 + width, y1 = y0 + height;
         hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
         graphics.pose().pushMatrix();
-        Draw.lift(graphics, 200);
+        Draw.lift(graphics, 400);
         // A list covers text, the transcript's or the details', so it needs a solid ground to read.
         graphics.fill(x0, y0, x1, y1, 0xFF101010);
         panel(graphics, x0, y0, x1, y1, EDGE);
@@ -1033,7 +1033,7 @@ final class Composer {
         int x1 = x0 + width, y1 = y0 + height;
         hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
         graphics.pose().pushMatrix();
-        Draw.lift(graphics, 200);
+        Draw.lift(graphics, 400);
         if (!inline) graphics.fill(x0, y0, x1, y1, 0xFF101010);
         panel(graphics, x0, y0, x1, y1, EDGE);
         for (int c = 0; c < columns; c++) {

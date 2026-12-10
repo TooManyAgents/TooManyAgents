@@ -185,7 +185,24 @@ public final class TooManyAgents {
     }
 
     private static void entityJoined(EntityJoinLevelEvent event) {
-        if (!event.getLevel().isClientSide()) game.restoreBody(event.getEntity());
+        if (event.getLevel().isClientSide()) return;
+        if (event.getEntity() instanceof net.minecraft.world.entity.item.ItemEntity item && !event.loadedFromDisk() && copiedFromBody(item)) {
+            event.setCanceled(true);
+            return;
+        }
+        game.restoreBody(event.getEntity());
+    }
+
+    /**
+     * A body only shows what its agent holds and wears; the items stay in the agent's hands, which drop them. So an item
+     * the body throws itself, or one made of the very stack it shows, as some mobs spit out what they hold when hit, is a copy.
+     */
+    private static boolean copiedFromBody(net.minecraft.world.entity.item.ItemEntity item) {
+        if (item.getOwner() instanceof net.minecraft.world.entity.LivingEntity owner && AgentRules.isAgent(owner)) return true;
+        var stack = item.getItem();
+        for (var body : item.level().getEntitiesOfClass(net.minecraft.world.entity.Mob.class, item.getBoundingBox().inflate(4), AgentRules::isAgent))
+            for (var slot : net.minecraft.world.entity.EquipmentSlot.values()) if (body.getItemBySlot(slot) == stack) return true;
+        return false;
     }
 
     private static void entityLeft(EntityLeaveLevelEvent event) {
