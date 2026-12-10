@@ -146,8 +146,8 @@ occupied. World projects cannot be assigned to station or project blocks.
 
 Stationed agents stay in a square area around the block, except while following.
 Radius is 0–49 (width `2r+1`), and the area reaches 0–99 blocks up and down from
-the block's layer; defaults are 3×3, 2 up and 0 down. Press **B** to view named station-area outlines. Survey is
-view-only. Break a station to carry its settings to another location. Breaking an
+the block's layer; defaults are 3×3, 2 up and 0 down. **Show area** on a station, or **Show areas** on a project block, outlines
+the areas until Esc. Survey is view-only. Break a station to carry its settings to another location. Breaking an
 occupied station leaves its agent without one, as archiving or deleting the agent
 does; unarchiving restores the agent without a station.
 
@@ -215,8 +215,8 @@ player's game's `resourcepacks/`, which changes only that player's game.
 Minecraft instructions ask agents to use embodied spawning; they do not disable
 native subagents or change unrelated BB threads' settings.
 
-Agent messages delivered by BB appear in world chat when **Show agent
-communication** is enabled and both bodies are present. BB owns message queues
+Agent messages delivered by BB appear in world chat when **Agent to agent
+messages in chat** is enabled and both bodies are present. BB owns message queues
 and communication permissions. Stopping a thread cancels its physical actions;
 archiving drops its inventory, saves and despawns its body, and frees its station.
 Unarchiving restores the saved body with an empty inventory when the world is
@@ -230,9 +230,10 @@ code blocks. Drag to select text; code blocks and diagrams have Copy controls.
 Wide code and tables scroll horizontally with a trackpad or Shift + wheel.
 Code uses Pixel Code at its native 9-pixel size with oversampling disabled,
 keeping glyph edges aligned with Minecraft's pixel grid.
-Web links open directly without a confirmation when Minecraft chat links are
-enabled. Workspace and thread-storage file links open in BB, including `path:line`
-and `path#Lline` links.
+A web link lists the nearest screens to show it on, plus **Open in browser** when
+Minecraft's chat links are enabled. A file link, including `path:line`, lists them
+too and opens the file at that line, from the working folder or an extra one. A link
+to another agent's conversation opens its chat.
 
 Images load inline through BB's attachment/file APIs or public HTTP(S) URLs,
 fitted to their proportions. GIF and WebP animations show their first frame. Images
@@ -259,9 +260,9 @@ to the host, except Gamemaster packs (below).
   conversations and workspace stay on that player's computer, kept by world: your
   agents are yours whoever hosts, and in a friend's copy of the world too.
 - By default your agents hear the other players in a world, and they see your agents
-  speak. Change it for each world in the mod's settings under "Other players in this
-  world": Not heard, Heard, or Answered. It covers everyone in that world, including
-  whoever joins later. Answered lets their @mentions start turns on your agents, on
+  speak. Change it for each world in the mod's settings under "Other players' access to
+  your agents": None, Chat only, or Mentions. It covers everyone in that world,
+  including whoever joins later. Mentions lets their @mentions start turns on your agents, on
   your BB.
 - An @mention, typed or spoken, is an ordinary chat line everyone sees, and so is
   the agent's reply to it. Chat is public; an agent's panel is private. An agent's name
