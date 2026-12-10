@@ -197,6 +197,7 @@ final class AgentModels {
 
     static JsonArray interactions(JsonObject snapshot) { return array(snapshot,"interactions"); }
     static JsonArray queuedMessages(JsonObject snapshot) { return array(snapshot,"queuedMessages"); }
+    static JsonObject failedTurn(JsonObject snapshot) { return object(object(snapshot,"thread"),"failedTurn"); }
 
     static JsonObject provider(JsonObject object) {
         return object.has("provider") && object.get("provider").isJsonObject() ? object.getAsJsonObject("provider") : new JsonObject();

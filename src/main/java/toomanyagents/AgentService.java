@@ -970,6 +970,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return agentRpc("agent.message",id,object("message",message)).thenApply(done -> null);
     }); }
     @Override public CompletableFuture<Void> steerQueued(String id,String messageId) { return agentRpc("agent.queue.steer",id,object("messageId",messageId)).thenApply(done -> null); }
+    @Override public CompletableFuture<Void> retry(String id,String turnRequestId) { return agentRpc("agent.retry",id,object("turnRequestId",turnRequestId)).thenApply(done -> null); }
     @Override public CompletableFuture<Void> cancelQueued(String id,String messageId) { return agentRpc("agent.queue.cancel",id,object("messageId",messageId)).thenApply(done -> null); }
     @Override public CompletableFuture<JsonObject> holdQueued(String id,String messageId) { return agentRpc("agent.queue.hold",id,object("messageId",messageId)).thenApply(JsonElement::getAsJsonObject); }
     @Override public CompletableFuture<Void> releaseQueued(String id,String messageId) { return agentRpc("agent.queue.release",id,object("messageId",messageId)).thenApply(done -> null); }

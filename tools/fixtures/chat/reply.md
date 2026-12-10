@@ -1,6 +1,6 @@
 # Native rich chat
 
-Readable **bold**, *italic*, ***both***, ~~removed~~, and `inline code` with Unicode: café, 日本語, 😀.
+Readable **bold**, *italic*, ***both***, ~~removed~~, single ~tildes~ as typed, and `inline code` with Unicode: café, 日本語, 😀.
 
 This paragraph has a [web link](https://example.com/a?b=1&c=2), https://example.com/autolink and a [file with spaces](<src/main/java/toomanyagents/ui/AgentChatScreen.java:12>).
 

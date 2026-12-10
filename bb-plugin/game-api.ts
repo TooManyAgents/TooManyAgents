@@ -134,7 +134,7 @@ function voiceFailure(error: unknown): string {
 const SIDE_CHAT_PLUGIN = "side-chat";
 // What a side chat's panel does with its fork. Anything that syncs the agent's own view stays with the agent.
 const SIDE_CHAT_OPS = new Set([
-  "agent.message", "agent.stop", "agent.queue.steer", "agent.queue.cancel", "agent.queue.hold", "agent.queue.release",
+  "agent.message", "agent.stop", "agent.retry", "agent.queue.steer", "agent.queue.cancel", "agent.queue.hold", "agent.queue.release",
   "agent.queue.update", "timeline", "timeline.summary", "chat.asset", "chat.locate", "interaction.resolve",
   "interaction.respond", "interaction.cancel", "composer.commands", "composer.mentions", "sidechat.view", "sidechat.toMain",
 ]);
@@ -273,6 +273,9 @@ export function registerGameApi(
         // What the agent must act on, like a pack of its that failed, starts its turn.
         return data.wake ? agents.notice(requireAgent(), texts, "queue-if-active") : agents.quietNotice(requireAgent(), texts);
       }
+      // Sends a failed turn again: its message if the agent never got it, otherwise a request to carry on.
+      case "agent.retry":
+        return bb.sdk.threads.retry({ threadId: threadId(), turnRequestId: string(data.turnRequestId, "turnRequestId") });
       case "agent.queue.steer":
         return bb.sdk.threads.queuedMessages.send({
           threadId: threadId(),

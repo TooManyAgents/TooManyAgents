@@ -33,7 +33,7 @@ final class ChatMarkdown {
     //? if >=1.21.6
     private static final Identifier LINK = Identifier.fromNamespaceAndPath("too_many_agents", "link");
     private static final Parser PARSER = Parser.builder().extensions(List.of(
-        TablesExtension.create(), StrikethroughExtension.create(), TaskListItemsExtension.create(), AutolinkExtension.create())).build();
+        TablesExtension.create(), StrikethroughExtension.builder().requireTwoTildes(true).build(), TaskListItemsExtension.create(), AutolinkExtension.create())).build();
 
     record Run(int x, FormattedCharSequence text) {}
     /**

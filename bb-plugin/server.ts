@@ -90,6 +90,8 @@ export default async function tma(bb: BbPluginApi) {
       parameters: tool.inputSchema,
       ...(tool.name === "minecraft_run" ? { instructions: scriptingInstructions } : {}),
       ...(tool.name === "minecraft_idle" ? { instructions: playingInstructions } : {}),
+      // Antigravity finds most plugin tools by search. A body's own tools stay in its list.
+      ...(tool.minecraft ? { experimental_alwaysListed: true } : {}),
       execute,
     });
   }
@@ -106,7 +108,7 @@ export default async function tma(bb: BbPluginApi) {
       instructions: [
         ...(self ? [intro(self, worlds.players.get(pluginMetadata.worldId) ?? "", worlds.rules.get(pluginMetadata.worldId), worlds.games.get(pluginMetadata.worldId))] : []),
         instructions,
-        ...(access && (!environment.path || worldWorkspace(environment.path)) ? [sharedFolder] : []),
+        ...(access && (!environment?.path || worldWorkspace(environment.path)) ? [sharedFolder] : []),
         ...(worlds.sharedWorlds.has(pluginMetadata.worldId) ? [sharedWorld, ...(access ? [sharedWorldPlaying] : [])] : []),
       ].join("\n\n"),
     };

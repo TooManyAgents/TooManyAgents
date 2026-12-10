@@ -6,8 +6,8 @@
     "layer1": "too_many_agents:item/summoning_bow/drawing_head_light",
     "layer2": "too_many_agents:item/summoning_bow/drawing_head",
     "layer3": "too_many_agents:item/summoning_bow/drawing_head_dark",
-    "layer20": "too_many_agents:item/summoning_bow/drawing_shaft_light",
-    "layer21": "too_many_agents:item/summoning_bow/drawing_shaft_dark"
+    "layer21": "too_many_agents:item/summoning_bow/drawing_shaft_light",
+    "layer22": "too_many_agents:item/summoning_bow/drawing_shaft_dark"
   },
   "display": {
     "firstperson_righthand": {

@@ -75,6 +75,7 @@ public final class StarterAgents {
             case "pi" -> "minecraft:pig";
             case "acp-opencode" -> "minecraft:armadillo";
             case "acp-omp" -> "minecraft:axolotl";
+            case "acp-muse-code" -> "minecraft:llama";
             default -> {
                 var animals = MOBS.stream().filter(mob -> mob.startsWith("minecraft:")).toList();
                 yield animals.get(Math.floorMod(providerId.hashCode(), animals.size()));

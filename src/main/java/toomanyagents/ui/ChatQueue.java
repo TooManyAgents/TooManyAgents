@@ -19,6 +19,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 /**
  * Messages waiting for the agent, stacked above the composer with the next one on top. Messages that don't fit peek
  * out as slivers. Edit opens a message in place, and BB holds it and those behind it until it is saved or let go.
+ * A turn that failed sits on top, with BB's Resend or Continue.
  */
 final class ChatQueue {
     private static final int GAP = 1, SLIVER = 3, DEPTH = 3, MAX_ROWS = 4, ROW_TINT = 0x80000000, SLIVER_TINT = 0x38FFFFFF;
@@ -35,6 +36,8 @@ final class ChatQueue {
         /** Replaces a message's input, unless it changed since {@code expectedUpdatedAt}. Replies with the message. */
         java.util.concurrent.CompletableFuture<JsonObject> update(String id, long expectedUpdatedAt, JsonArray input);
         java.util.concurrent.CompletableFuture<Void> cancel(String id);
+        /** Sends a failed turn again. */
+        java.util.concurrent.CompletableFuture<Void> retry(String turnRequestId);
     }
 
     private final AgentUiAccess access;
@@ -51,6 +54,9 @@ final class ChatQueue {
     private int offset, rows, budget, width;
     private Font font;
     private String deleting = "";
+    // The failed turn, until a retry is on its way, and the one whose retry was just asked for.
+    private JsonObject failed;
+    private String retried = "";
     // Messages as our own saves left them, until the agent's state catches up.
     private final Map<String, JsonObject> saved = new HashMap<>();
 
@@ -95,8 +101,13 @@ final class ChatQueue {
     private int rowHeight() { return font.lineHeight + 9; }
 
     /** Takes the agent's current queue and the room it may use; returns the height it will draw. */
-    int layout(Font font, JsonArray all, boolean canSteer, int width, int budget) {
+    int layout(Font font, JsonArray all, JsonObject failedTurn, boolean canSteer, int width, int budget) {
         this.font = font;
+        failed = failedTurn.isEmpty() || AgentModels.flag(failedTurn, "retryQueued") ? null : failedTurn;
+        // Sending… lasts only until BB queues the retry, so a retry removed before it ran offers the button again.
+        if (failed == null || !retried.equals(AgentModels.text(failed, "turnRequestId"))) retried = "";
+        int top = failed == null ? 0 : rowHeight() + GAP;
+        budget = Math.max(0, budget - top);
         var players = new JsonArray();
         for (var item : all)
             if (AgentModels.array(item.getAsJsonObject(), "content").asList().stream().anyMatch(ChatQueue::players)) players.add(item);
@@ -117,10 +128,10 @@ final class ChatQueue {
         if (editing != null) {
             editor();
             int index = index(id(editing));
-            return slivers(index) + editorHeight() + slivers(queued.size() - index - 1);
+            return top + slivers(index) + editorHeight() + slivers(queued.size() - index - 1);
         }
-        if (queued.isEmpty()) return 0;
-        return slivers(offset) + rows * (row + GAP) - GAP + slivers(queued.size() - offset - rows);
+        if (queued.isEmpty()) return top == 0 ? 0 : top - GAP;
+        return top + slivers(offset) + rows * (row + GAP) - GAP + slivers(queued.size() - offset - rows);
     }
 
     private static int slivers(int hidden) { return Math.min(hidden, DEPTH) * SLIVER; }
@@ -141,7 +152,13 @@ final class ChatQueue {
 
     void render(GuiGraphicsExtractor graphics, int x0, int x1, int y, int mouseX, int mouseY) {
         hits.clear();
-        if (queued.isEmpty() || font == null) return;
+        if (font == null) return;
+        var failed = this.failed;
+        if (failed != null) {
+            renderFailed(graphics, failed, x0, x1, y, y + rowHeight(), mouseX, mouseY);
+            y += rowHeight() + GAP;
+        }
+        if (queued.isEmpty()) return;
         if (editing != null) { renderEditing(graphics, x0, x1, y, mouseX, mouseY); return; }
         // Drawn from what is here now: the queue may have changed since it was last laid out, and a row that has
         // gone must never be asked for.
@@ -155,6 +172,36 @@ final class ChatQueue {
             renderRow(graphics, queued.get(index).getAsJsonObject(), x0, x1, y, y + row, i == 0 && offset > 0 ? offset : last && below > 0 ? below : 0, mouseX, mouseY);
         }
         drawSlivers(graphics, x0, x1, y - GAP, below, false);
+    }
+
+    /** What happened to the failed turn, and Resend for a message the agent never got, or Continue for a turn it began. */
+    private void renderFailed(GuiGraphicsExtractor graphics, JsonObject turn, int x0, int x1, int y0, int y1, int mouseX, int mouseY) {
+        boolean began = AgentModels.flag(turn, "inputAccepted"), sending = retried.equals(AgentModels.text(turn, "turnRequestId"));
+        graphics.fill(x0, y0, x1, y1, ROW_TINT);
+        int textY = y0 + (y1 - y0 - font.lineHeight) / 2 + 1, x = x0 + 7, right = x1 - 4;
+        if (sending) {
+            right -= font.width("Sending…") + 3;
+            graphics.text(font, "Sending…", right, textY, Composer.DIM, false);
+            right -= 4;
+        } else if (usable.getAsBoolean()) right = action(graphics, null, began ? "Continue" : "Resend", true, right, y0, y1, mouseX, mouseY, () -> retry(turn));
+        String title = began ? "Turn failed" : "Not delivered";
+        graphics.text(font, title, x, textY, Composer.ERROR, false);
+        x += font.width(title) + 6;
+        String why = began ? "The agent stopped before finishing this turn." : "The agent never received this message.";
+        String shown = font.width(why) <= right - x - 4 ? why : font.plainSubstrByWidth(why, Math.max(0, right - x - 4 - font.width("…"))) + "…";
+        graphics.text(font, shown, x, textY, Composer.MUTED, false);
+    }
+
+    private void retry(JsonObject turn) {
+        String id = AgentModels.text(turn, "turnRequestId");
+        if (retried.equals(id)) return;
+        retried = id;
+        fail.accept("");
+        store.retry(id).whenComplete((unused, failure) -> net.minecraft.client.Minecraft.getInstance().execute(() -> {
+            if (failure == null) return;
+            retried = "";
+            fail.accept(Errors.couldNot(AgentModels.flag(turn, "inputAccepted") ? "continue the turn" : "resend the message", failure));
+        }));
     }
 
     /** Cards stacked behind the edge row, one per hidden message up to three, narrowing as they recede. */

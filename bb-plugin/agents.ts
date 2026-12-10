@@ -371,7 +371,7 @@ export function minecraftAgents(
   }
 
   /** Tells an agent what happened to it in the game, as its own message; an idle agent starts a turn. */
-  function notice(agent: Agent, texts: string[], mode: "steer-if-active" | "queue-if-active"): Promise<void> {
+  function notice(agent: Agent, texts: string[], mode: "steer-if-supported" | "queue-if-active"): Promise<void> {
     if (!agent.threadId || !texts.length) return Promise.resolve();
     return inOrder(agent, async () => {
       const input: ObjectValue[] = [gameText(texts)];
@@ -380,13 +380,14 @@ export function minecraftAgents(
   }
 
   /**
-   * News from the game, never worth a turn of its own: a working agent hears it now; an idle one with whatever next
-   * starts its turn from the game, its player's message or a notice, after any news that waited before it.
+   * News from the game, never worth a turn of its own: a working agent hears it now, or after its turn where its
+   * provider can't take a message mid-turn without stopping it; an idle one with whatever next starts its turn from
+   * the game, its player's message or a notice, after any news that waited before it.
    */
   async function quietNotice(agent: Agent, texts: string[]) {
     if (!agent.threadId || !texts.length) return;
     const status = (await bb.sdk.threads.get({ threadId: agent.threadId })).status;
-    if (working(status)) return notice(agent, texts, "steer-if-active");
+    if (working(status)) return notice(agent, texts, "steer-if-supported");
     const key = `notice:${agent.threadId}`;
     return inOrder(agent, async () => {
       const waiting = await bb.storage.kv.get<string>(key);

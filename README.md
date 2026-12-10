@@ -22,7 +22,8 @@ Too Many Agents is built on top of [bb](https://github.com/get-bb/bb). The follo
 <img src="docs/providers/gemini.png" width="18" alt="Gemini CLI" title="Gemini CLI">&emsp;&emsp;
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/glm-light.png"><img src="docs/providers/glm.png" width="18" alt="GLM" title="GLM"></picture>&emsp;&emsp;
 <picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/kimi-light.png"><img src="docs/providers/kimi.png" width="18" alt="Kimi" title="Kimi"></picture>&emsp;&emsp;
-<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/copilot-light.png"><img src="docs/providers/copilot.png" width="18" alt="GitHub Copilot" title="GitHub Copilot"></picture>
+<picture><source media="(prefers-color-scheme: light)" srcset="docs/providers/copilot-light.png"><img src="docs/providers/copilot.png" width="18" alt="GitHub Copilot" title="GitHub Copilot"></picture>&emsp;&emsp;
+<img src="docs/providers/muse.png" width="18" alt="Muse Code" title="Muse Code">
 
 
 ## Requirements

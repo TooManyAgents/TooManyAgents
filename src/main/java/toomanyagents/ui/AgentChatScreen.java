@@ -818,6 +818,7 @@ public final class AgentChatScreen extends PlainInputScreen {
                     return access.updateQueued(agentId, id, expectedUpdatedAt, input);
                 }
                 @Override public CompletableFuture<Void> cancel(String id) { return access.cancelQueued(agentId, id); }
+                @Override public CompletableFuture<Void> retry(String turnRequestId) { return access.retry(agentId, turnRequestId); }
             },
             () -> !sending && !stopping && activeAgent() && interactive(), this::steerQueued, this::fail, this::refit);
         return queue;
@@ -849,6 +850,10 @@ public final class AgentChatScreen extends PlainInputScreen {
         }
         @Override public CompletableFuture<Void> cancel(String id) {
             AgentModels.queuedMessages(state).remove(queued(id));
+            return CompletableFuture.completedFuture(null);
+        }
+        @Override public CompletableFuture<Void> retry(String turnRequestId) {
+            AgentModels.object(state, "thread").remove("failedTurn");
             return CompletableFuture.completedFuture(null);
         }
     }
@@ -2398,7 +2403,7 @@ public final class AgentChatScreen extends PlainInputScreen {
 
     private void rebuildTranscript() {
         if(controls==null)return;
-        String key=loadedSequence+":"+number(state,"latestAttentionAt")+":"+contentWidth+":"+controls.settingsExtraHeight(contentWidth)+":"+maxImageHeight()+":"+chatImages.layoutVersion()+":"+working()+":"+AgentModels.queuedMessages(state)+":"+AgentModels.text(state,"canSteer")+":"+images()+":"+composerFeedback()+":"+AgentModels.interactions(state)+":"+supportHeight();
+        String key=loadedSequence+":"+number(state,"latestAttentionAt")+":"+contentWidth+":"+controls.settingsExtraHeight(contentWidth)+":"+maxImageHeight()+":"+chatImages.layoutVersion()+":"+working()+":"+AgentModels.queuedMessages(state)+":"+AgentModels.failedTurn(state)+":"+AgentModels.text(state,"canSteer")+":"+images()+":"+composerFeedback()+":"+AgentModels.interactions(state)+":"+supportHeight();
         if(key.equals(transcriptKey))return;
         if(selectingText)return;
         var previousLines=new ArrayList<>(lines);
@@ -2533,7 +2538,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         // The message grows upward to a third of the chat, leaving the transcript at least a few lines.
         composer.setHeight(Math.clamp(composer.getInnerHeight() + 8, 17, Math.max(17, Math.min(height / 3, height - 200))));
         int chipsY = composerTop() - attachmentHeight;
-        queueHeight = queue().layout(font, AgentModels.queuedMessages(state), state.has("canSteer") && state.get("canSteer").getAsBoolean(),
+        queueHeight = queue().layout(font, AgentModels.queuedMessages(state), AgentModels.failedTurn(state), state.has("canSteer") && state.get("canSteer").getAsBoolean(),
             contentWidth - 8, Math.max(0, height - 240));
         requestsHeight = requests().layout(font, AgentModels.interactions(state), contentWidth - 8);
         int stack = queueHeight + requestsHeight + (queueHeight > 0 && requestsHeight > 0 ? 4 : 0);

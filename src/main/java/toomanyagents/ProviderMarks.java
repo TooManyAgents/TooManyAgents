@@ -9,7 +9,7 @@ public final class ProviderMarks {
 
     /** Mark names in the order of the summoning bow's mark layers. Textures are textures/gui/provider/NAME.png and item/summoning_bow/mark_NAME.png. */
     public static final List<String> NAMES = List.of("claude", "openai", "cursor", "grok", "hermes", "pi", "opencode", "omp",
-        "amp", "antigravity", "devin", "gemini", "glm", "kimi", "copilot");
+        "amp", "antigravity", "devin", "gemini", "glm", "kimi", "copilot", "muse");
 
     /** BB provider ids: built in, or added from the ACP registry (acp-...). */
     private static final Map<String, String> BY_PROVIDER = Map.ofEntries(
@@ -17,7 +17,7 @@ public final class ProviderMarks {
         Map.entry("acp-hermes-agent", "hermes"), Map.entry("pi", "pi"), Map.entry("acp-opencode", "opencode"), Map.entry("acp-omp", "omp"),
         Map.entry("acp-amp-acp", "amp"), Map.entry("acp-antigravity", "antigravity"), Map.entry("acp-devin", "devin"),
         Map.entry("acp-gemini", "gemini"), Map.entry("acp-glm-acp-agent", "glm"), Map.entry("acp-kimi", "kimi"),
-        Map.entry("acp-kimi-code", "kimi"), Map.entry("acp-github-copilot-cli", "copilot"));
+        Map.entry("acp-kimi-code", "kimi"), Map.entry("acp-github-copilot-cli", "copilot"), Map.entry("acp-muse-code", "muse"));
 
     /** The provider's own mark, or null. */
     public static String of(String providerId) { return BY_PROVIDER.get(providerId); }

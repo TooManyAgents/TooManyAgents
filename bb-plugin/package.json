@@ -5,8 +5,8 @@
   "private": true,
   "type": "module",
   "engines": {
-    "bb": ">=0.51.0",
-    "bbPluginSdk": "^0.6.216"
+    "bb": ">=0.52.0",
+    "bbPluginSdk": "^0.6.255"
   },
   "bb": {
     "name": "Too Many Agents",
@@ -24,7 +24,7 @@
     "bb-plugin"
   ],
   "devDependencies": {
-    "@get-bb/plugin-sdk": "0.6.216",
+    "@get-bb/plugin-sdk": "0.6.255",
     "@pierre/diffs": "1.6.4",
     "@pierre/trees": "1.0.0",
     "@resvg/resvg-wasm": "2.6.2",

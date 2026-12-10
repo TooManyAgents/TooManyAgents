@@ -102,8 +102,9 @@ final class ProviderUsagePopup {
         if (offline || providers().isEmpty()) contentHeight += ROW;
         else {
             for (var entry : providers()) {
-                int count = AgentModels.array(entry.getValue(), "windows").size();
-                contentHeight += ROW + (count == 0 ? note(font, entry, textWidth).size() * ROW : count * WINDOW) + 4;
+                var windows = AgentModels.array(entry.getValue(), "windows");
+                int count = windows.size();
+                contentHeight += ROW + (count == 0 ? note(font, entry, textWidth).size() * ROW : count * WINDOW + (int) labels(windows).stream().filter(label -> label.heading() != null).count() * ROW) + 4;
             }
             if (loading) contentHeight += ROW;
         }
@@ -161,17 +162,21 @@ final class ProviderUsagePopup {
                 g.text(font, line, at, rowY + 2, DIM, false);
                 rowY += ROW;
             }
-            for (var limit : windows) {
-                JsonObject window = limit.getAsJsonObject();
+            var labels = labels(windows);
+            for (int i = 0; i < windows.size(); i++) {
+                JsonObject window = windows.get(i).getAsJsonObject();
+                Label label = labels.get(i);
+                if (label.heading() != null) {
+                    g.text(font, font.plainSubstrByWidth(label.heading(), right - at), at, rowY + 2, MUTED, false);
+                    rowY += ROW;
+                }
                 boolean known = window.has("usedPercent") && !window.get("usedPercent").isJsonNull();
                 double used = known ? window.get("usedPercent").getAsDouble() : 0;
                 known &= Double.isFinite(used);
                 boolean high = known && used >= 90;
                 String percent = known ? Math.round(used) + "%" : "-";
                 int labelWidth = right - at - font.width(percent) - 6;
-                // Providers' own labels may use middle dots; the game's separator is a hyphen.
-                String label = AgentModels.text(window, "label").replace(" · ", " - ");
-                g.text(font, font.plainSubstrByWidth(label, labelWidth), at, rowY + 2, SOFT, false);
+                g.text(font, font.plainSubstrByWidth(label.name(), labelWidth), at, rowY + 2, SOFT, false);
                 g.text(font, percent, right - font.width(percent), rowY + 2, high ? WHITE : MUTED, false);
                 int barY = rowY + ROW + 1;
                 g.fill(at, barY, right, barY + 2, 0x20FFFFFF);
@@ -235,6 +240,27 @@ final class ProviderUsagePopup {
             if (host.isBlank() ? AgentModels.flag(row, "local") : AgentModels.text(row, "id").equals(host)) return row;
         }
         return new JsonObject();
+    }
+
+    /** A window's name, and the group heading shown above it when it starts a group. */
+    private record Label(String heading, String name) {}
+
+    /**
+     * Some providers name windows "Group: window", such as Antigravity's "Gemini Models: Weekly Limit": the group is
+     * shown once above its windows. Others have no group.
+     */
+    private static List<Label> labels(JsonArray windows) {
+        var labels = new ArrayList<Label>();
+        String group = null;
+        for (var window : windows) {
+            // Providers' own labels may use middle dots; the game's separator is a hyphen.
+            String text = AgentModels.text(window.getAsJsonObject(), "label").replace(" · ", " - ");
+            int colon = text.indexOf(": ");
+            String next = colon < 0 ? null : text.substring(0, colon);
+            labels.add(new Label(next != null && !next.equals(group) ? next : null, colon < 0 ? text : text.substring(colon + 2)));
+            group = next;
+        }
+        return labels;
     }
 
     private static String reset(JsonObject window, long now) {

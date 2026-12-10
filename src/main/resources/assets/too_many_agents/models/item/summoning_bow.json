@@ -22,9 +22,10 @@
     "layer16": "too_many_agents:item/summoning_bow/mark_glm",
     "layer17": "too_many_agents:item/summoning_bow/mark_kimi",
     "layer18": "too_many_agents:item/summoning_bow/mark_copilot",
-    "layer19": "too_many_agents:item/summoning_bow/mark_other",
-    "layer20": "too_many_agents:item/summoning_bow/rest_shaft_light",
-    "layer21": "too_many_agents:item/summoning_bow/rest_shaft_dark"
+    "layer19": "too_many_agents:item/summoning_bow/mark_muse",
+    "layer20": "too_many_agents:item/summoning_bow/mark_other",
+    "layer21": "too_many_agents:item/summoning_bow/rest_shaft_light",
+    "layer22": "too_many_agents:item/summoning_bow/rest_shaft_dark"
   },
   "display": {
     "thirdperson_righthand": {

@@ -62,6 +62,8 @@ public interface AgentUiAccess {
     /** {@code text}, and optionally {@code model}, {@code reasoningLevel}, {@code serviceTier}, {@code permissionMode}, {@code delivery}, {@code images}. */
     CompletableFuture<Void> send(String agentId, JsonObject message);
     CompletableFuture<Void> steerQueued(String agentId, String messageId);
+    /** Sends the failed turn again, as BB's Resend or Continue. */
+    CompletableFuture<Void> retry(String agentId, String turnRequestId);
     CompletableFuture<Void> cancelQueued(String agentId, String messageId);
     /** Keeps a queued message, and those behind it, from sending while it is edited. Replies with {@code leaseMs}. */
     CompletableFuture<JsonObject> holdQueued(String agentId, String messageId);

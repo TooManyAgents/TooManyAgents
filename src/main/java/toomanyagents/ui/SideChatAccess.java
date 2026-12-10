@@ -77,6 +77,7 @@ final class SideChatAccess implements AgentUiAccess {
 
     @Override public CompletableFuture<Void> send(String id, JsonObject message) { return fork("agent.message", "message", message).thenApply(done -> null); }
     @Override public CompletableFuture<Void> steerQueued(String id, String messageId) { return queued("agent.queue.steer", messageId).thenApply(done -> null); }
+    @Override public CompletableFuture<Void> retry(String id, String turnRequestId) { return fork("agent.retry", "turnRequestId", turnRequestId).thenApply(done -> null); }
     @Override public CompletableFuture<Void> cancelQueued(String id, String messageId) { return queued("agent.queue.cancel", messageId).thenApply(done -> null); }
     @Override public CompletableFuture<JsonObject> holdQueued(String id, String messageId) { return queued("agent.queue.hold", messageId).thenApply(JsonElement::getAsJsonObject); }
     @Override public CompletableFuture<Void> releaseQueued(String id, String messageId) { return queued("agent.queue.release", messageId).thenApply(done -> null); }
