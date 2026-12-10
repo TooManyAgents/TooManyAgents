@@ -101,8 +101,6 @@ final class MobPicker {
         }
         g.fill(x0 + 2, y - 1, x1 - 2, y, 0xFF3A3A3A);
         if (visible.isEmpty()) g.text(font, "No matches", x0 + 8, y + text, DIM, false);
-        // Dimmed rows say why on hover.
-        boolean overQuirky = false;
         for (int i = 0; i < rows && scroll + i < visible.size(); i++) {
             int index = scroll + i, rowY = y + i * ROW;
             var mob = visible.get(index);
@@ -112,15 +110,12 @@ final class MobPicker {
                 g.fill(labelEnd + 6, ruleY, x1 - 8, ruleY + 1, 0xFF3A3A3A);
                 continue;
             }
-            boolean over = mouseX >= x0 + 2 && mouseX < x1 - 2 && mouseY >= rowY && mouseY < rowY + ROW;
-            boolean quirky = !mob.id().isBlank() && StarterAgents.quirky(mob.id());
-            if (moved && over) highlight = index;
-            if (over && quirky) overQuirky = true;
+            if (moved && mouseX >= x0 + 2 && mouseX < x1 - 2 && mouseY >= rowY && mouseY < rowY + ROW) highlight = index;
             if (index == highlight) g.fill(x0 + 2, rowY, x1 - 2, rowY + ROW, HIGHLIGHT);
             icon(g, mob.id(), x0 + 6, rowY + (ROW - ICON) / 2, ICON);
             boolean current = chosen.contains(mob.id());
             int labelX = x0 + 6 + ICON + 6, mark = x1 - 8 - 10, room = mark - 6 - labelX;
-            g.text(font, font.plainSubstrByWidth(mob.label(), room), labelX, rowY + text, StarterAgents.quirky(mob.id()) ? MUTED : WHITE, false);
+            g.text(font, font.plainSubstrByWidth(mob.label(), room), labelX, rowY + text, mob.id().isBlank() ? MUTED : WHITE, false);
             // A box for each mob when choosing several; a tick for the one in use otherwise.
             if (several) g.outline(mark, rowY + 6, 10, 10, current ? WHITE : DIM);
             if (current) g.text(font, "✔", mark + (10 - font.width("✔")) / 2 + 1, rowY + text, WHITE, false);
@@ -137,7 +132,6 @@ final class MobPicker {
             if (over) g.fill(x0 + 2, top, x1 - 2, top + ROW, HIGHLIGHT);
             g.text(font, font.plainSubstrByWidth(footer, width - 16), x0 + 8, top + text, over ? WHITE : MUTED, false);
         }
-        if (overQuirky) g.setTooltipForNextFrame(font, net.minecraft.network.chat.Component.literal("May be limited by size or where they can move"), mouseX, mouseY);
         g.pose().popMatrix();
     }
 
