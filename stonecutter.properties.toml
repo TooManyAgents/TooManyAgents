@@ -1,16 +1,20 @@
 # Each target's Minecraft and NeoForge versions. The release version for every target is bb-plugin/package.json's.
+# deps.neoforge is the build and test version: keep it on the latest stable build. mod.neoforge_range is the
+# oldest NeoForge players may use, so other mods can ask for newer: raise it only when the mod needs something newer.
 
 ["1.21.1"]
-deps.neoforge = "21.1.251"
+deps.neoforge = "21.1.268"
 mod.minecraft_range = "[1.21.1]"
-mod.neoforge_range = "[21.1.251,21.2)"
+# 21.1.195 is the first with MixinExtras 0.5, which AgentDragonMixin's instanceof modifier needs.
+mod.neoforge_range = "[21.1.195,21.2)"
 game.java = 21
 # options.txt's version for a fresh test client.
 game.data_version = 3955
 
 ["26.3"]
-deps.neoforge = "26.3.0.118"
+deps.neoforge = "26.3.0.119"
 mod.minecraft_range = "[26.3,26.4)"
-mod.neoforge_range = "[26.3.0.118,26.4)"
+# 26.3.0.76 is the first stable 26.3 build.
+mod.neoforge_range = "[26.3.0.76,26.4)"
 game.java = 25
 game.data_version = 5023
