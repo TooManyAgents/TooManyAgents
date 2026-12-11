@@ -21,12 +21,13 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 
 /**
- * A player-shaped Claude: a white face set in a flat ring of orange spark rays, a purple long-sleeved shirt, jeans
- * and brown shoes. Small Claude is its own smaller model in a blue shirt and khakis, drawn at the same pixel size
- * rather than a shrunken adult. Both keep the vanilla humanoid skeleton, so walking, arm swings and held items work as they do for
+ * A player-shaped Claude: a white face set in a flat ring of orange spark rays, a purple long-sleeved shirt, jeans,
+ * brown shoes and an orange cat's tail. Small Claude is its own smaller model in a blue shirt and khakis, drawn at the
+ * same pixel size rather than a shrunken adult. Both keep the vanilla humanoid skeleton, so walking, arm swings and held items work as they do for
  * players.
  */
 //? if >=26.3 {
@@ -99,8 +100,13 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
         head.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
         //?} else
         //root.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
-        root.addOrReplaceChild("body", CubeListBuilder.create()
+        var body = root.addOrReplaceChild("body", CubeListBuilder.create()
             .texOffs(0, 24).addBox(-4, 0, -2, 8, 12, 4), PartPose.ZERO);
+        // A cat's tail of two 1px bars: down and back from the small of the back, then out behind and a little aside.
+        body.addOrReplaceChild("tail", CubeListBuilder.create()
+            .texOffs(0, 44).addBox(-0.5F, 0, -0.5F, 1, 6, 1), PartPose.offsetAndRotation(0, 10, 2, 0.9F, 0, 0))
+            .addOrReplaceChild("tip", CubeListBuilder.create()
+                .texOffs(4, 44).addBox(-0.5F, 0, -0.5F, 1, 6, 1), PartPose.offsetAndRotation(0, 5.5F, 0, 0.83F, 0, 0.35F));
         root.addOrReplaceChild("right_arm", CubeListBuilder.create()
             .texOffs(24, 24).addBox(-2, -2, -2, 3, 12, 4), PartPose.offset(-5, 2, 0));
         root.addOrReplaceChild("left_arm", CubeListBuilder.create()
@@ -128,8 +134,11 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
         head.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
         //?} else
         //root.addOrReplaceChild("hat", CubeListBuilder.create(), PartPose.ZERO);
-        root.addOrReplaceChild("body", CubeListBuilder.create()
+        var body = root.addOrReplaceChild("body", CubeListBuilder.create()
             .texOffs(0, 34).addBox(-3, 0, -1.5F, 6, 6, 3), PartPose.ZERO);
+        // A kitten's tail, one 1px bar out and down behind.
+        body.addOrReplaceChild("tail", CubeListBuilder.create()
+            .texOffs(0, 46).addBox(-0.5F, 0, -0.5F, 1, 5, 1), PartPose.offsetAndRotation(0, 5, 1.5F, 1.0F, 0, 0));
         root.addOrReplaceChild("right_arm", CubeListBuilder.create()
             .texOffs(20, 34).addBox(-1, -1, -1, 2, 6, 2), PartPose.offset(-5, 2, 0));
         root.addOrReplaceChild("left_arm", CubeListBuilder.create()
@@ -177,10 +186,20 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
     //?} else
     //static final class Model extends HumanoidModel<Claude> {
         private final boolean baby;
+        private final ModelPart tip;
+        private final float tipRest;
 
         Model(ModelPart root, boolean baby) {
             super(root, /*? if >=26.3 {*/RenderTypes::entityCutoutCull/*?} else {*//*RenderType::entityCutout*//*?}*/);
             this.baby = baby;
+            var tail = body.getChild("tail");
+            tip = tail.hasChild("tip") ? tail.getChild("tip") : tail;
+            tipRest = tip.xRot;
+        }
+
+        // As a walking cat's does, the end of the tail bobs up and down with the stride and is still at rest.
+        private void swish(float walk, float walkAmount) {
+            tip.xRot = tipRest + 0.47123894F * Mth.cos(walk) * walkAmount;
         }
 
         //? if >=26.3 {
@@ -188,12 +207,14 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
         public void setupAnim(HumanoidRenderState claude) {
             super.setupAnim(claude);
             if (baby) placeBaby(this);
+            swish(claude.walkAnimationPos, claude.walkAnimationSpeed);
         }
         //?} else {
         /*@Override
         public void setupAnim(Claude claude, float walk, float walkAmount, float age, float headYaw, float headPitch) {
             super.setupAnim(claude, walk, walkAmount, age, headYaw, headPitch);
             if (baby) placeBaby(this);
+            swish(walk, walkAmount);
         }
 
         // The armour takes this model's pose, scaled to fit it.
