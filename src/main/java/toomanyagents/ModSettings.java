@@ -101,6 +101,8 @@ public final class ModSettings {
         all.add(choice("inventoryAgents", Section.INTERFACE, "Show agents in inventory", "",
             List.of(new Option("off", "Off"), new Option("icons", "Status bar"), new Option("full", "Full interface")), false,
             TooManyAgentsClientSettings::inventoryAgents, TooManyAgentsClientSettings::setInventoryAgents));
+        all.add(toggle("agentNames", Section.INTERFACE, "Always show agent nametags (vs hover)", "",
+            TooManyAgentsClientSettings::agentNames, TooManyAgentsClientSettings::setAgentNames));
         all.add(toggle("speechBubbles", Section.INTERFACE, "Agent replies above nametag", "",
             TooManyAgentsClientSettings::speechBubbles, TooManyAgentsClientSettings::setSpeechBubbles));
         all.add(toggle("stationNames", Section.INTERFACE, "Always show station nametags (vs hover)", "",

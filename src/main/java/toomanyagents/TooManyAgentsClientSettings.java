@@ -32,8 +32,8 @@ public final class TooManyAgentsClientSettings {
     private boolean sortByStatus;
     // Whether a thread's child threads start folded under it when its first one appears.
     private boolean collapseNewChildThreads = false;
-    // Which kinds of block and screen always show their names; the rest show them only while you look at them.
-    private boolean stationNames, projectNames, screenNames;
+    // Which kinds of block, screen and agent always show their names; the rest show them only while you look at them.
+    private boolean stationNames, projectNames, screenNames, agentNames = true;
     // Experimental: sharing your screens' pages and sound with nearby players, and seeing theirs. A hosting client's
     // server reads it, so it is volatile.
     private volatile boolean shareScreens;
@@ -102,6 +102,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("stationNames")) stationNames = json.get("stationNames").getAsBoolean();
             if (json.has("projectNames")) projectNames = json.get("projectNames").getAsBoolean();
             if (json.has("screenNames")) screenNames = json.get("screenNames").getAsBoolean();
+            if (json.has("agentNames")) agentNames = json.get("agentNames").getAsBoolean();
             if (json.has("shareScreens")) shareScreens = json.get("shareScreens").getAsBoolean();
             if (json.has("loadSharedPages")) loadSharedPages = json.get("loadSharedPages").getAsBoolean();
             if (json.has("shareQuality")) shareQuality = json.get("shareQuality").getAsString();
@@ -169,6 +170,8 @@ public final class TooManyAgentsClientSettings {
     public void setProjectNames(boolean always) { projectNames = always; save(); }
     public boolean screenNames() { return screenNames; }
     public void setScreenNames(boolean always) { screenNames = always; save(); }
+    public boolean agentNames() { return agentNames; }
+    public void setAgentNames(boolean always) { agentNames = always; save(); }
     public boolean shareScreens() { return shareScreens; }
     public void setShareScreens(boolean share) { shareScreens = share; save(); }
     public boolean loadSharedPages() { return loadSharedPages; }
@@ -327,6 +330,7 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("stationNames", stationNames);
             json.addProperty("projectNames", projectNames);
             json.addProperty("screenNames", screenNames);
+            json.addProperty("agentNames", agentNames);
             json.addProperty("shareScreens", shareScreens);
             json.addProperty("loadSharedPages", loadSharedPages);
             json.addProperty("shareQuality", shareQuality);

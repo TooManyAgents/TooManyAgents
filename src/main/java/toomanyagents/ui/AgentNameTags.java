@@ -42,7 +42,7 @@ import org.joml.Quaternionf;
 import toomanyagents.ProjectColor;
 
 /**
- * Replaces the vanilla badge for embodied agents. The nametag is always there, at the game's own nametag size: the
+ * Replaces the vanilla badge for embodied agents. The nametag is there always, or only while you look at the agent if you choose, at the game's own nametag size: the
  * name in its project's color, then one small slot. It holds a red archive box while a hit would archive the agent,
  * else your voice while it hears you, else the agent's mark, else its provider's icon. A second plate above the name shows what
  * it says for as long as chat shows a line, or while it reads it aloud. After that the crosshair on the agent brings
@@ -242,7 +242,13 @@ public final class AgentNameTags {
         var last = said.get(entity.getUUID());
         boolean fresh = !agent.speechKind().isEmpty() && dispatcher.distanceToSqr(entity) <= LEGIBLE * LEGIBLE
             && (talking || last != null && System.currentTimeMillis() - last.since() < AgentChatLines.SHOWN_MS);
-        boolean line = !layout.lines().isEmpty() && (fresh || entity.getUUID().equals(aimed));
+        boolean looking = entity.getUUID().equals(aimed);
+        // Set to show only on hover, the whole tag and what it says show only while you look at the agent.
+        if (!looking && !toomanyagents.TooManyAgentsClientSettings.get().agentNames()) {
+            lifts.remove(entity.getUUID());
+            return null;
+        }
+        boolean line = !layout.lines().isEmpty() && (fresh || looking);
         lifts.put(entity.getUUID(), line ? (layout.lineHeight() + 1) * UNIT : 0F);
         return new Shown(anchor, layout, line, archive, hearing || talking, levels, seeThrough);
     }
