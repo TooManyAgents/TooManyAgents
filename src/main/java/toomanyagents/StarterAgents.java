@@ -11,9 +11,9 @@ public final class StarterAgents {
 
     public static final List<String> NAMES = List.of(
         "Amy", "Anna", "Ash", "Bart", "Bjork", "Boris", "Dale", "Doug", "Enzo", "Garth",
-        "Gary", "Grimes", "Ham", "Heathcliff", "Holly", "Ivy", "Jess", "Kale", "Kanye", "Leonard",
-        "Liz", "Ludwig", "Lyle", "Margot", "Michael", "Naomi", "Nelson", "Norm", "Rick", "Salem",
-        "Sophie", "Soren", "Spud", "Thom", "Turbo", "Wade", "Walter", "Wayne", "Yorke", "Zoey");
+        "Gary", "Grimes", "Ham", "Heathcliff", "Holly", "Ivy", "Jess", "Kale", "Leonard", "Liz",
+        "Ludwig", "Lyle", "Margot", "Michael", "Naomi", "Nelson", "Norm", "Rick", "Salem", "Sophie",
+        "Soren", "Spud", "Thom", "Turbo", "Wade", "Wallace", "Walter", "Wayne", "Yorke", "Zoey");
 
     // Our own mobs, the plainest humanoids, and animals small enough for a door.
     private static final List<String> MOBS = List.of(
