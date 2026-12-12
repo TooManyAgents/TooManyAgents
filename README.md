@@ -6,11 +6,6 @@ You can either have agents play (even modify) the game, or do actual work with f
 
 There is typically no setup required beyond installing the mod, all you have to do is be signed in to whichever providers' CLIs you want to use. It works by running [bb](https://getbb.app) as middleware between the game and your agents. Your subscriptions work and are safe to use since the official harnesses are used.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/providers-dark.png">
-  <img src="docs/images/providers-light.png" width="100%" alt="Codex, Claude, OpenCode, Antigravity, Hermes, Pi, Grok, OMP, Amp, Muse, Copilot, and more">
-</picture>
-
 To get started, press **G** to pull up the chat interface. Alternatively, use **alt**/**option** + right click to spawn, or craft a spawn bow.
 
 Features:
