@@ -5,7 +5,13 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.MultiLineTextWidget;
+import net.minecraft.client.gui.layouts.FrameLayout;
+import net.minecraft.client.gui.layouts.LinearLayout;
+import net.minecraft.client.gui.layouts.SpacerElement;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
@@ -17,15 +23,68 @@ import toomanyagents.stations.Stations;
 public final class DownloadPrompt extends Screen {
     private enum State { ASK, WORKING, FAILED, UPDATE_MOD, READY }
 
+    /** Keep setup out of the way. A title screen opened during a download can show its details. */
+    private static boolean offeredAgents;
+    private static Button progress;
+    private static Runnable details;
+
+    public static void title(net.neoforged.neoforge.client.event.ScreenEvent.Init.Post event) {
+        if (!(event.getScreen() instanceof TitleScreen title)) return;
+        // Leave the logo, NeoForge's beta warning and the version footer alone, including at large GUI scales.
+        progress = null;
+        details = null;
+        int bottom = 0;
+        for (var child : event.getListenersList())
+            if (child instanceof Button button && button.getHeight() >= 20)
+                bottom = Math.max(bottom, button.getY() + button.getHeight());
+        if (bottom == 0 || bottom + 48 > title.height) return;
+        progress = Button.builder(CommonComponents.EMPTY, button -> details.run())
+            .bounds((title.width - 200) / 2, bottom + 4, 200, 20).build();
+        progress.visible = false;
+        event.addListener(progress);
+    }
+
+    /** Once per launch, even if the player returns to the menu after skipping setup. */
+    public static void tickTitle(TitleScreen title) {
+        var agents = BbSetup.get().view();
+        if (!offeredAgents && agents.action() == BbSetup.Action.DOWNLOAD) {
+            agents(title);
+            return;
+        }
+        if (progress == null) return;
+        var browser = Screens.browser();
+        String label;
+        if (agents.busy() && agents.phase() != BbSetup.Phase.STARTING) {
+            label = "Setting up agents" + percent(agents.percent());
+            details = () -> DownloadPrompt.agents(title);
+        } else if (agents.action() == BbSetup.Action.RETRY) {
+            label = "Agent setup failed";
+            details = () -> agents(title);
+        } else if (switch (browser.phase()) { case DOWNLOADING, UNPACKING, WAITING -> true; default -> false; }) {
+            label = "Updating browser" + percent(browser.percent());
+            details = () -> toomanyagents.screens.ScreenViews.downloadBrowser(title);
+        } else {
+            progress.visible = false;
+            return;
+        }
+        progress.visible = true;
+        if (!label.equals(progress.getMessage().getString())) progress.setMessage(Component.literal(label));
+    }
+
+    private static String percent(int value) { return value < 0 ? "…" : " " + value + "%"; }
+
     private final Screen back;
     private final boolean browser;
     private final Runnable download;
-    private final ItemStack icon;
+    private ItemStack icon;
     private final String size;
     private State state;
     private String message;
     private Component narration;
     private int percent = -1;
+    private LinearLayout menu;
+    private MultiLineTextWidget step;
+    private SpacerElement meter;
     private int x, y, w, h;
     private List<FormattedCharSequence> lines, note;
 
@@ -34,7 +93,6 @@ public final class DownloadPrompt extends Screen {
         this.back = back;
         this.browser = browser;
         this.download = download;
-        icon = new ItemStack(browser ? Screens.ITEM.get() : Stations.STATION_ITEM.get());
         size = "About " + mb + " MB";
     }
 
@@ -81,12 +139,15 @@ public final class DownloadPrompt extends Screen {
         String last = message;
         refresh();
         if (previous != state || state == State.FAILED && !message.equals(last)) rebuildWidgets();
+        else if (step != null && !message.equals(last)) {
+            step.setMessage(Component.literal(message));
+            arrangeMenu();
+        }
     }
 
     @Override protected void init() {
         refresh();
-        w = Math.min(288, width - 16);
-        x = (width - w) / 2;
+        if (!browser && state == State.ASK) offeredAgents = true;
         String body = switch (state) {
             case ASK -> browser ? "The mod downloads Chromium from Maven Central to show web pages on your screens."
                 : "To run agents, the mod installs its own copies of Node.js from nodejs.org and BB from npm.";
@@ -94,29 +155,83 @@ public final class DownloadPrompt extends Screen {
             case READY -> browser ? "Chromium is ready to show pages on your screens." : "BB is connected. You can start using agents now.";
             case WORKING -> "";
         };
-        String hint = switch (state) {
-            case ASK -> "Allow this download and future updates? Only versions required by the mod will install at startup.";
-            case WORKING -> progressHint();
-            default -> "";
+        String action = switch (state) {
+            case ASK -> "Install";
+            case FAILED -> browser && Screens.browser().phase() == Screens.BrowserPhase.START_FAILED ? null : "Try again";
+            case UPDATE_MOD -> "Update…";
+            case READY -> back instanceof AgentWorkspaceScreen ? "Open agents" : null;
+            case WORKING -> null;
         };
+        if (minecraft.level == null) {
+            initMenu(body, action);
+            return;
+        }
+        // Item components aren't bound at the title screen.
+        icon = new ItemStack(browser ? Screens.ITEM.get() : Stations.STATION_ITEM.get());
+        w = Math.min(288, width - 16);
+        x = (width - w) / 2;
+        String hint = state == State.WORKING ? progressHint() : "";
         narration = title.copy().append(". ").append(state == State.ASK ? size + ". " : "")
             .append(state == State.WORKING ? message : body).append(" ").append(hint);
         lines = wrap(body);
         note = wrap(hint);
         h = 68 + (state == State.WORKING ? 32 : lines.size() * 12) + (note.isEmpty() ? 0 : 7 + note.size() * 12);
         y = (height - h) / 2;
-        String action = switch (state) {
-            case ASK -> "Download";
-            case FAILED -> browser && Screens.browser().phase() == Screens.BrowserPhase.START_FAILED ? null
-                : !browser && BbSetup.get().view().action() == BbSetup.Action.REPLACE ? "Mod settings" : "Try again";
-            case READY -> back instanceof AgentWorkspaceScreen ? "Open agents" : null;
-            case WORKING, UPDATE_MOD -> null;
-        };
         String close = state == State.ASK ? "Not now" : back instanceof TooManyAgentsSettingsScreen ? "Back"
             : state == State.WORKING || state == State.UPDATE_MOD ? "Keep playing" : "Done";
         int half = (w - 28) / 2;
-        button(close, action == null ? (width - half) / 2 : x + 10, half, this::onClose);
-        if (action != null) button(action, x + w - 10 - half, half, this::proceed);
+        if (action != null) button(action, x + 10, half, this::proceed);
+        button(close, action == null ? (width - half) / 2 : x + w - 10 - half, half, this::onClose);
+    }
+
+    /** Use the same vanilla menu layout as the mod update. In a world keep the compact item panel. */
+    private void initMenu(String body, String action) {
+        menu = LinearLayout.vertical().spacing(8);
+        menu.defaultCellSetting().alignHorizontallyCenter();
+        meter = null;
+        step = null;
+        String title = switch (state) {
+            case READY -> browser ? "Browser ready" : "Agents ready";
+            case FAILED -> browser ? "Browser setup failed" : "Agent setup failed";
+            case UPDATE_MOD -> "Too Many Agents update required";
+            default -> browser ? "Browser for screens" : "Set up Too Many Agents";
+        };
+        Component heading = Component.literal(title).withStyle(ChatFormatting.BOLD);
+        menu.addChild(menuText(heading));
+        if (state == State.ASK) menu.addChild(menuText(Component.literal(size).withStyle(ChatFormatting.GRAY)));
+        Component description = Component.literal(state == State.WORKING ? message : body);
+        var line = menu.addChild(menuText(description));
+        if (state == State.WORKING) {
+            step = line;
+            meter = menu.addChild(new SpacerElement(200, 10));
+        }
+        String hint = state == State.WORKING ? "You can play while setup finishes." : "";
+        if (!hint.isEmpty()) menu.addChild(menuText(Component.literal(hint).withStyle(ChatFormatting.GRAY)));
+        var buttons = menu.addChild(UpdateScreen.buttonRow(width), s -> s.paddingTop(8));
+        if (action != null) buttons.addChild(Button.builder(Component.literal(action), button -> {
+            if (state == State.ASK) button.active = false;
+            proceed();
+        }).build());
+        String close = switch (state) {
+            case ASK -> browser ? "Not now" : "Continue without agents";
+            case FAILED -> back instanceof TitleScreen && !browser ? "Continue without agents" : "Back";
+            case WORKING -> back instanceof TitleScreen ? "Continue to menu" : "Back";
+            default -> "Done";
+        };
+        buttons.addChild(Button.builder(Component.literal(close), button -> onClose()).build());
+        narration = CommonComponents.joinForNarration(heading, state == State.ASK ? Component.literal(size) : CommonComponents.EMPTY,
+            description, Component.literal(hint));
+        menu.visitWidgets(this::addRenderableWidget);
+        arrangeMenu();
+    }
+
+    private MultiLineTextWidget menuText(Component text) {
+        return new MultiLineTextWidget(text, font).setMaxWidth(Math.min(300, width - 32)).setCentered(true);
+    }
+
+    private void arrangeMenu() {
+        menu.arrangeElements();
+        FrameLayout.centerInRectangle(menu, getRectangle());
     }
 
     private String progressHint() {
@@ -139,9 +254,8 @@ public final class DownloadPrompt extends Screen {
 
     private void proceed() {
         if (state == State.READY) minecraft.gui.setScreen(back);
+        else if (state == State.UPDATE_MOD) toomanyagents.update.Updates.open(back instanceof AgentWorkspaceScreen ? null : back);
         else if (state == State.ASK || browser) download.run();
-        else if (BbSetup.get().view().action() == BbSetup.Action.REPLACE)
-            minecraft.gui.setScreen(TooManyAgentsSettingsScreen.open(back));
         else BbSetup.get().retry();
     }
 
@@ -153,6 +267,10 @@ public final class DownloadPrompt extends Screen {
 
     @Override public void extractBackground(GuiGraphicsExtractor g/*? if <26.4 {*//*, int mouseX, int mouseY, float delta*//*?}*/) {
         super.extractBackground(g/*? if <26.4 {*//*, mouseX, mouseY, delta*//*?}*/);
+        if (menu != null) {
+            if (meter != null) UpdateScreen.drawProgress(g, meter, percent);
+            return;
+        }
         Panel.frame(g, x, y, w, h);
         Panel.slot(g, x + 11, y + 10);
         g.item(icon, x + 11, y + 10);

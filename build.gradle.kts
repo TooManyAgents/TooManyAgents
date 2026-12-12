@@ -265,7 +265,7 @@ tasks.processResources {
     }
     from(shared.dir("generated/files-view"))
     val metadata = mapOf(
-        "version" to project.version.toString(), "repository" to repository,
+        "version" to project.version.toString(), "repository" to repository, "minecraft" to minecraft,
         "minecraft_range" to sc.properties["mod.minecraft_range"], "neoforge_range" to sc.properties["mod.neoforge_range"],
     )
     inputs.properties(metadata)

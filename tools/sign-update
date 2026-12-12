@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Build the two release feeds from the exact JARs about to ship. Requires Python 3.11 and OpenSSL 3."""
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+from zipfile import ZipFile
+
+
+def sign(payload, public):
+    # The private key arrives only in this release step. Keep it off the command line and disk.
+    key = os.environ.pop('TMA_UPDATE_KEY', '')
+    if not key:
+        sys.exit('Set TMA_UPDATE_KEY to the PEM Ed25519 release key.')
+    key = key.encode()
+    derived = subprocess.check_output(['openssl', 'pkey', '-pubout', '-outform', 'DER'], input=key)
+    if derived != public:
+        sys.exit('The signing key does not match the public key in the mod.')
+    with tempfile.TemporaryDirectory() as directory:
+        message = Path(directory) / 'message'
+        message.write_bytes(payload)
+        signature = subprocess.check_output(
+            ['openssl', 'pkeyutl', '-sign', '-rawin', '-inkey', '/dev/stdin', '-in', str(message)], input=key)
+    return base64.b64encode(signature).decode()
+
+
+def main():
+    release, tag, repository = sys.argv[1:]
+    if not re.fullmatch(r'v\d+\.\d+\.\d+', tag):
+        sys.exit('Expected a vX.Y.Z release tag.')
+    version = tag[1:]
+    folder = Path(release)
+    notes = (folder / 'notes.md').read_text().strip()
+    # The menu shows the tag message's first paragraph, cut to 500 characters at a word boundary.
+    summary = ' '.join(os.environ.get('UPDATE_SUMMARY', '').strip().split('\n\n')[0].split())
+    if len(summary) > 500:
+        summary = summary[:501].rsplit(' ', 1)[0][:500]
+    homepage = f'https://github.com/{repository}/releases/tag/{tag}'
+    legacy = {'homepage': homepage, 'promos': {}}
+    feed = {'format': 1, 'version': version, 'notes': summary, 'targets': {}}
+    public = None
+    for target, config in tomllib.loads(Path('stonecutter.properties.toml').read_text()).items():
+        jar = folder / f'too-many-agents-{version}+{target}.jar'
+        with ZipFile(jar) as archive:
+            metadata = tomllib.loads(archive.read('META-INF/neoforge.mods.toml').decode())
+            mod, = metadata['mods']
+            ranges = {row['modId']: row['versionRange'] for row in metadata['dependencies']['too_many_agents']}
+            if (mod['modId'] != 'too_many_agents' or mod['version'] != version
+                    or metadata['modproperties']['too_many_agents']['minecraft'] != target
+                    or ranges != {'minecraft': config['mod']['minecraft_range'], 'neoforge': config['mod']['neoforge_range']}):
+                sys.exit(f'Wrong mod, version or dependencies in {jar}.')
+            pinned = base64.b64decode(archive.read('too_many_agents/update-key.txt').strip(), validate=True)
+            runtime = json.loads(archive.read('too_many_agents/bb-runtime/runtime.json'))
+            browser = json.loads(archive.read('too_many_agents/chromium.json'))
+            pins = {'agents': runtime['id'], 'node': runtime['node']['version'], 'browser': browser['release'],
+                    'browserBytes': {name: row['size'] for name, row in browser['platforms'].items()}}
+            if public is not None and (public != pinned or feed['pins'] != pins):
+                sys.exit(f'Inconsistent key or components in {jar}.')
+            public = pinned
+            feed['pins'] = pins
+        feed['targets'][target] = {**ranges, 'bytes': jar.stat().st_size,
+                                   'sha256': hashlib.sha256(jar.read_bytes()).hexdigest()}
+        legacy['promos'][f'{target}-latest'] = legacy['promos'][f'{target}-recommended'] = version
+        legacy[target] = {version: notes}
+    payload = json.dumps(feed, separators=(',', ':'))
+    envelope = {'payload': payload, 'signature': sign(payload.encode(), public)}
+    (folder / 'signed-update.json').write_text(json.dumps(envelope) + '\n')
+    (folder / 'update.json').write_text(json.dumps(legacy, indent=2) + '\n')
+
+
+if __name__ == '__main__':
+    main()

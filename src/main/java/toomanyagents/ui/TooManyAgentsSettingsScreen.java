@@ -92,6 +92,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         var all = ModSettings.list(access, providers());
 
         tab(OVERVIEW, new ItemStack(Items.COMPASS));
+        row("Too Many Agents " + BbSetup.version(), "", button("Updates…", this::updates, true));
         bbConnection();
         keyBinds();
 
@@ -373,6 +374,10 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         return true;
     }
 
+    private void updates() {
+        toomanyagents.update.Updates.open(this);
+    }
+
     // BB
 
     /** The mod's own BB: how it is doing, whether it outlives the game, and where the BB desktop app finds it. */
@@ -381,7 +386,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         if (bb.action() == BbSetup.Action.DOWNLOAD) {
             row("Agent runtime", about, button("Download…", () -> DownloadPrompt.agents(this), true));
         } else if (bb.action() == BbSetup.Action.UPDATE_MOD) {
-            status("Agents need a mod update", bb.message(), 0xFFB347, button("Details…", () -> DownloadPrompt.agents(this), true));
+            status("Agents need a mod update", bb.message(), 0xFFB347, button("Update…", this::updates, true));
         } else if (bb.action() == BbSetup.Action.RETRY) {
             status("Agent setup failed", bb.message(), 0xFF5555, button("Try again", () -> {
                 setup.retry();
@@ -389,12 +394,10 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             }, true));
         } else if (bb.phase() == BbSetup.Phase.WAITING) {
             status("Waiting to install agents", bb.message(), 0xFFFF55, button("Show progress", () -> DownloadPrompt.agents(this), true));
-        } else status(bb.message(), about, bb.ready() ? 0x55FF55 : bb.busy() ? 0xFFFF55 : 0xFF5555, switch (bb.action()) {
-            case REPLACE -> button("Use this mod's plugin", setup::replace, true);
-            default -> bb.busy() ? button("Show progress", () -> DownloadPrompt.agents(this), true)
+        } else status(bb.message(), about, bb.ready() ? 0x55FF55 : bb.busy() ? 0xFFFF55 : 0xFF5555,
+            bb.busy() ? button("Show progress", () -> DownloadPrompt.agents(this), true)
                 : bb.address().isBlank() ? null
-                : button("Open BB…", () -> com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(bb.address())), true);
-        });
+                : button("Open BB…", () -> com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(bb.address())), true));
         row("Keep BB running", "Keep the BB server running in the background after closing Minecraft so you can keep up with agents in the BB app.",
             checkbox(setup.keepRunning(), keep -> {
                 try { setup.keepRunning(keep); }
@@ -410,7 +413,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         String about = "Screens show pages in Chromium, which downloads once you choose to use them.";
         Runnable show = () -> toomanyagents.screens.ScreenViews.downloadBrowser(this);
         switch (browser.phase()) {
-            case UPDATE_MOD -> status("Browser needs a mod update", browser.state(), 0xFFB347, button("Details…", show, true));
+            case UPDATE_MOD -> status("Browser needs a mod update", browser.state(), 0xFFB347, button("Update…", this::updates, true));
             case WAITING -> status("Waiting to install browser", browser.state(), 0xFFFF55, button("Show progress", show, true));
             case DOWNLOADING, UNPACKING, STARTING -> status(browser.state(), about, 0xFFFF55, button("Show progress", show, true));
             case DOWNLOAD_FAILED -> status("Browser setup failed", browser.state(), 0xFF5555, button("Try again", show, true));

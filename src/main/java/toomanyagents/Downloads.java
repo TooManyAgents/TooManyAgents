@@ -123,7 +123,7 @@ public final class Downloads {
             connection.disconnect();
             throw new IOException(url.getHost() + " couldn't provide the download (HTTP " + status + "). Try again later.");
         }
-        try (var input = connection.getInputStream(); var output = Files.newOutputStream(pending)) {
+        try (var input = connection.getInputStream(); var output = Files.newOutputStream(pending, StandardOpenOption.CREATE_NEW)) {
             long total = size > 0 ? size : connection.getContentLengthLong();
             var buffer = new byte[1 << 16];
             long reported = 0;

@@ -97,7 +97,17 @@ final class BbServer {
         // Without all three, BB's CLI reads the settings in ~/.bb and talks to a BB the player installed.
         var target = Map.of("BB_SERVER_URL", bb.address().toString(), "BB_HOST_DAEMON_PORT", bb.daemonPort(), "BB_DATA_DIR", HOME.resolve("bb-data").toString());
         var result = run(45, label, target, command.toArray(String[]::new));
-        if (result.has("ok") && !flag(result, "ok")) throw new IOException("BB refused '" + label + "': " + text(obj(result, "error"), "message"));
+        if (result.has("ok") && !flag(result, "ok")) {
+            // Plugin activation can return a plain error string instead of BB's usual error object.
+            String reason = text(result, "error");
+            if (reason.isBlank()) reason = text(obj(result, "error"), "message");
+            if (reason.isBlank()) reason = text(obj(result, "plugin"), "statusDetail");
+            // A failed path install includes both installation paths. Show the incompatibility itself.
+            var sdk = java.util.regex.Pattern.compile("requires bb plugin SDK ([^,]+), running SDK is ([0-9.]+)").matcher(reason);
+            if (sdk.find()) throw new IOException("The agent plugin needs BB plugin SDK " + sdk.group(1)
+                + ". This BB provides " + sdk.group(2) + ". Check for a Too Many Agents update.");
+            throw new IOException("BB could not complete '" + label + "'." + (reason.isBlank() ? "" : " " + reason));
+        }
         return result;
     }
 

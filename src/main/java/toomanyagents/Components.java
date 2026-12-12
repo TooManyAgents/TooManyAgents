@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 /**
  * Which release of the mod last installed each download, so an older release doesn't bring back what a newer one
  * replaced. Each part has its own record in home/components: the newest mod release that installed it, and its pins.
- * An older release with the same pins is compatible; one with other pins must be updated first.
+ * Since the in-game updater, the newest client launched also sets a minimum even when both pins are unchanged.
  *
  * Once a game runs the newest pins, it clears away what they replaced: older runtimes, Node.js releases and browser
  * builds, and those earlier versions of the mod kept in home/runtime and home/cef. Only folders with names it knows,
@@ -32,6 +32,25 @@ public final class Components {
 
     private static Path file(Path home, Downloads.Part kind) { return Downloads.components(home).resolve(kind.file + ".json"); }
 
+    /** Record a launch, never a download. The short lock is independent of any installation in progress. */
+    public static void launched(Path home, String mod) throws IOException {
+        if (compare(mod, latest(home)) <= 0) return;
+        Path folder = Files.createDirectories(Downloads.components(home));
+        try (var channel = FileChannel.open(folder.resolve("mod.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+             var lock = channel.lock()) {
+            if (compare(mod, latest(home)) <= 0) return;
+            writeRecord(folder.resolve("mod.version"), mod);
+        }
+    }
+
+    public static String latest(Path home) {
+        try {
+            String version = Files.readString(Downloads.components(home).resolve("mod.version")).strip();
+            if (version.matches("\\d+\\.\\d+\\.\\d+")) return version;
+        } catch (IOException missing) { /* No client with the updater has run here yet. */ }
+        return "0.0.0";
+    }
+
     /** The lock a part's installs hold, which its record is written under too. */
     static Path installLock(Path home, Downloads.Part kind) {
         return (kind == Downloads.Part.AGENTS ? Downloads.components(home) : Downloads.components(home).resolve("chromium")).resolve("install.lock");
@@ -47,6 +66,9 @@ public final class Components {
 
     /** Why this release can't use a part: a newer release of the mod replaced its pins. Null when it can. */
     public static String updateMod(Path home, Downloads.Part kind, String mod, String pins) {
+        String latest = latest(home);
+        if (compare(latest, mod) > 0)
+            return "Another Minecraft used Too Many Agents " + latest + ". Update this installation to use agents and screens.";
         var newer = newer(home, kind, mod, pins);
         return newer == null ? null : updateMessage(kind, newer);
     }
@@ -80,6 +102,8 @@ public final class Components {
 
     /** As installed, from an installer that holds the part's install lock, so no older game gets in before the record. */
     public static void write(Path home, Downloads.Part kind, String mod, String pins) throws IOException {
+        String update = updateMod(home, kind, mod, pins);
+        if (update != null) throw new UpdateRequired(update);
         // Read again under the lock: another game may have recorded a newer release meanwhile.
         var recorded = recorded(home, kind);
         if (recorded != null && compare(recorded.mod(), mod) > 0) {
@@ -90,11 +114,14 @@ public final class Components {
         var json = new JsonObject();
         json.addProperty("mod", mod);
         json.addProperty("pins", pins);
-        Path record = file(home, kind);
+        writeRecord(file(home, kind), json + "\n");
+    }
+
+    private static void writeRecord(Path record, String contents) throws IOException {
         Files.createDirectories(record.getParent());
-        Path pending = Files.createTempFile(record.getParent(), kind.file, ".part");
+        Path pending = Files.createTempFile(record.getParent(), record.getFileName().toString(), ".part");
         try {
-            Files.writeString(pending, json + "\n");
+            Files.writeString(pending, contents);
             try { Files.move(pending, record, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
             catch (AtomicMoveNotSupportedException unavailable) { Files.move(pending, record, StandardCopyOption.REPLACE_EXISTING); }
         } finally { Files.deleteIfExists(pending); }

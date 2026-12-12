@@ -471,7 +471,8 @@ public final class ClientControls {
                     return;
                 }
                 var agents = service.get();
-                boolean setupScreen = client.gui.screen() instanceof TooManyAgentsSettingsScreen || client.gui.screen() instanceof toomanyagents.ui.DownloadPrompt;
+                boolean setupScreen = client.gui.screen() instanceof TooManyAgentsSettingsScreen || client.gui.screen() instanceof toomanyagents.ui.DownloadPrompt
+                    || client.gui.screen() instanceof toomanyagents.ui.UpdateScreen;
                 boolean setupInput = DevelopmentWorld.ENABLED && client.level == null && client.getSingleplayerServer() == null
                     && (action.equals("bb_setup") || setupScreen && java.util.Set.of("click","hover","text","key","close","scroll").contains(action));
                 if (!setupInput && (agents == null || !TooManyAgentsClient.inWorld() || client.level == null)) {
@@ -943,7 +944,8 @@ public final class ClientControls {
     }
 
     private static boolean ours(Screen screen) {
-        return screen instanceof toomanyagents.ui.DownloadPrompt || screen instanceof toomanyagents.ui.SettingsFormScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.WardScreen || screen instanceof AgentChatScreen
+        return DevelopmentWorld.ENABLED && screen instanceof toomanyagents.ui.UpdateScreen
+            || screen instanceof toomanyagents.ui.DownloadPrompt || screen instanceof toomanyagents.ui.SettingsFormScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.WardScreen || screen instanceof AgentChatScreen
             || screen instanceof toomanyagents.ui.TrustWarning || screen instanceof toomanyagents.screens.ScreenGui
             || screen instanceof AgentInventoryScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;
     }

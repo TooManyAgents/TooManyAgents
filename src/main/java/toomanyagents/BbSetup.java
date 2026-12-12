@@ -21,10 +21,10 @@ import static toomanyagents.JsonState.*;
 public final class BbSetup {
     /**
      * DOWNLOAD: the agent runtime isn't installed, and downloading it waits for the player's yes. RETRY: setup failed and
-     * the player can ask again. REPLACE: BB runs a newer mod's plugin, which only the player may replace. UPDATE_MOD: a
-     * newer release of the mod replaced the runtime this one pins, so agents wait for the mod's update; gameplay goes on.
+     * the player can ask again. UPDATE_MOD: a newer release of the mod has run on this computer.
+     * Agents wait for the update while gameplay continues.
      */
-    public enum Action { NONE, DOWNLOAD, RETRY, REPLACE, UPDATE_MOD }
+    public enum Action { NONE, DOWNLOAD, RETRY, UPDATE_MOD }
     public record Connection(String instanceId, URI address, String pluginId, String developmentFingerprint) {}
     /**
      * Where setup is. CONSENT: the agent runtime waits for the player's yes. WAITING: another Minecraft is installing it.
@@ -78,7 +78,7 @@ public final class BbSetup {
             try { BbServer.renew(); }
             catch (IOException ignored) { /* The next one is seconds away. */ }
         }, 0, 5, TimeUnit.SECONDS);
-        worker.scheduleWithFixedDelay(() -> check(false, false), 0, 5, TimeUnit.SECONDS);
+        worker.scheduleWithFixedDelay(() -> check(false), 0, 5, TimeUnit.SECONDS);
     }
 
     public View view() { return view; }
@@ -95,11 +95,9 @@ public final class BbSetup {
         if (view.action() == Action.RETRY) view = new View("Trying again…", "", false, true, Action.NONE, Phase.STARTING, -1);
         worker.execute(() -> {
             if (consentFailed) saveConsent();
-            else check(true, false);
+            else check(true);
         });
     }
-    /** The player lets this mod's plugin replace a newer mod's. */
-    public void replace() { worker.execute(() -> check(true, true)); }
     /** The player agrees to download the agent runtime, and the updates later versions of the mod need. */
     public void agree() { worker.execute(this::saveConsent); }
 
@@ -112,25 +110,26 @@ public final class BbSetup {
             return;
         }
         consentFailed = false;
-        check(true, false);
+        check(true);
     }
 
     public boolean keepRunning() { return BbServer.keepRunning(); }
     /** Whether BB outlives the game, for every game on this computer. */
     public void keepRunning(boolean keep) throws IOException { BbServer.keepRunning(keep); }
 
-    private void check(boolean explicit, boolean replace) {
+    private void check(boolean explicit) {
+        if (view.action() == Action.UPDATE_MOD) return;
         String installed = "";
         action = Action.NONE;
         try {
+            // A second instance can upgrade this computer while the first one is still connected.
+            if (updateRequired()) return;
             if (bb == null || !healthy()) {
                 if (!explicit && System.currentTimeMillis() < retryAt) return;
                 // BB is gone, so nothing that reached it is connected any more.
                 String message = bb == null ? "Starting BB…" : "Restarting BB…";
                 bb = null;
                 BbServer.unclaim();
-                // Before any use: a newer release may have replaced this one's runtime, even one still installed.
-                if (updateRequired()) return;
                 if (BbRuntime.installed(BbServer.HOME) == null && !download(explicit)) return;
                 // Held from before its first use until the game closes, so no other game clears it away.
                 Components.use(BbServer.HOME, BbRuntime.runtime(BbServer.HOME));
@@ -156,10 +155,9 @@ public final class BbSetup {
                 for (var row : array(BbServer.cli(bb, "plugin", "list"), "plugins"))
                     if (text(row.getAsJsonObject(), "id").equals("tma")) plugin = row.getAsJsonObject();
                 if (plugin != null) installed = text(plugin, "version");
-                if (!replace && !installed.isBlank() && Components.compare(installed, version()) > 0) {
-                    retryAt = System.currentTimeMillis() + RETRY_MS;
-                    action = Action.REPLACE;
-                    publish("A newer Too Many Agents installed plugin " + installed + " in this computer's BB. Update the mod in this Minecraft installation, or use this one's plugin.", false, false);
+                if (updateRequired()) return;
+                if (Components.compare(installed, version()) > 0) {
+                    requireUpdate("Another Minecraft installed Too Many Agents " + installed + ". Update this installation to use agents.");
                     return;
                 }
                 // A BB that has only just started may not have loaded its plugins yet.
@@ -173,8 +171,7 @@ public final class BbSetup {
             }
         } catch (Components.UpdateRequired newer) {
             // A newer release replaced the runtime while this game waited to install its own.
-            action = Action.UPDATE_MOD;
-            publish(newer.getMessage(), false, false);
+            requireUpdate(newer.getMessage());
         } catch (Exception failure) {
             if (bb == null) BbServer.unclaim();
             retryAt = System.currentTimeMillis() + RETRY_MS;
@@ -202,9 +199,16 @@ public final class BbSetup {
     private boolean updateRequired() throws IOException {
         String update = updateMod();
         if (update == null) return false;
-        action = Action.UPDATE_MOD;
-        publish(update, false, false);
+        requireUpdate(update);
         return true;
+    }
+
+    private void requireUpdate(String message) {
+        if (bb != null && agents != null) agents.disconnectBb();
+        bb = null;
+        BbServer.unclaim();
+        action = Action.UPDATE_MOD;
+        publish(message, false, false);
     }
 
     /**

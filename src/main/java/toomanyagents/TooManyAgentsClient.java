@@ -164,6 +164,8 @@ public final class TooManyAgentsClient {
                 }
             }, toomanyagents.stations.Stations.PROJECT.get()));
         toomanyagents.mobs.MobRenderers.register(modBus);
+        toomanyagents.update.Updates.start(container.getModInfo(), BbServer.HOME);
+        Contained.listen(net.neoforged.neoforge.client.event.ScreenEvent.Init.Post.class, toomanyagents.ui.DownloadPrompt::title);
         toomanyagents.screens.ScreenViews.register(modBus);
         GuestLink.register();
         remote = new RemoteWorld((id, body) -> { if (agents != null) agents.bodyObserved(id, body, currentSession()); },
@@ -412,7 +414,12 @@ public final class TooManyAgentsClient {
     }
 
     private void clientTick(ClientTickEvent.Post event) {
-        DevelopmentClient.openWorld();
+        // Offer any known mod update before installing the current release's runtime.
+        var title = toomanyagents.update.Updates.tick();
+        if (title != null) {
+            toomanyagents.ui.DownloadPrompt.tickTitle(title);
+            DevelopmentClient.openWorld();
+        }
         var mc = Minecraft.getInstance();
         paused = mc.isPaused();
         TooManyAgents.paused = paused;

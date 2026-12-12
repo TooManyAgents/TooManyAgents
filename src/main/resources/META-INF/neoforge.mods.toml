@@ -1,23 +1,26 @@
 modLoader="javafml"
 loaderVersion="[4,)"
 license="MIT"
+licenseURL="https://github.com/${repository}/blob/main/LICENSE"
 issueTrackerURL="https://github.com/${repository}/issues"
 
 [[mods]]
 modId="too_many_agents"
 version="${version}"
 displayName="Too Many Agents"
-description="A local, observable Minecraft companion for coding agents."
+description="Spawn your coding agents as mobs that do work or play the game"
 displayURL="https://toomanyagents.net"
-authors="else.am"
-# 1.21.1 reads logoFile; 26.3 reads iconFile, and warns about a logoFile without it.
+authors="Else.am"
+# 1.21.1 reads logoFile. Newer versions show a separate sidebar icon and banner.
 logoFile="logo.png"
 iconFile="logo.png"
+bannerFile="banner.png"
 # Each GitHub release carries this, which NeoForge reads to show when a newer version is out.
 updateJSONURL="https://github.com/${repository}/releases/latest/download/update.json"
 
 [modproperties.too_many_agents]
 repository="${repository}"
+minecraft="${minecraft}"
 
 [[mixins]]
 config="too_many_agents.mixins.json"

@@ -26,6 +26,19 @@ def check_versions():
         raise RuntimeError(f'bb-plugin/surface/minecraft-versions.json lists {plays}, but settings.gradle.kts builds {built}: make them the same.')
 
 
+def check_sdk(manifest, built_with):
+    # BB accepts the declared SDK floor or newer in the same major. The pinned CLI reports the SDK its server provides.
+    required = manifest['devDependencies']['@get-bb/plugin-sdk']
+    provided = built_with['pluginSdkVersion']
+    if manifest['engines']['bbPluginSdk'] != '^' + required:
+        raise RuntimeError(f"The plugin's engines.bbPluginSdk must agree with its SDK pin ^{required}.")
+    if not all(re.fullmatch(r'\d+\.\d+\.\d+', version) for version in (provided, required)):
+        raise RuntimeError(f'Expected x.y.z plugin SDK versions, got {provided} and {required}.')
+    host, plugin = (tuple(map(int, version.split('.'))) for version in (provided, required))
+    if host[0] != plugin[0] or host < plugin:
+        raise RuntimeError(f"BB {built_with['bbVersion']} provides plugin SDK {provided}, but the plugin needs ^{required}. Update the BB or plugin pin before packaging.")
+
+
 def main():
     check_versions()
     # BB validates tool instructions when loading, after its bundle has built.
@@ -74,6 +87,7 @@ def main():
     # The diagram worker runs independently of BB's server bundle; build:diagram makes it self-contained.
     packages = subprocess.check_output([npm, 'ls', '--omit=dev', '--all', '--parseable'], cwd=PLUGIN, env=env, encoding='utf-8').splitlines()
     manifest = json.loads((PLUGIN / 'package.json').read_text(encoding='utf-8'))
+    check_sdk(manifest, json.loads((PLUGIN / 'dist/server.meta.json').read_text(encoding='utf-8'))['builtWith'])
     manifest['bb']['server'] = './server.js'
     manifest.pop('devDependencies', None)
     manifest.pop('scripts', None)
