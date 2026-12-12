@@ -31,7 +31,7 @@ final class ScreenMining {
         toomanyagents.Compat.swing(player, InteractionHand.MAIN_HAND);
         if (ticks++ % 4 == 0) {
             var at = mc.hitResult.getLocation();
-            mc.level.playLocalSound(at.x, at.y, at.z, SoundEvents.COPPER_HIT, SoundSource.BLOCKS, 0.25F, 0.5F, false);
+            mc.level.playLocalSound(at.x, at.y, at.z, SoundEvents.COPPER.hitSound().orElseThrow().value(), SoundSource.BLOCKS, 0.25F, 0.5F, false);
         }
         progress += player.getAbilities().instabuild ? 1 : ScreenEntity.MINED_LIKE.getDestroyProgress(player, mc.level, screen.getPos());
         if (progress >= 1) {

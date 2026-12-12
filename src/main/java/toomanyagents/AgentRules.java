@@ -129,7 +129,8 @@ public final class AgentRules {
 
     private static Flag flag(String name, /*? if >=1.21.11 {*/ GameRuleCategory /*?} else {*/ /*GameRules.Category*//*?}*/ category, boolean fallback) {
         //? if >=1.21.11 {
-        var rule = new GameRule<>(category, GameRuleType.BOOL, BoolArgumentType.bool(), GameRuleTypeVisitor::visitBoolean, Codec.BOOL,
+        var rule = new GameRule<>(category, GameRuleType.BOOL,
+            /*? if >=26.4 {*/net.minecraft.commands.arguments.BooleanArgument.INSTANCE/*?} else {*//*BoolArgumentType.bool()*//*?}*/, GameRuleTypeVisitor::visitBoolean, Codec.BOOL,
             on -> on ? 1 : 0, fallback, FeatureFlagSet.of());
         RULES.register(id(name), () -> rule);
         var flag = new Flag(name, rule, fallback);
@@ -142,7 +143,9 @@ public final class AgentRules {
     /** A number rule that takes the nearest value in its range when set to one outside it, so /gamerule shows what holds. */
     private static Number number(String name, int value, IntUnaryOperator range) {
         //? if >=1.21.11 {
-        var rule = new GameRule<>(MISC, GameRuleType.INT, IntegerArgumentType.integer(), GameRuleTypeVisitor::visitInteger, Codec.INT,
+        var rule = new GameRule<>(MISC, GameRuleType.INT,
+            /*? if >=26.4 {*/new net.minecraft.commands.arguments.IntegerArgument(net.minecraft.advancements.predicates.MinMaxBounds.Bounds.any())/*?} else {*//*IntegerArgumentType.integer()*//*?}*/,
+            GameRuleTypeVisitor::visitInteger, Codec.INT,
             number -> number, value, FeatureFlagSet.of());
         RULES.register(id(name), () -> rule);
         var number = new Number(name, rule, value, range);

@@ -31,6 +31,6 @@ final class AgentComposerScreen extends Screen {
     /** A message went, so the composer gets out of the way. */
     void sent() { onClose(); }
 
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {}
+    @Override public void extractBackground(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {}
     @Override public boolean isPauseScreen() { return false; }
 }

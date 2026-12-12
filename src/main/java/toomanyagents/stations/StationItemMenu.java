@@ -48,10 +48,10 @@ public final class StationItemMenu extends AbstractContainerMenu {
         this.valid = valid;
         this.convert = convert;
         server = !inventory.player.level().isClientSide();
-        addSlot(new Slot(input, 0, inX, slotY) {
+        addSlot(new Slot(input, 0, inX, slotY/*? if >=26.4 {*/, Slot.Section.INPUT/*?}*/) {
             @Override public boolean mayPlace(ItemStack stack) { return stack.is(Stations.STATION_ITEM.get()); }
         });
-        addSlot(new Slot(output, 0, outX, slotY) {
+        addSlot(new Slot(output, 0, outX, slotY/*? if >=26.4 {*/, Slot.Section.RESULT/*?}*/) {
             @Override public boolean mayPlace(ItemStack stack) { return false; }
             @Override public boolean mayPickup(Player player) { return stillValid(player) && !input.isEmpty(); }
             @Override public void onTake(Player player, ItemStack stack) {
@@ -61,8 +61,8 @@ public final class StationItemMenu extends AbstractContainerMenu {
             }
         });
         for (int row=0; row<3; row++) for (int col=0; col<9; col++)
-            addSlot(new Slot(inventory, 9+row*9+col, invX+col*18, invY+row*18));
-        for (int col=0; col<9; col++) addSlot(new Slot(inventory, col, invX+col*18, invY+58));
+            addSlot(new Slot(inventory, 9+row*9+col, invX+col*18, invY+row*18/*? if >=26.4 {*/, Slot.Section.INVENTORY/*?}*/));
+        for (int col=0; col<9; col++) addSlot(new Slot(inventory, col, invX+col*18, invY+58/*? if >=26.4 {*/, Slot.Section.HOTBAR/*?}*/));
     }
 
     public BlockPos pos() { return pos; }

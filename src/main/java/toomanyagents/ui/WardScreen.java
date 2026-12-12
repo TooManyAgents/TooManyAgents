@@ -48,7 +48,7 @@ public final class WardScreen extends Screen {
         area.widgets().forEach(this::addRenderableWidget);
     }
 
-    @Override public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+    @Override public void extractBackground(GuiGraphicsExtractor g/*? if <26.4 {*//*, int mouseX, int mouseY, float delta*//*?}*/) {
         extractTransparentBackground(g);
         Panel.frame(g, left, top, WIDTH, HEIGHT);
         g.text(font, title, left + 8, top + 6, Panel.INK, false);

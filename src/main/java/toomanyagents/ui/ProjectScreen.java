@@ -107,7 +107,7 @@ public final class ProjectScreen extends SettingsFormScreen {
         try{com.mojang.blaze3d.Blaze3D.openUri(new java.net.URI(url));}
         catch(java.net.URISyntaxException failure){com.mojang.logging.LogUtils.getLogger().error("Couldn't open uri '{}'",url,failure);}
         //?} else
-        //net.minecraft.util.Util.getPlatform().openUri(url);
+        //com.mojang.blaze3d.Blaze3D.openUri(url);
     }
 
     /** The dyes as inventory slots, wrapping in the control column; the chosen one sits in a slot. */
@@ -126,14 +126,14 @@ public final class ProjectScreen extends SettingsFormScreen {
                 //?} else
                 //var icon=new ItemStack(DyeItem.byColor(dye));
                 var swatch=new Button(x+i%perRow*STEP,0,STEP,20,Component.translatable("color.minecraft."+name),b->{color=name;rebuildForm();},n->n.get()){
-                    @Override protected void /*? if >=26.1 {*/extractContents/*?} else {*//*renderWidget*//*?}*/(GuiGraphicsExtractor g,int mx,int my,float delta){
+                    @Override protected void /*? if >=26.1 {*/extractContents/*?} else {*//*renderWidget*//*?}*/(GuiGraphicsExtractor g/*? if <26.4 {*//*,int mx,int my,float delta*//*?}*/){
                         int x0=getX()+(getWidth()-16)/2,y0=getY()+2;
                         if(color.equals(name))Panel.slot(g,x0,y0);
                         g.item(icon,x0,y0);
                         //? if >=1.21.6 {
-                        if(isHoveredOrFocused())g.fill(x0,y0,x0+16,y0+16,0x80FFFFFF);
+                        if(isHighlighted())g.fill(x0,y0,x0+16,y0+16,0x80FFFFFF);
                         //?} else
-                        //if(isHoveredOrFocused())g.fillGradient(net.minecraft.client.renderer.rendertype.RenderType.guiOverlay(),x0,y0,x0+16,y0+16,0x80FFFFFF,0x80FFFFFF,0);
+                        //if(isHighlighted())g.fillGradient(net.minecraft.client.renderer.rendertype.RenderType.guiOverlay(),x0,y0,x0+16,y0+16,0x80FFFFFF,0x80FFFFFF,0);
                     }
                 };
                 swatch.setTooltip(Tooltip.create(swatch.getMessage()));

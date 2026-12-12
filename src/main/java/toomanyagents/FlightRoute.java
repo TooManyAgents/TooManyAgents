@@ -288,8 +288,8 @@ final class FlightRoute {
             long cube = node.cube;
             int size = node.size, ox = BlockPos.getX(cube), oy = BlockPos.getY(cube), oz = BlockPos.getZ(cube);
             // The point in this cube nearest the goal.
-            int cx = Mth.clamp(Mth.floor(goal.x), ox, ox + size - 1), cy = Mth.clamp(Mth.floor(goal.y), oy, oy + size - 1),
-                cz = Mth.clamp(Mth.floor(goal.z), oz, oz + size - 1);
+            int cx = Math.clamp(Mth.floor(goal.x), ox, ox + size - 1), cy = Math.clamp(Mth.floor(goal.y), oy, oy + size - 1),
+                cz = Math.clamp(Mth.floor(goal.z), oz, oz + size - 1);
             double left = at(cx, cy, cz).distanceTo(goal);
             if (left < closestLeft) { closestLeft = left; closest = node; closestPoint = BlockPos.asLong(cx, cy, cz); }
             long end = goals.getOrDefault(cube, Long.MIN_VALUE);
@@ -349,8 +349,8 @@ final class FlightRoute {
                 var next = node(key, other);
                 if (next.searched) continue;
                 leave[axis] = sign > 0 ? origin[axis] + size - 1 : origin[axis];
-                leave[u] = Mth.clamp(entered[u], ulo, uhi);
-                leave[v] = Mth.clamp(entered[v], vlo, vhi);
+                leave[u] = Math.clamp(entered[u], ulo, uhi);
+                leave[v] = Math.clamp(entered[v], vlo, vhi);
                 double cost = node.cost + pace.time(leave[0] - entered[0], leave[1] - entered[1], leave[2] - entered[2]) + pace.time(axis == 0 ? sign : 0, axis == 1 ? sign : 0, axis == 2 ? sign : 0);
                 if (cost >= next.cost) continue;
                 int ex = leave[0] + (axis == 0 ? sign : 0), ey = leave[1] + (axis == 1 ? sign : 0), ez = leave[2] + (axis == 2 ? sign : 0);
@@ -416,7 +416,7 @@ final class FlightRoute {
     private boolean beside(Vec3 position) { return sides(Mth.floor(position.x), Mth.floor(position.y), Mth.floor(position.z)) != 0; }
 
     // The least move off centre within the room there is, or halfway if two sides leave none.
-    private static double offset(double low, double high) { return low > high ? (low + high) / 2 : Mth.clamp(0, low, high); }
+    private static double offset(double low, double high) { return low > high ? (low + high) / 2 : Math.clamp(0, low, high); }
 
     // How far off its cell's centre the body may stand at a route point beside a door, ladder or the like, as
     // {least x, most x, least z, most z}; null for any other point.

@@ -190,7 +190,7 @@ public final class StationBlockEntity extends BlockEntity {
     //@Override public void removeComponentsFromTag(CompoundTag tag) { tag.remove("station"); tag.remove("owner"); }
 
     /** Every client gets only what every player sees; its owner's client reads the rest from the world info. */
-    @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+    @Override public CompoundTag getUpdateTag(/*? if >=26.4 {*/net.minecraft.core.HolderGetter.Provider/*?} else {*//*HolderLookup.Provider*//*?}*/ registries) {
         var tag = new CompoundTag();
         Station.CODEC.encodeStart(NbtOps.INSTANCE, station.shown()).ifSuccess(value -> tag.put("station", value));
         tag.putString("projectColor", projectColor);

@@ -231,7 +231,9 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
 
     // --- drawing
 
-    @Override public void /*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    @Override public void /*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(GuiGraphicsExtractor g/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {
+        //? if >=26.4
+        int mouseX = g.mouseX(), mouseY = g.mouseY();
         long now = System.currentTimeMillis();
         float dt = frameMs == 0 ? 0 : Math.min(100, now - frameMs);
         frameMs = now;
@@ -694,6 +696,6 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
     private static String text(JsonObject object, String key) { return AgentModels.text(object, key); }
 
     @Override public boolean isPauseScreen() { return false; }
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {}
+    @Override public void extractBackground(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {}
     @Override public void onClose() { minecraft.gui.setScreen(parent); }
 }

@@ -9,7 +9,8 @@ import net.minecraft.core.particles.ColorParticleOption;
 //? if >=26.3
 import net.minecraft.util.RandomSource;
 import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
+//? if <26.4
+//import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
 import toomanyagents.stations.Stations;
 
 /**
@@ -37,10 +38,17 @@ public final class SpawnStar extends GlowParticle {
     }
 
     public static void register(IEventBus modBus) {
-        modBus.addListener((RegisterParticleProvidersEvent event) -> {
+        //? if >=26.4 {
+        var providers = net.neoforged.neoforge.client.registries.DependentDeferredRegister.createParticleProviders("too_many_agents");
+        providers.registerSpriteRegistration(Stations.SPAWN_SPARK, sprites -> new Provider(sprites, 2, 3));
+        providers.registerSpriteRegistration(Stations.SPAWN_STAR, sprites -> new Provider(sprites, 10, 8));
+        providers.register(modBus);
+        //?} else {
+        /*modBus.addListener((RegisterParticleProvidersEvent event) -> {
             event.registerSpriteSet(Stations.SPAWN_SPARK.get(), sprites -> new Provider(sprites, 2, 3));
             event.registerSpriteSet(Stations.SPAWN_STAR.get(), sprites -> new Provider(sprites, 10, 8));
         });
+        *///?}
     }
 
     /** Stars that shine for shining ticks, and up to spread more, before they crumble. */

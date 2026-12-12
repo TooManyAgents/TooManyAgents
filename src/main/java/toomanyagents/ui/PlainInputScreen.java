@@ -24,7 +24,7 @@ abstract class PlainInputScreen extends Screen {
     public boolean mouseClicked(double x, double y, int button) { return super.mouseClicked(click(x, y, button), false); }
     public boolean mouseDragged(double x, double y, int button, double dx, double dy) { return super.mouseDragged(click(x, y, button), dx, dy); }
     public boolean mouseReleased(double x, double y, int button) { return super.mouseReleased(click(x, y, button)); }
-    public boolean keyPressed(int key, int keycode, int modifiers) { return super.keyPressed(new KeyEvent(key, keycode, modifiers)); }
+    public boolean keyPressed(int key, int keycode, int modifiers) { return super.keyPressed(new KeyEvent(key, keycode, modifiers/*? if >=26.4 {*/, false/*?}*/)); }
 
     private static MouseButtonEvent click(double x, double y, int button) { return new MouseButtonEvent(x, y, new MouseButtonInfo(button, 0)); }
     //?}

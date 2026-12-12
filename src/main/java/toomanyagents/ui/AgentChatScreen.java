@@ -889,8 +889,8 @@ public final class AgentChatScreen extends PlainInputScreen {
     @Override public void removed() { chatImages.close(); queue().close(); if (sideChat != null) sideChat.removed(); }
     public static JsonObject imageResources() { return ChatImages.resources(); }
 
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        if (!docked() && side == null) super.extractBackground(graphics, mouseX, mouseY, partialTick);
+    @Override public void extractBackground(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {
+        if (!docked() && side == null) super.extractBackground(graphics/*? if <26.4 {*//*, mouseX, mouseY, partialTick*//*?}*/);
     }
 
     @Override protected void setInitialFocus() {}
@@ -1912,10 +1912,10 @@ public final class AgentChatScreen extends PlainInputScreen {
         var button=addWidget(new Button(left+8+inset,0,labelWidth,LINE_HEIGHT,
             Component.literal(label),b->action.run(),narration->narration.get()) {
             //? if >=26.1 {
-            @Override protected void extractContents(GuiGraphicsExtractor graphics,int mouseX,int mouseY,float partialTick) {
+            @Override protected void extractContents(GuiGraphicsExtractor graphics/*? if <26.4 {*//*,int mouseX,int mouseY,float partialTick*//*?}*/) {
             //?} else
             //@Override protected void renderWidget(GuiGraphicsExtractor graphics,int mouseX,int mouseY,float partialTick) {
-                int color=isHoveredOrFocused()?0xFFEEEEEE:0xFF999999;
+                int color=isHighlighted()?0xFFEEEEEE:0xFF999999;
                 graphics.text(font,font.plainSubstrByWidth(getMessage().getString(),getWidth()),getX(),getY(),color, ChatFont.shadow(font));
             }
         });
@@ -2367,10 +2367,10 @@ public final class AgentChatScreen extends PlainInputScreen {
         var button = addWidget(new Button(left + 8 + inset, 0, Math.max(1, font.width(fitted.plain()) + font.width(" ▾")), LINE_HEIGHT,
             Component.literal(title.plain()), b -> toggle.run(), narration -> narration.get()) {
             //? if >=26.1 {
-            @Override protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            @Override protected void extractContents(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {
             //?} else
             //@Override protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-                boolean hot = isHoveredOrFocused();
+                boolean hot = isHighlighted();
                 int tint = hot ? TIMELINE_HOVER : color;
                 var text = titleText(fitted, tint, true).append(Component.literal(open ? " ▾" : hot ? " ▸" : "").withStyle(style -> style.withColor(tint)));
                 if (!shimmer || !working() || fitted.verb().isEmpty()) { graphics.text(font, text, getX(), getY(), Draw.ink(tint), ChatFont.shadow(font)); return; }
@@ -2610,9 +2610,11 @@ public final class AgentChatScreen extends PlainInputScreen {
             *///?}
 
             //? if >=26.1 {
-            @Override protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            @Override protected void extractContents(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {
             //?} else
             //@Override protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+                //? if >=26.4
+                int mouseX = graphics.mouseX(), mouseY = graphics.mouseY();
                 int x0 = getX(), y0 = getY(), x1 = x0 + getWidth(), y1 = y0 + getHeight();
                 graphics.fill(x0, y0, x1, y1, 0x556D98D4);
                 var image = chatImages.get("draft", path);
@@ -2635,7 +2637,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         requests().render(graphics,left+4,left+contentWidth-4,stackTop+queueHeight+(queueHeight>0?4:0),mouseX,mouseY);
         for(var button:attachmentControls) {
             button.active=!sending && activeAgent() && backendAvailable();
-            button./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics,mouseX,mouseY,partialTick);
+            button./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics/*? if <26.4 {*//*,mouseX,mouseY,partialTick*//*?}*/);
         }
     }
 
@@ -2782,7 +2784,9 @@ public final class AgentChatScreen extends PlainInputScreen {
 
     //? if >=26.1 {
     // Widgets set their tooltips on the graphics they draw with, so a chat docked in a panel keeps them in its own coordinates.
-    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    @Override public void extractRenderState(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {
+        //? if >=26.4
+        int mouseX = graphics.mouseX(), mouseY = graphics.mouseY(); float partialTick = graphics.partialTicks();
         renderChat(graphics, mouseX, mouseY, partialTick);
     }
     //?} else {
@@ -2817,7 +2821,7 @@ public final class AgentChatScreen extends PlainInputScreen {
 
     private void renderChat(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         if (composerOnly()) {
-            super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics, mouseX, mouseY, partialTick);
+            super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics/*? if <26.4 {*//*, mouseX, mouseY, partialTick*//*?}*/);
             // Backed as dark as vanilla chat, so the identity and settings read over a bright world.
             float scale = InventoryAgents.panelScale();
             graphics.pose().pushMatrix();
@@ -2834,7 +2838,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             return;
         }
         positionDisclosures();
-        super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics, mouseX, mouseY, partialTick);
+        super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics/*? if <26.4 {*//*, mouseX, mouseY, partialTick*//*?}*/);
         renderHeader(graphics, mouseX, mouseY);
         graphics.enableScissor(left + 4, transcriptTop + 4, left + contentWidth - 8, transcriptBottom - 4);
         for(var bubble:messageBubbles) {
@@ -2875,7 +2879,7 @@ public final class AgentChatScreen extends PlainInputScreen {
                 if (y >= transcriptTop + 4 && y + font.lineHeight <= transcriptBottom - 4) seenReply = Math.max(seenReply, lines.get(i).replyVersion());
             }
         }
-        for(var entry:disclosures)if(entry.button().visible)entry.button()./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics,mouseX,mouseY,partialTick);
+        for(var entry:disclosures)if(entry.button().visible)entry.button()./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics/*? if <26.4 {*//*,mouseX,mouseY,partialTick*//*?}*/);
         String actionTooltip=renderMessageActions(graphics,mouseX,mouseY);
         graphics.disableScissor();
         if(!actionTooltip.isEmpty())renderTooltip(graphics,List.of(Component.literal(actionTooltip).getVisualOrderText()),mouseX,mouseY);
@@ -3133,7 +3137,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             paste();
             return true;
         }
-        if(/*? if >=1.21.9 {*/new KeyEvent(key, scanCode, modifiers).isCopy()/*?} else {*//*isCopy(key)*//*?}*/ && hasSelection()) {
+        if(/*? if >=1.21.9 {*/new KeyEvent(key, scanCode, modifiers/*? if >=26.4 {*/, false/*?}*/).isCopy()/*?} else {*//*isCopy(key)*//*?}*/ && hasSelection()) {
             minecraft.keyboardHandler.setClipboard(selectedText());
             return true;
         }

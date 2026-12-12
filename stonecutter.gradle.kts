@@ -4,27 +4,28 @@ plugins {
 
 // The target src/ is currently written for. Switch with tools/build "Set active project to 1.21.1",
 // and back with tools/build "Reset active project" before committing.
-stonecutter active "26.3"
+stonecutter active "26.4"
 
 stonecutter parameters {
     // Applies the ["version"] sections of stonecutter.properties.toml.
     properties { tags(current.project) }
 
     // Names Minecraft or NeoForge changed one for one, so sources carry no condition for them. Each applies from the
-    // version that changed it, in Java sources only. Sources use the 26.3 names and older targets get the old ones back.
+    // version that changed it, in Java sources only. Sources use the 26.4 names and older targets get the old ones back.
     replacements {
         // A whole word, which also covers the class names in mixin descriptors.
         fun renamed(since: String, old: String, new: String) = regex(current.parsed >= since) {
             replace("\\b$old\\b", new, "\\b$new\\b", old)
             include("**/*.java")
         }
-        // A class or package that moved, dotted in code and slashed in mixin descriptors.
-        fun moved(since: String, old: String, new: String) = regex(current.parsed >= since) {
+        // A class or package in new's place while applies, else in old's, dotted in code and slashed in mixin descriptors.
+        fun placed(applies: Boolean, old: String, new: String) = regex(applies) {
             fun pattern(name: String) = name.split('.').let { it[0] + "([./])" + it.drop(1).joinToString("\\1") } + "(?!\\w)"
             fun value(name: String) = name.split('.').let { it[0] + "$1" + it.drop(1).joinToString("$1") }
             replace(pattern(old), value(new), pattern(new), value(old))
             include("**/*.java")
         }
+        fun moved(since: String, old: String, new: String) = placed(current.parsed >= since, old, new)
         // A method, matched with its opening parenthesis.
         fun method(since: String, old: String, new: String) = regex(current.parsed >= since) {
             replace("\\b$old\\(", "$new(", "\\b$new\\(", "$old(")
@@ -60,9 +61,9 @@ stonecutter parameters {
         method("1.21.11", "canInteractWithBlock", "isWithinBlockInteractionRange")
         method("1.21.11", "canInteractWithEntity", "isWithinEntityInteractionRange")
         renamed("1.21.11", "ResourceLocation", "Identifier")
-        // ResourceKey's, the only argumentless location() the mod calls.
+        // ResourceKey's; a TagKey, always named tag, keeps its location().
         regex(current.parsed >= "1.21.11") {
-            replace("\\.location\\(\\)", ".identifier()", "\\.identifier\\(\\)", ".location()")
+            replace("(?<!\\btag)\\.location\\(\\)", ".identifier()", "\\.identifier\\(\\)", ".location()")
             include("**/*.java")
         }
         moved("1.21.11", "net.minecraft.client.renderer.RenderType", "net.minecraft.client.renderer.rendertype.RenderType")
@@ -96,7 +97,6 @@ stonecutter parameters {
         renamed("26.1", "DANGER_POWDER_SNOW", "ON_TOP_OF_POWDER_SNOW")
         renamed("26.1", "DANGER_FIRE", "FIRE_IN_NEIGHBOR")
         renamed("26.1", "DANGER_OTHER", "DAMAGING_IN_NEIGHBOR")
-        renamed("26.1", "DANGER_TRAPDOOR", "ON_TOP_OF_TRAPDOOR")
         // A system message, called straight on getChat(); the four-argument addMessage keeps its name. Only the method
         // is matched, as the getChat() swap below matches the call before it.
         swap("26.1", "(?<=getChat\\(\\))\\.addMessage\\(", ".addMessage(", "\\.addClientSystemMessage\\(", ".addClientSystemMessage(")
@@ -137,6 +137,29 @@ stonecutter parameters {
         moved("26.3", "net.neoforged.neoforge.common.util.TriState", "net.minecraft.util.TriState")
         moved("26.3", "net.minecraft.world.entity.npc.VillagerProfession", "net.minecraft.world.entity.npc.villager.VillagerProfession")
         moved("26.3", "net.minecraft.world.entity.animal.Sheep", "net.minecraft.world.entity.animal.sheep.Sheep")
+        renamed("26.4", "RegisterGuiLayersEvent", "RegisterHudLayersEvent")
+        renamed("26.4", "VanillaGuiLayers", "VanillaHudLayers")
+        renamed("26.4", "RenderGuiEvent", "RenderHudEvent")
+        renamed("26.4", "RenderGuiLayerEvent", "RenderHudLayerEvent")
+        // A block's sounds, now a registry entry named by its key.
+        moved("26.4", "net.minecraft.world.level.block.SoundType", "net.minecraft.world.level.block.sounds.BlockSoundSets")
+        swap("26.4", "\\bSoundType\\.(?=[A-Z])", "SoundType.", "\\bBlockSoundSets\\.(?=[A-Z])", "BlockSoundSets.")
+        method("26.4", "isHurt", "canHealNaturally")
+        method("26.4", "isHoveredOrFocused", "isHighlighted")
+        renamed("26.4", "PlaceOnWaterBlockItem", "PlaceOnFluidBlockItem")
+        renamed("26.4", "EquipmentDispenseItemBehavior", "EquipDispenseBehavior")
+        moved("26.4", "net.minecraft.client.renderer.RenderPipelines", "net.minecraft.client.renderer.pipeline.RenderPipelines")
+        // In renderpearl only from 26.3 until 26.4 moved it back.
+        placed(current.parsed < "26.3" || current.parsed >= "26.4", "com.mojang.renderpearl.api.pipeline.RenderPipeline",
+            "com.mojang.blaze3d.pipeline.RenderPipeline")
+        // A block's sound, now one of its sound set's.
+        for ((set, kind) in listOf("COPPER" to "break", "COPPER" to "hit", "COPPER" to "place", "AMETHYST_BLOCK" to "hit",
+            "AMETHYST_CLUSTER" to "break"))
+            swap("26.4", "\\bSoundEvents\\.${set}_${kind.uppercase()}\\b", "SoundEvents.${set}_${kind.uppercase()}",
+                "\\bSoundEvents\\.$set\\.${kind}Sound\\(\\)\\.orElseThrow\\(\\)\\.value\\(\\)", "SoundEvents.$set.${kind}Sound().orElseThrow().value()")
+        // NeoForge's common tags that name both a block and an item tag.
+        swap("26.4", "\\bTags\\.Blocks\\.(ORES|GRAVELS|SANDSTONE_BLOCKS|END_STONES)\\b", "Tags.Blocks.$1",
+            "\\bTags\\.BlockItems\\.(ORES|GRAVELS|SANDSTONE_BLOCKS|END_STONES)\\.block\\(\\)", "Tags.BlockItems.$1.block()")
     }
 }
 

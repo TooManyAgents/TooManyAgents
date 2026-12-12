@@ -12,7 +12,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
-import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.MapColor;
@@ -39,7 +39,7 @@ public final class Wards extends SavedTag {
     public static final DeferredBlock<GuardianWardBlock> GUARDIAN_WARD = BLOCKS.registerBlock("guardian_ward", GuardianWardBlock::new,
         /*? if >=1.21.2 {*/ () -> /*?}*/ BlockBehaviour.Properties.of()
         .noOcclusion().lightLevel(state -> state.getValue(GuardianWardBlock.ACTIVE) ? 7 : 0)
-        .mapColor(MapColor.QUARTZ).requiresCorrectToolForDrops().strength(3.0F, 3_600_000F).sound(SoundType.CHAIN)
+        .mapColor(MapColor.QUARTZ).requiresCorrectToolForDrops().strength(3.0F, 3_600_000F).sound(BlockSoundSets.CHAIN)
         .pushReaction(PushReaction.IMMOVEABLE));
     public static final DeferredItem<BlockItem> GUARDIAN_WARD_ITEM = ITEMS.registerSimpleBlockItem(GUARDIAN_WARD);
 

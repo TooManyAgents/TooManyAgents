@@ -42,8 +42,8 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
         int previousTop = topPos;
         boolean wasScrollable = inventoryPositioned && previousHeight < imageHeight + 30;
         super.init();
-        topPos = scrollable() ? clampTop(wasScrollable ? previousTop : minimumTop())
-            : (height - imageHeight) / 2;
+        // The panel starts centred, as super.init places it.
+        if (scrollable()) movePanel(clampTop(wasScrollable ? previousTop : minimumTop()));
         inventoryPositioned = true;
         previousHeight = height;
     }
@@ -58,11 +58,11 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
 
     // Under the carried item, which the screen draws after its contents.
     //? if >=26.1 {
-    @Override public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        super.extractContents(graphics, mouseX, mouseY, partialTick);
+    @Override public void extractContents(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {
+        super.extractContents(graphics/*? if <26.4 {*//*, mouseX, mouseY, partialTick*//*?}*/);
     //?} else {
     /*@Override public void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        renderTransparentBackground(graphics);
+        extractTransparentBackground(graphics);
         super.render(graphics, mouseX, mouseY, partialTick);
     *///?}
         renderVitals(graphics);
@@ -73,8 +73,8 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
     }
 
     //? if >=26.1 {
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        super.extractBackground(graphics, mouseX, mouseY, partialTick);
+    @Override public void extractBackground(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {
+        super.extractBackground(graphics/*? if <26.4 {*//*, mouseX, mouseY, partialTick*//*?}*/);
     //?} else {
     /*@Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         renderBg(graphics, partialTick, mouseX, mouseY);
@@ -88,7 +88,7 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
         graphics.fill(leftPos + 97, topPos + 89, leftPos + 169, topPos + 107, 0xFFC6C6C6);
     }
 
-    @Override protected void /*? if >=26.1 {*/extractLabels/*?} else {*//*renderLabels*//*?}*/(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+    @Override protected void /*? if >=26.1 {*/extractLabels/*?} else {*//*renderLabels*//*?}*/(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY*//*?}*/) {
         graphics.text(font, font.plainSubstrByWidth(title.getString(), imageWidth - 16), 8, 6, 0xFF404040, false);
         graphics.text(font, playerInventoryTitle, 8, AgentInventoryMenu.PLAYER_Y + 3, 0xFF404040, false);
     }
@@ -123,9 +123,17 @@ public final class AgentInventoryScreen extends AbstractContainerScreen<AgentInv
     private int minimumTop() { return height - imageHeight - 8; }
     private int clampTop(int y) { return Math.max(minimumTop(), Math.min(22, y)); }
 
+    /** Moves the panel, and the slots, which are widgets placed where it was. */
+    private void movePanel(int top) {
+        if (top == topPos) return;
+        topPos = top;
+        //? if >=26.4
+        updateSlotWidgets();
+    }
+
     @Override public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         if (scrollable() && x >= leftPos && x < leftPos + imageWidth && vertical != 0) {
-            topPos = clampTop(topPos + (int)Math.round(vertical * 18));
+            movePanel(clampTop(topPos + (int)Math.round(vertical * 18)));
             return true;
         }
         return super.mouseScrolled(x, y, horizontal, vertical);

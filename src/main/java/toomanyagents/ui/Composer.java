@@ -575,7 +575,7 @@ final class Composer {
             var chat = input.font();
             graphics.text(chat, chat.plainSubstrByWidth(prompt, sendX - 8 - x), x, barY0 + 6, DIM, false);
         }
-        if (focused() || !input.getValue().isEmpty()) input./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics, mouseX, mouseY, partial);
+        if (focused() || !input.getValue().isEmpty()) input./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics/*? if <26.4 {*//*, mouseX, mouseY, partial*//*?}*/);
         hits.add(new Hit(textX - 2, barY0, sendX - 4, barY1, this::close, null));
         if (!send.isEmpty()) {
             if (sendReady) {

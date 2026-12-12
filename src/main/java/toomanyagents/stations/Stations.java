@@ -21,7 +21,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.sounds.BlockSoundSets;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.MapColor;
@@ -51,11 +51,11 @@ public final class Stations {
 
     public static final DeferredBlock<StationBlock> STATION = BLOCKS.registerBlock("station", StationBlock::new, /*? if >=1.21.2 {*/ () -> /*?}*/ BlockBehaviour.Properties.of()
         .noOcclusion().lightLevel(state -> state.getValue(StationBlock.STATUS) == StationBlock.Status.OCCUPIED ? 7 : 0)
-        .mapColor(MapColor.STONE).requiresCorrectToolForDrops().strength(3.0F, 3_600_000F).sound(SoundType.STONE)
+        .mapColor(MapColor.STONE).requiresCorrectToolForDrops().strength(3.0F, 3_600_000F).sound(BlockSoundSets.STONE)
         .pushReaction(PushReaction.IMMOVEABLE));
     public static final DeferredBlock<ProjectBlock> PROJECT = BLOCKS.registerBlock("project_block", ProjectBlock::new, /*? if >=1.21.2 {*/ () -> /*?}*/ BlockBehaviour.Properties.of()
         .noOcclusion().lightLevel(state -> state.getValue(ProjectBlock.LINKED) ? 7 : 0)
-        .mapColor(MapColor.STONE).requiresCorrectToolForDrops().strength(3.0F, 6.0F).sound(SoundType.STONE));
+        .mapColor(MapColor.STONE).requiresCorrectToolForDrops().strength(3.0F, 6.0F).sound(BlockSoundSets.STONE));
     //? if >=1.21.2 {
     public static final DeferredItem<StationItem> STATION_ITEM = ITEMS.registerItem("station", properties -> new StationItem(STATION.get(), properties), Item.Properties::useBlockDescriptionPrefix);
     //?} else

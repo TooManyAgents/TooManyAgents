@@ -34,7 +34,7 @@ public final class AgentWorkspaceScreen extends Screen {
     public void setFileDropHandler(Consumer<List<Path>> handler) { fileDropHandler = handler; }
 
     /** The world blurs behind the workspace, by Minecraft's own menu blur setting, then darkens. */
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    @Override public void extractBackground(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {
         //? if >=26.1 {
         extractBlurredBackground(graphics);
         //?} else

@@ -20,9 +20,8 @@ public final class ContainedDraw {
     private ContainedDraw() {}
 
     public static void register() {
-        //? if >=26.3 {
-        // Every frame draws the GUI with fresh graphics, so a failure's clip ends with its frame.
-        //?} else {
+        // Since 26.3 every frame draws the GUI with fresh graphics, so a failure's clip ends with its frame.
+        //? if <26.3 {
         /*// A new frame starts unclipped and untinted after any failure, whichever listener or panel it was in.
         Contained.listen(RenderFrameEvent.Pre.class, event -> {
             if (seen == Contained.failures()) return;

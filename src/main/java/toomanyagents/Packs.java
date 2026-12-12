@@ -639,12 +639,17 @@ final class Packs {
             try {
                 var generator = stem.getValue().generator();
                 generator.validate();
-                //? if >=26.3 {
-                var noises = registries.lookupOrThrow(Registries.NOISE);
+                //? if >=26.4 {
+                var type = stem.getValue().type().value();
+                var random = RandomState.createForGenerator(registries.lookupOrThrow(Registries.NOISE), seed, generator,
+                    net.minecraft.world.level.LevelHeightAccessor.create(type.minY(), type.height()));
+                generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, seed);
+                //?} else if >=26.3 {
+                /*var noises = registries.lookupOrThrow(Registries.NOISE);
                 var random = generator instanceof NoiseBasedChunkGenerator noise ? RandomState.create(noises, seed, noise.generatorSettings().value())
                     : RandomState.create(noises, seed, false, Blocks.STONE.defaultBlockState(), 63, NoiseRouterData.none());
                 generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), random, seed);
-                //?} else {
+                *///?} else {
                 /*var settings = generator instanceof NoiseBasedChunkGenerator noise ? noise.generatorSettings().value() : NoiseGeneratorSettings.dummy();
                 generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), RandomState.create(settings, registries.lookupOrThrow(Registries.NOISE), seed), seed);
                 *///?}

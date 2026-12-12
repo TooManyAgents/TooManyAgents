@@ -21,12 +21,17 @@ import org.joml.Matrix3x2f;
 //@Mixin(GameRenderer.class)
 abstract class GameRendererScreenFailureMixin {
     //? if >=26.3 {
-    @WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/neoforged/neoforge/client/ClientHooks;extractScreen(Lnet/minecraft/client/gui/screens/Screen;Ljava/util/Stack;Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V"), require = 0)
+    //? if >=26.4 {
+    @WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/neoforged/neoforge/client/ClientHooks;extractScreen(Lnet/minecraft/client/gui/screens/Screen;Ljava/util/Stack;Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V"), require = 0)
+    private void closeOwnScreenThatFailedToDraw(Screen screen, Stack<Screen> layers, GuiGraphicsExtractor graphics, Operation<Void> original) {
+    //?} else {
+    /*@WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/neoforged/neoforge/client/ClientHooks;extractScreen(Lnet/minecraft/client/gui/screens/Screen;Ljava/util/Stack;Lnet/minecraft/client/gui/GuiGraphicsExtractor;IIF)V"), require = 0)
     private void closeOwnScreenThatFailedToDraw(Screen screen, Stack<Screen> layers, GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, Operation<Void> original) {
+    *///?}
         // The rest of the frame draws with these graphics, so a failure must not leave its transforms or clips on them.
         var pose = new Matrix3x2f(graphics.pose());
         var clip = graphics.peekScissorStack();
-        try { original.call(screen, layers, graphics, mouseX, mouseY, partialTick); }
+        try { original.call(screen, layers, graphics/*? if <26.4 {*//*, mouseX, mouseY, partialTick*//*?}*/); }
         catch (RuntimeException failure) {
             if (!ScreenFailures.closed("drawing", failure)) throw failure;
             graphics.pose().clear().set(pose);

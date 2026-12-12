@@ -5,10 +5,8 @@ import java.awt.Cursor;
 import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.sounds.SoundEvents;
 import toomanyagents.ui.Draw;
 //? if >=26.3 {
 import com.mojang.blaze3d.platform.cursor.CursorTypes;
@@ -81,12 +79,14 @@ public final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
     }
 
     /** Dimmed but not blurred, like a container's. */
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    @Override public void extractBackground(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {
         extractTransparentBackground(graphics);
     }
 
-    @Override public void /*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics, mouseX, mouseY, partialTick);
+    @Override public void /*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {
+        //? if >=26.4
+        int mouseX = graphics.mouseX(), mouseY = graphics.mouseY();
+        super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics/*? if <26.4 {*//*, mouseX, mouseY, partialTick*//*?}*/);
         panel(graphics);
         graphics.text(font, ScreenView.fit(title.getString(), t -> font.width(t) <= right - left - 2 * PAD - 2), left + PAD + 1, top + 6, 0xFF404040, false);
         graphics.fill(wellLeft + 1, wellTop + 1, wellRight - 1, wellBottom - 1, ScreenRenderer.SURFACE);
@@ -120,8 +120,8 @@ public final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         if (tip != null) graphics.setTooltipForNextFrame(font, Component.literal(tip), mouseX, mouseY);
 
         var window = Minecraft.getInstance().getWindow();
-        var mouse = Minecraft.getInstance().mouseHandler;
-        double guiX = mouse.xpos() * width / window.getScreenWidth(), guiY = mouse.ypos() * height / window.getScreenHeight();
+        var client = Minecraft.getInstance();
+        double guiX = client.mouseHandler.xpos * width / window.getScreenWidth(), guiY = client.mouseHandler.ypos * height / window.getScreenHeight();
         double[] at = page(guiX, guiY);
         int shape = swatch(guiX, guiY) >= 0 ? Cursor.HAND_CURSOR : view.onPage(at[0], at[1]) ? ScreenInput.cursorShape(view) : Cursor.DEFAULT_CURSOR;
         //? if >=26.3 {
@@ -281,7 +281,7 @@ public final class ScreenGui extends net.minecraft.client.gui.screens.Screen {
         var part = ScreenInput.pointerLocked() ? null : part(x, y);
         if (part == null || button != InputConstants.MOUSE_BUTTON_LEFT || part != ScreenView.Part.ADDRESS && !ScreenBezel.enabled(view, part)) return false;
         if (part != ScreenView.Part.ADDRESS)
-            Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1));
+            toomanyagents.ui.UiSound.click();
         ScreenInput.press(view, part);
         return true;
     }

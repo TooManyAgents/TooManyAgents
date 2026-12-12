@@ -256,7 +256,10 @@ final class PackChecks {
         final Set<Identifier> functions = new HashSet<>(), lootIds = new HashSet<>(), advancements = new HashSet<>();
         final Map<String, Set<Identifier>> tags = new HashMap<>();
         Set<Identifier> listedModifiers;
-        com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher;
+        //? if >=26.4 {
+        net.minecraft.commands.ParseBox dispatcher;
+        //?} else
+        //com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher;
 
         Checker(MinecraftServer server, List<Data> data, Findings findings) {
             this.server = server; this.data = data; this.findings = findings;
@@ -308,8 +311,8 @@ final class PackChecks {
                     var advancement = parsed.getOrThrow();
                     if (advancement.isEmpty()) return;
                     var reporter = new ProblemReporter.Collector();
-                    advancement.get().validate(reporter, server.reloadableRegistries().lookup());
-                    if (!reporter.isEmpty()) findings.warn(path, reporter.getReport());
+                    advancement.get().validate(reporter/*? if <26.4 {*//*, server.reloadableRegistries().lookup()*//*?}*/);
+                    if (/*? if >=26.4 {*/reporter.hasAnyProblems()/*?} else {*//*!reporter.isEmpty()*//*?}*/) findings.warn(path, reporter.getReport());
                     var parent = advancement.get().parent();
                     //?} else {
                     /*var parsed = Advancement.CONDITIONAL_CODEC.parse(ops, strict(file));
@@ -330,13 +333,25 @@ final class PackChecks {
                     live(path, server -> server.getAdvancements().get(id) != null);
                 }
                 case FUNCTION -> {
-                    //? if >=26.3 {
-                    var source = Commands.createCompilationContext(server.getFunctionCompilationPermissions());
-                    //?} else {
+                    //? if >=26.4 {
+                    // As the reload compiles a function: its arguments are checked once it has parsed.
+                    var features = server.getWorldData().enabledFeatures();
+                    var checks = new net.minecraft.commands.arguments.ValidationWrapper.Provider.Collecting();
+                    var context = new net.minecraft.commands.ParseContext.Simple(server.getFunctionCompilationPermissions(),
+                        tolerant(registries).filterFeatures(features), features, checks);
+                    CommandFunction.fromLines(id, function -> input -> dispatcher().parse(input, context).unpack(), file.file().text().lines().toList());
+                    var problems = new ProblemReporter.Collector();
+                    checks.validateAll(problems);
+                    if (problems.hasErrors()) { findings.error(path, problems.getReport()); return; }
+                    //?} else if >=26.3 {
+                    /*var source = Commands.createCompilationContext(server.getFunctionCompilationPermissions());
+                    *///?} else {
                     /*var source = new CommandSourceStack(CommandSource.NULL, Vec3.ZERO, Vec2.ZERO, null, server.getFunctionCompilationLevel(), "",
                         CommonComponents.EMPTY, null, null);
                     *///?}
-                    CommandFunction.fromLines(id, dispatcher(), source, file.file().text().lines().toList());
+                    //? if <26.4 {
+                    /*CommandFunction.fromLines(id, dispatcher(), source, file.file().text().lines().toList());
+                    *///?}
                     live(path, server -> server.getFunctions().get(id).isPresent());
                 }
                 case STRUCTURE -> {
@@ -400,10 +415,10 @@ final class PackChecks {
             var key = ResourceKey.create(type.registryKey(), file.id());
             //? if >=26.3 {
             // As the reload does: a fatal problem fails it, others are only logged and the element still loads.
-            type.runValidation(new ValidationContextSource(reporter, server.reloadableRegistries().lookup()), key, value.get());
+            type.runValidation(new ValidationContextSource(reporter/*? if <26.4 {*//*, server.reloadableRegistries().lookup()*//*?}*/), key, value.get());
             boolean[] fatal = {false};
             reporter.forEach((where, problem) -> {
-                if (problem.isFatal()) { findings.error(path, where + ": " + problem.description()); fatal[0] = true; }
+                if (problem./*? if >=26.4 {*/isError/*?} else {*//*isFatal*//*?}*/()) { findings.error(path, where + ": " + problem.description()); fatal[0] = true; }
                 else if (lootIds.stream().noneMatch(own -> problem.description().contains(own.toString()))) findings.warn(path, where + ": " + problem.description());
             });
             if (fatal[0]) return;
@@ -507,10 +522,17 @@ final class PackChecks {
         }
 
         /** The commands as a reload compiles functions with, where a tag that doesn't exist yet is empty. */
-        com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher() {
+        //? if >=26.4 {
+        net.minecraft.commands.ParseBox dispatcher() {
+        //?} else
+        //com.mojang.brigadier.CommandDispatcher<CommandSourceStack> dispatcher() {
             if (dispatcher == null) {
                 var selection = server.isDedicatedServer() ? Commands.CommandSelection.DEDICATED : Commands.CommandSelection.INTEGRATED;
-                dispatcher = new Commands(selection, CommandBuildContext.simple(tolerant(registries), server.getWorldData().enabledFeatures())).getDispatcher();
+                //? if >=26.4 {
+                // Since 26.4 the registries come with each parse.
+                dispatcher = Commands.createVanilla(selection, CommandBuildContext.simple(server.getWorldData().enabledFeatures())).parseBox();
+                //?} else
+                //dispatcher = new Commands(selection, CommandBuildContext.simple(tolerant(registries), server.getWorldData().enabledFeatures())).getDispatcher();
             }
             return dispatcher;
         }
@@ -573,8 +595,8 @@ final class PackChecks {
 
     /** Lookups over the open world's registries where an element that isn't there is recorded, not refused. */
     //? if >=26.3 {
-    private static RegistryOps.RegistryInfoLookup lenientLookup(HolderLookup.Provider access, Set<ResourceKey<?>> missing) {
-        return new RegistryOps.RegistryInfoLookup() {
+    private static /*? if >=26.4 {*/HolderGetter.Provider/*?} else {*//*RegistryOps.RegistryInfoLookup*//*?}*/ lenientLookup(HolderLookup.Provider access, Set<ResourceKey<?>> missing) {
+        return new /*? if >=26.4 {*/HolderGetter.Provider/*?} else {*//*RegistryOps.RegistryInfoLookup*//*?}*/() {
             @Override
             public <T> Optional<HolderGetter<T>> lookup(ResourceKey<? extends Registry<? extends T>> key) {
                 return access.lookup(key).map(registry -> lenientGetter(registry, missing));

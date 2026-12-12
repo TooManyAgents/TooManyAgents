@@ -147,7 +147,7 @@ public final class AgentKey {
     }
 
     private static boolean matches(KeyMapping mapping, int code, int scanCode) {
-        return mapping.matches(/*? if >=1.21.9 {*/new KeyEvent(code, scanCode, 0)/*?} else {*//*code, scanCode*//*?}*/);
+        return mapping.matches(/*? if >=1.21.9 {*/new KeyEvent(code, scanCode, 0/*? if >=26.4 {*/, false/*?}*/)/*?} else {*//*code, scanCode*//*?}*/);
     }
 
     private static int hotbarSlot(Minecraft client, int code, int scanCode) {

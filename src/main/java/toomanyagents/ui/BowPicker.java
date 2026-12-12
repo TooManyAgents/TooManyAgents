@@ -43,6 +43,8 @@ public final class BowPicker {
         toomanyagents.Contained.listen(ItemTooltipEvent.class, this::lines);
         toomanyagents.Contained.listen(ScreenEvent.MouseScrolled.Pre.class, this::scroll);
         toomanyagents.Contained.listen(ScreenEvent.KeyPressed.Pre.class, this::arrow);
+        //? if >=26.4
+        toomanyagents.Contained.listen(ScreenEvent.KeyReleased.Pre.class, this::released);
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> giveDefaults());
     }
 
@@ -114,16 +116,50 @@ public final class BowPicker {
     /** So do the left and right arrow keys, for players without a scroll wheel. */
     private void arrow(ScreenEvent.KeyPressed.Pre event) {
         int key = event./*? if >=26.3 {*/getKey()/*?} else {*//*getKeyCode()*//*?}*/;
-        if ((key == InputConstants.KEY_LEFT || key == InputConstants.KEY_RIGHT) && step(event.getScreen(), key == InputConstants.KEY_RIGHT ? 1 : -1)) event.setCanceled(true);
+        if ((key == InputConstants.KEY_LEFT || key == InputConstants.KEY_RIGHT) && step(event.getScreen(), key == InputConstants.KEY_RIGHT ? 1 : -1)) {
+            event.setCanceled(true);
+            //? if >=26.4
+            keepMouse();
+        }
+    }
+
+    //? if >=26.4 {
+    private void released(ScreenEvent.KeyReleased.Pre event) {
+        if ((event.getKey() == InputConstants.KEY_LEFT || event.getKey() == InputConstants.KEY_RIGHT) && bowUnderMouse(event.getScreen()) != null) keepMouse();
+    }
+
+    /** An arrow's press and release make keyboard the input, which would hide the bow's hover and tooltip and leave the next arrow nothing to change. */
+    private static void keepMouse() { Minecraft.getInstance().setLastInputType(net.minecraft.client.InputType.MOUSE); }
+    //?}
+
+    /** The slot under the mouse if it holds a bow of yours and nothing is in hand, or null. */
+    private static net.minecraft.world.inventory.Slot bowUnderMouse(net.minecraft.client.gui.screens.Screen open) {
+        if (!(open instanceof AbstractContainerScreen<?> screen) || !screen.getMenu().getCarried().isEmpty()) return null;
+        var slot = hovered(screen);
+        return slot != null && slot.container instanceof Inventory && slot.getItem().getItem() instanceof SummoningBow ? slot : null;
+    }
+
+    /** The slot under the mouse, or null. */
+    private static net.minecraft.world.inventory.Slot hovered(AbstractContainerScreen<?> screen) {
+        //? if >=26.4 {
+        // As last drawn: an arrow key counts as keyboard input before its event, and from then nothing is under the mouse.
+        for (var child : screen.children()) {
+            if (!(child instanceof net.minecraft.client.gui.components.inventory.SlotGroup group)) continue;
+            var hovered = group.getHoveredSlot();
+            if (hovered != null) return hovered.slot();
+        }
+        return null;
+        //?} else if >=26.3 {
+        /*return screen.getHoveredSlot();
+        *///?} else
+        //return screen.getSlotUnderMouse();
     }
 
     /** Moves the provider of the bow under the mouse by one, if there is one there to change. */
     private boolean step(net.minecraft.client.gui.screens.Screen open, int by) {
-        if (!(open instanceof AbstractContainerScreen<?> screen)) return false;
-        var slot = screen./*? if >=26.3 {*/hoveredSlot/*?} else {*//*getSlotUnderMouse()*//*?}*/;
+        var slot = bowUnderMouse(open);
         var client = Minecraft.getInstance();
-        if (slot == null || !(slot.container instanceof Inventory) || !(slot.getItem().getItem() instanceof SummoningBow)
-            || !screen.getMenu().getCarried().isEmpty() || !toomanyagents.TooManyAgentsClient.inWorld() || client.player == null) return false;
+        if (slot == null || !toomanyagents.TooManyAgentsClient.inWorld() || client.player == null) return false;
         var stack = slot.getItem();
         var bow = SummoningBow.settings(stack);
         var choices = choices(bow.providerId());

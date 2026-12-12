@@ -1181,8 +1181,8 @@ final class AgentActions {
         // update the same real body orientation immediately.
         float dy = Mth.wrapDegrees(yaw - mob.getYRot()), dp = pitch - mob.getXRot();
         boolean done = force || (Math.abs(dy) <= 30 && Math.abs(dp) <= 30);
-        float nextYaw = done ? yaw : mob.getYRot() + Mth.clamp(dy, -30, 30);
-        float nextPitch = done ? pitch : mob.getXRot() + Mth.clamp(dp, -30, 30);
+        float nextYaw = done ? yaw : mob.getYRot() + Math.clamp(dy, -30, 30);
+        float nextPitch = done ? pitch : mob.getXRot() + Math.clamp(dp, -30, 30);
         mob.setYRot(nextYaw); mob.setYHeadRot(nextYaw); mob.setYBodyRot(nextYaw); mob.setXRot(nextPitch);
         hands.syncBody();
         return done;

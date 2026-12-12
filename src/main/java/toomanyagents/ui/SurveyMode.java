@@ -19,7 +19,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
+import net.neoforged.neoforge.client.event.RenderHudEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Quaternionf;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -136,7 +136,7 @@ public final class SurveyMode {
         toomanyagents.Contained.listen(SubmitCustomGeometryEvent.class, this::submit);
         //?} else
         //toomanyagents.Contained.listen(RenderLevelStageEvent.class, this::renderLevel);
-        toomanyagents.Contained.listen(RenderGuiEvent.Post.class, this::renderHud);
+        toomanyagents.Contained.listen(RenderHudEvent.Post.class, this::renderHud);
     }
 
     //? if <26.3 {
@@ -359,7 +359,7 @@ public final class SurveyMode {
         pose.popPose();
     }
 
-    private void renderHud(RenderGuiEvent.Post event) {
+    private void renderHud(RenderHudEvent.Post event) {
         var client = Minecraft.getInstance();
         if (client.gui.screen() != null || client.gui.hud.isHidden() || !on) return;
         HudHint.add(HudHint.AREAS, "Showing areas, press Esc to hide");

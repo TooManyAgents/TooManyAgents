@@ -11,7 +11,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+//? if <26.4
+//import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
@@ -34,11 +35,20 @@ public final class ScreenViews {
     private ScreenViews() {}
 
     public static void register(IEventBus modBus) {
-        modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerEntityRenderer(Screens.ENTITY.get(), ScreenRenderer::new));
+        //? if >=26.4 {
+        var renderers = net.neoforged.neoforge.client.registries.DependentDeferredRegister.createEntityRenderers("too_many_agents");
+        renderers.registerRenderer(Screens.ENTITY, ScreenRenderer::new);
+        renderers.register(modBus);
+        modBus.addListener((net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent event) ->
+            event.registerStaticPipeline(ScreenView.Texture.SWAP_RED_BLUE, net.minecraft.client.renderer.RenderPassLayouts.COLOR_ONLY));
+        //?} else {
+        /*modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerEntityRenderer(Screens.ENTITY.get(), ScreenRenderer::new));
+        *///?}
         //? if >=26.3 {
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterPictureInPictureRenderersEvent event) -> event.register(ScreenGui.Page.class, ScreenGui.PageRenderer::new));
-        modBus.addListener((net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent event) -> event.registerPipeline(ScreenView.Texture.SWAP_RED_BLUE));
         //?}
+        //? if >=26.3 && <26.4
+        //modBus.addListener((net.neoforged.neoforge.client.event.RegisterRenderPipelinesEvent event) -> event.registerPipeline(ScreenView.Texture.SWAP_RED_BLUE));
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> tick());
         // At the start of a tick, before the development client or a click can open a world in it. Quick play opens
         // one as loading finishes, before this.

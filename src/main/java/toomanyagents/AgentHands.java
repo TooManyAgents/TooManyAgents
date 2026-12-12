@@ -430,7 +430,11 @@ public final class AgentHands extends FakePlayer {
 
     // Vanilla's hunger runs on these hands for the body: food heals it and starving hurts it.
     @Override public void heal(float amount) { body.heal(amount); }
-    @Override public boolean isHurt() { return body.getHealth() > 0 && body.getHealth() < body.getMaxHealth(); }
+    @Override public boolean canHealNaturally() { return body.getHealth() > 0 && body.getHealth() < body.getMaxHealth(); }
+    //? if >=26.4 {
+    // Since 26.4 food heals through healNaturally, which sets health itself.
+    @Override public void healNaturally(float amount) { if (canHealNaturally()) heal(amount); }
+    //?}
     //? if >=1.21.2 {
     @Override public boolean hurtServer(ServerLevel level, net.minecraft.world.damagesource.DamageSource source, float amount) { return body.hurtServer(level, source, amount); }
     //?} else
@@ -492,7 +496,7 @@ public final class AgentHands extends FakePlayer {
         food.tick(this);
         if (level().getDifficulty() != net.minecraft.world.Difficulty.PEACEFUL
             || !AgentRules.NATURAL_REGENERATION.on(getServer())) return;
-        if (isHurt() && tickCount % 20 == 0) heal(1.0F);
+        if (canHealNaturally() && tickCount % 20 == 0) heal(1.0F);
         if (food.getSaturationLevel() < 20.0F && tickCount % 20 == 0) food.setSaturation(food.getSaturationLevel() + 1.0F);
         if (food.needsFood() && tickCount % 10 == 0) food.setFoodLevel(food.getFoodLevel() + 1);
     }
@@ -1511,7 +1515,7 @@ public final class AgentHands extends FakePlayer {
         return result;
     }
 
-    @Override public OptionalInt openMenu(MenuProvider provider, Consumer<RegistryFriendlyByteBuf> ignoredClientData) {
+    @Override public OptionalInt openMenu(MenuProvider provider/*? if <26.4 {*//*, Consumer<RegistryFriendlyByteBuf> ignoredClientData*//*?}*/) {
         requireThread();
         if (provider == null) return OptionalInt.empty();
         // useBlock/interact already recorded the new provider's reach origin.
@@ -1679,7 +1683,7 @@ public final class AgentHands extends FakePlayer {
     JsonObject menuButton(int expectedMenuId, long expectedGeneration, int button) {
         checkMenuAction(expectedMenuId, expectedGeneration);
         if (button < 0 || containerMenu instanceof StonecutterMenu stonecutter
-            && button >= /*? if >=1.21.2 {*/ stonecutter.getNumberOfVisibleRecipes() /*?} else {*/ /*stonecutter.getNumRecipes()*//*?}*/)
+            && button >= /*? if >=1.21.2 {*/ stonecutter.getVisibleRecipes().size() /*?} else {*/ /*stonecutter.getNumRecipes()*//*?}*/)
             throw error("invalid_menu_button");
         boolean accepted = containerMenu.clickMenuButton(this, button);
         containerMenu.broadcastChanges();

@@ -10,17 +10,17 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
+import toomanyagents.ui.Textures;
 import net.minecraft.client.renderer.rendertype.RenderType;
 //? if >=26.3 {
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
@@ -28,7 +28,10 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.network.chat.Style;
 import net.minecraft.util.FormattedCharSequence;
-//?} else {
+//?}
+//? if >=26.4
+import net.minecraft.client.renderer.pipeline.variant.TextRenderPipelineVariant;
+//? if <26.3 {
 /*import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -47,11 +50,18 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
     /** Full bright. */
     private static final int LIGHT = 0xF000F0;
     /** Like vanilla's text type, but filtered smoothly with mipmaps so distant pages don't shimmer. */
-    //? if >=26.3 {
+    //? if >=26.4 {
     private static final Function<Identifier, RenderType> PAGE = Util.memoize(texture -> RenderType.create("too_many_agents_screen_page",
+        RenderSetup.builder(stage -> RenderPipelines.text(new RenderPipelines.TextParameters(TextRenderPipelineVariant.WORLD, stage)))
+            .withTexture("Sampler0", texture, () -> RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR, true))
+            .useLightmap().sortOnUpload().createRenderSetup()));
+    //?} else if >=26.3 {
+    /*private static final Function<Identifier, RenderType> PAGE = Util.memoize(texture -> RenderType.create("too_many_agents_screen_page",
         RenderSetup.builder(RenderPipelines.TEXT).setOitPipelines(RenderPipelines.OIT_TEXT)
             .withTexture("Sampler0", texture, () -> RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR, true))
             .useLightmap().sortOnUpload().createRenderSetup()));
+    *///?}
+    //? if >=26.3 {
     /** Plain fills: text drawn with a white texel, as vanilla draws a text background. */
     private static final Identifier WHITE = Identifier.fromNamespaceAndPath("too_many_agents", "screen/white");
     private static boolean whiteLoaded;
@@ -219,7 +229,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
                     image.setPixelABGR(c, r, 0xFF000000 | blue << 16 | green << 8 | red);
                 }
             var glow = Identifier.fromNamespaceAndPath("too_many_agents", "screen/off_" + key);
-            register(glow, image);
+            Textures.register(glow, image);
             return glow;
         });
         float x1 = (float) view.pageWidth, y1 = (float) view.pageHeight;
@@ -404,18 +414,13 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
         });
     }
 
-    /** Makes image the texture id, owned by the texture manager from then on. */
-    static void register(Identifier id, NativeImage image) {
-        Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(/*? if >=1.21.5 {*/id::toString, /*?}*/image));
-    }
-
     private static RenderType rectType() {
         //? if >=26.3 {
         if (!whiteLoaded) {
             whiteLoaded = true;
             var image = new NativeImage(1, 1, false);
             image.setPixelABGR(0, 0, -1);
-            register(WHITE, image);
+            Textures.register(WHITE, image);
         }
         return RenderTypes.text(WHITE);
         //?} else

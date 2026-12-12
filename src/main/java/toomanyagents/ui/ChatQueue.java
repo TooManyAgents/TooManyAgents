@@ -414,7 +414,7 @@ final class ChatQueue {
         Composer.panel(graphics, x0, y, x1, bottom, focused ? 0x90FFFFFF : Composer.EDGE);
         editor.setX(x0 + 2);
         editor.setY(y + 2);
-        editor./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics, mouseX, mouseY, 0);
+        editor./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics/*? if <26.4 {*//*, mouseX, mouseY, 0*//*?}*/);
         hits.add(new Hit(x0, y, x1, y + editor.getHeight() + 4, this::focus));
         // Its footer: what the hold means, or what went wrong, then Cancel and Save.
         int footY = bottom - font.lineHeight - 5;

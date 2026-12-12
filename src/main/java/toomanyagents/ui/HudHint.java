@@ -3,9 +3,9 @@ package toomanyagents.ui;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.neoforged.bus.api.EventPriority;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
-import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
-import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.client.event.RenderHudEvent;
+import net.neoforged.neoforge.client.event.RenderHudLayerEvent;
+import net.neoforged.neoforge.client.gui.VanillaHudLayers;
 import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.ArrayList;
@@ -28,9 +28,9 @@ public final class HudHint {
     private HudHint() {}
 
     public static void register() {
-        toomanyagents.Contained.listen(EventPriority.LOWEST, false, RenderGuiEvent.Post.class, event -> draw(event.getGuiGraphics()));
-        toomanyagents.Contained.listen(RenderGuiLayerEvent.Pre.class, event -> {
-            if (shown && event.getName().equals(VanillaGuiLayers.SELECTED_ITEM_NAME)) event.setCanceled(true);
+        toomanyagents.Contained.listen(EventPriority.LOWEST, false, RenderHudEvent.Post.class, event -> draw(event.getGuiGraphics()));
+        toomanyagents.Contained.listen(RenderHudLayerEvent.Pre.class, event -> {
+            if (shown && event.getName().equals(VanillaHudLayers.SELECTED_ITEM_NAME)) event.setCanceled(true);
         });
     }
 

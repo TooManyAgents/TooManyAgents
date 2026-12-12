@@ -84,7 +84,8 @@ test('pack.list, pull, disable and enable', ['bot.pack.list', 'bot.pack.pull', '
 
 // Resource packs describe their format, which each version numbers differently.
 const RESOURCE_PACK_META = { '1.21.1': { pack: { pack_format: 34, description: 'Conformance' } },
-  '26.3': { pack: { min_format: [97, 1], max_format: [97, 1], description: 'Conformance' } } };
+  '26.3': { pack: { min_format: [97, 1], max_format: [97, 1], description: 'Conformance' } },
+  '26.4': { pack: { min_format: [104, 0], max_format: [104, 0], description: 'Conformance' } } };
 const same = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
 const asset = async (id, folder) => { await bot.assets.save(id, folder); return fs.readFile(`${folder}/${id.replace(':', '/')}`); };
 

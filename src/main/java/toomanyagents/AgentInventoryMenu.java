@@ -57,14 +57,14 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
         addAgentInventory(agent, owner);
         for (int index = 0; index < 36; index++) {
             int slotY = index < 9 ? 72 : 14 + (index / 9 - 1) * 18;
-            addSlot(new Slot(player, index, PLAYER_X + 8 + index % 9 * 18, PLAYER_Y + slotY));
+            addSlot(new Slot(player, index, PLAYER_X + 8 + index % 9 * 18, PLAYER_Y + slotY/*? if >=26.4 {*/, index < 9 ? Slot.Section.HOTBAR : Slot.Section.INVENTORY/*?}*/));
         }
     }
 
     private void addAgentInventory(Container inventory, LivingEntity owner) {
         for (int index = 0; index < 36; index++) {
             int slotY = index < 9 ? 72 : 18 + (index / 9 - 1) * 18;
-            addSlot(new Slot(inventory, index, 8 + index % 9 * 18, slotY));
+            addSlot(new Slot(inventory, index, 8 + index % 9 * 18, slotY/*? if >=26.4 {*/, Slot.Section.CONTAINER/*?}*/));
         }
         for (int index = 36; index < 40; index++) {
             EquipmentSlot armor = switch (index) { case 36 -> EquipmentSlot.FEET; case 37 -> EquipmentSlot.LEGS;
@@ -75,7 +75,7 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
                 case CHEST -> InventoryMenu.EMPTY_ARMOR_SLOT_CHESTPLATE;
                 default -> InventoryMenu.EMPTY_ARMOR_SLOT_HELMET;
             };
-            addSlot(new Slot(inventory, index, 8 + (39 - index) * 18, 90) {
+            addSlot(new Slot(inventory, index, 8 + (39 - index) * 18, 90/*? if >=26.4 {*/, Slot.Section.EQUIPMENT/*?}*/) {
                 @Override public int getMaxStackSize() { return 1; }
                 @Override public boolean mayPlace(ItemStack stack) { return stack.canEquip(armor, owner); }
                 @Override public boolean mayPickup(Player player) {
@@ -94,7 +94,7 @@ public final class AgentInventoryMenu extends AbstractContainerMenu {
                 *///?}
             });
         }
-        addSlot(new Slot(inventory, 40, 80, 90) {
+        addSlot(new Slot(inventory, 40, 80, 90/*? if >=26.4 {*/, Slot.Section.EQUIPMENT/*?}*/) {
             //? if >=1.21.4 {
             @Override public Identifier getNoItemIcon() { return InventoryMenu.EMPTY_ARMOR_SLOT_SHIELD; }
             //?} else {

@@ -74,12 +74,19 @@ public final class ClientControls {
         this.service = service;
         mentions = new AgentMentions(service);
         modBus.addListener(this::registerKeys);
-        //? if >=1.21.4 {
-        modBus.addListener((net.neoforged.neoforge.client.event.RegisterConditionalItemModelPropertyEvent event) ->
+        //? if >=26.4 {
+        modBus.addListener((net.neoforged.neoforge.registries.RegisterEvent event) -> {
+            event.register(net.minecraft.client.core.registries.ClientRegistries.CONDITIONAL_ITEM_MODEL_PROPERTY_TYPE,
+                net.minecraft.resources.Identifier.fromNamespaceAndPath("too_many_agents", "linked"), () -> LinkedStation.CODEC);
+            event.register(net.minecraft.client.core.registries.ClientRegistries.ITEM_TINT_SOURCE_TYPE,
+                net.minecraft.resources.Identifier.fromNamespaceAndPath("too_many_agents", "project"), () -> projectTint);
+        });
+        //?} else if >=1.21.4 {
+        /*modBus.addListener((net.neoforged.neoforge.client.event.RegisterConditionalItemModelPropertyEvent event) ->
             event.register(net.minecraft.resources.Identifier.fromNamespaceAndPath("too_many_agents", "linked"), LinkedStation.CODEC));
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterColorHandlersEvent.ItemTintSources event) ->
             event.register(net.minecraft.resources.Identifier.fromNamespaceAndPath("too_many_agents", "project"), projectTint));
-        //?} else {
+        *///?} else {
         /*modBus.addListener((net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) -> event.enqueueWork(() ->
             net.minecraft.client.renderer.item.ItemProperties.register(toomanyagents.stations.Stations.STATION_ITEM.get(),
                 net.minecraft.resources.Identifier.fromNamespaceAndPath("too_many_agents", "linked"),
@@ -442,7 +449,7 @@ public final class ClientControls {
                     // A scripted join skips the trust warning unless it asks to see it.
                     toomanyagents.ui.TrustWarning.acceptNext = !(request.has("warn") && request.get("warn").getAsBoolean());
                     net.minecraft.client.gui.screens.ConnectScreen.startConnecting(client.gui.screen(), client,
-                        new net.minecraft.client.multiplayer.resolver.ServerAddress("127.0.0.1", port),
+                        net.minecraft.client.multiplayer.resolver.ServerAddress.parseString("127.0.0.1:" + port),
                         new net.minecraft.client.multiplayer.ServerData("Test world", "127.0.0.1:" + port,
                             net.minecraft.client.multiplayer.ServerData.Type.OTHER), false, null);
                     result.complete(new JsonObject());
@@ -625,7 +632,7 @@ public final class ClientControls {
                             input.addProperty("cursorX", cursorX[0]); input.addProperty("cursorY", cursorY[0]);
                             *///?}
                             input.addProperty("mouseGrabbed", client.mouseHandler.isMouseGrabbed());
-                            input.addProperty("handlerX", client.mouseHandler.xpos()); input.addProperty("handlerY", client.mouseHandler.ypos());
+                            input.addProperty("handlerX", client.mouseHandler.xpos); input.addProperty("handlerY", client.mouseHandler.ypos);
                             result.complete(input);
                             return;
                         }
@@ -680,7 +687,7 @@ public final class ClientControls {
                             int modifiers = Keys.glfwModifiers(request.has("modifiers") ? request.get("modifiers").getAsInt() : 0);
                             String phase = request.has("phase") ? request.get("phase").getAsString() : "click";
                             //? if >=26.3 {
-                            var event = new KeyEvent(key, Keys.keycode(key, modifiers), modifiers);
+                            var event = new KeyEvent(key, Keys.keycode(key, modifiers), modifiers/*? if >=26.4 {*/, phase.equals("repeat")/*?}*/);
                             // "repeat" is what a held key sends while it stays down.
                             if (phase.equals("repeat")) client.keyboardHandler.keyPress(window, InputConstants.REPEAT, event);
                             else {
@@ -789,6 +796,9 @@ public final class ClientControls {
                         if (!Double.isFinite(x) || !Double.isFinite(y) || x < 0 || y < 0 || x >= screen.width || y >= screen.height) {
                             throw new IllegalArgumentException("Click coordinates must be inside the GUI-scaled screen bounds");
                         }
+                        // Container screens find the slot under Minecraft's own cursor, not the event's position.
+                        //? if >=26.4
+                        moveCursor(x, y);
                         //? if >=26.3 {
                         var event = new MouseButtonEvent(x, y, new MouseButtonInfo(button, 0));
                         var before = new ScreenEvent.MouseButtonPressed.Pre(screen, event, false);
@@ -813,10 +823,14 @@ public final class ClientControls {
                         //? if >=26.3 {
                         var left = new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0);
                         var pressed = new MouseButtonEvent(x, y, left);
+                        //? if >=26.4
+                        moveCursor(x, y);
                         var before = new ScreenEvent.MouseButtonPressed.Pre(screen, pressed, false);
                         NeoForge.EVENT_BUS.post(before);
                         if (!before.isCanceled()) screen.mouseClicked(pressed, false);
                         var end = new MouseButtonEvent(endX, endY, left);
+                        //? if >=26.4
+                        moveCursor(endX, endY);
                         var dragged = new ScreenEvent.MouseDragged.Pre(screen, end, endX - x, endY - y);
                         NeoForge.EVENT_BUS.post(dragged);
                         if (!dragged.isCanceled()) screen.mouseDragged(end, endX - x, endY - y);
@@ -840,10 +854,7 @@ public final class ClientControls {
                         if (!Double.isFinite(x) || !Double.isFinite(y) || x < 0 || y < 0 || x >= screen.width || y >= screen.height) {
                             throw new IllegalArgumentException("Hover coordinates must be inside the GUI-scaled screen bounds");
                         }
-                        var window = Minecraft.getInstance().getWindow();
-                        var mouse = Minecraft.getInstance().mouseHandler;
-                        mouse.xpos = x * window.getScreenWidth() / window.getGuiScaledWidth();
-                        mouse.ypos = y * window.getScreenHeight() / window.getGuiScaledHeight();
+                        moveCursor(x, y);
                     }
                     case "text" -> {
                         var inputScreen = inventoryAgents.inputScreen(screen);
@@ -877,7 +888,7 @@ public final class ClientControls {
                         int modifiers = Keys.glfwModifiers(request.has("modifiers") ? request.get("modifiers").getAsInt() : 0);
                         //? if >=26.3 {
                         if (key < 0) throw new IllegalArgumentException("Invalid key");
-                        var event = new KeyEvent(key, Keys.keycode(key, modifiers), modifiers);
+                        var event = new KeyEvent(key, Keys.keycode(key, modifiers), modifiers/*? if >=26.4 {*/, false/*?}*/);
                         var before = new ScreenEvent.KeyPressed.Pre(screen, event);
                         NeoForge.EVENT_BUS.post(before);
                         if (!before.isCanceled()) screen.keyPressed(event);
@@ -919,6 +930,18 @@ public final class ClientControls {
         client.disconnect(screen, false);
     }
 
+    /** Moves Minecraft's own cursor to a point in GUI-scaled coordinates. */
+    private static void moveCursor(double x, double y) {
+        var client = Minecraft.getInstance();
+        // Keyboard navigation hides what the mouse points at until the mouse moves, as this does.
+        //? if >=26.4
+        if (!client.getLastInputType().isMouse()) client.setLastInputType(net.minecraft.client.InputType.MOUSE);
+        var window = client.getWindow();
+        var mouse = client.mouseHandler;
+        mouse.xpos = x * window.getScreenWidth() / window.getGuiScaledWidth();
+        mouse.ypos = y * window.getScreenHeight() / window.getGuiScaledHeight();
+    }
+
     private static boolean ours(Screen screen) {
         return screen instanceof toomanyagents.ui.SettingsFormScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.WardScreen || screen instanceof AgentChatScreen
             || screen instanceof toomanyagents.ui.TrustWarning || screen instanceof toomanyagents.screens.ScreenGui
@@ -934,8 +957,8 @@ public final class ClientControls {
         reply.addProperty("selectedAgent", selectedAgent);
         reply.addProperty("gamePaused", client.isPaused());
         reply.addProperty("windowActive", client.isWindowActive());
-        reply.addProperty("mouseX", client.mouseHandler.xpos() * client.getWindow().getGuiScaledWidth() / client.getWindow().getScreenWidth());
-        reply.addProperty("mouseY", client.mouseHandler.ypos() * client.getWindow().getGuiScaledHeight() / client.getWindow().getScreenHeight());
+        reply.addProperty("mouseX", client.mouseHandler.xpos * client.getWindow().getGuiScaledWidth() / client.getWindow().getScreenWidth());
+        reply.addProperty("mouseY", client.mouseHandler.ypos * client.getWindow().getGuiScaledHeight() / client.getWindow().getScreenHeight());
         reply.addProperty("guiScale", client.options.guiScale().get());
         reply.addProperty("chatKey", chatKey.saveString());
         reply.add("survey", survey.diagnostics());

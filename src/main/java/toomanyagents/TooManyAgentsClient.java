@@ -94,7 +94,19 @@ public final class TooManyAgentsClient {
 
     public TooManyAgentsClient(IEventBus modBus, ModContainer container) {
         container.registerExtensionPoint(IConfigScreenFactory.class, (IConfigScreenFactory) (mod, parent) -> TooManyAgentsSettingsScreen.open(parent));
-        modBus.addListener((net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers event) ->
+        //? if >=26.4 {
+        var renderers = net.neoforged.neoforge.client.registries.DependentDeferredRegister.createEntityRenderers("too_many_agents");
+        renderers.registerRenderer(BodyFishingHook.TYPE, net.minecraft.client.renderer.entity.FishingHookRenderer::new);
+        renderers.register(modBus);
+        var screens = net.neoforged.neoforge.client.registries.DependentDeferredRegister.createMenuScreens("too_many_agents");
+        screens.registerScreen(AgentInventoryMenu.TYPE, toomanyagents.ui.AgentInventoryScreen::new);
+        screens.<toomanyagents.stations.StationItemMenu, toomanyagents.ui.BlockScreen>registerScreen(toomanyagents.stations.Stations.ITEM_MENU,
+            (menu, inventory, title) -> new toomanyagents.ui.BlockScreen(agents, menu, inventory, title));
+        screens.<toomanyagents.stations.StationItemMenu, toomanyagents.ui.BlockScreen>registerScreen(toomanyagents.stations.Stations.PROJECT_MENU,
+            (menu, inventory, title) -> new toomanyagents.ui.BlockScreen(agents, menu, inventory, title));
+        screens.register(modBus);
+        //?} else {
+        /*modBus.addListener((net.neoforged.neoforge.client.event.EntityRenderersEvent.RegisterRenderers event) ->
             event.registerEntityRenderer(BodyFishingHook.TYPE.get(), net.minecraft.client.renderer.entity.FishingHookRenderer::new));
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterMenuScreensEvent event) -> {
             event.register(AgentInventoryMenu.TYPE.get(), toomanyagents.ui.AgentInventoryScreen::new);
@@ -103,6 +115,7 @@ public final class TooManyAgentsClient {
             event.<toomanyagents.stations.StationItemMenu, toomanyagents.ui.BlockScreen>register(toomanyagents.stations.Stations.PROJECT_MENU.get(),
                 (menu, inventory, title) -> new toomanyagents.ui.BlockScreen(agents, menu, inventory, title));
         });
+        *///?}
         //? if >=26.3 {
         // The project item's tint is in its item model, items/project_block.json.
         modBus.addListener((net.neoforged.neoforge.client.event.RegisterColorHandlersEvent.BlockTintSources event) -> {

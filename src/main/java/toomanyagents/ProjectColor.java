@@ -40,7 +40,8 @@ public final class ProjectColor {
     /** Raw dye color for block models. */
     public static int worldRgb(String name) {
         var dye = dye(name);
-        return (dye == null ? DyeColor.LIGHT_GRAY : dye).getTextureDiffuseColor() & 0xFFFFFF;
+        var color = dye == null ? DyeColor.LIGHT_GRAY : dye;
+        return /*? if >=26.4 {*/net.minecraft.util.CommonColors.TEXTURE_TINT_COLORS.pick(color)/*?} else {*//*color.getTextureDiffuseColor()*//*?}*/ & 0xFFFFFF;
     }
     public static String of(com.google.gson.JsonObject project) {
         String color = JsonState.text(project, "color");

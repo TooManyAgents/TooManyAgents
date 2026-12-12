@@ -50,7 +50,7 @@ final class GroundSight {
     private boolean changed = true;
     private long lookedAt = -100;
 
-    static boolean ore(BlockState state) { return state.is(Tags.Blocks.ORES) || state.is(Blocks.ANCIENT_DEBRIS); }
+    static boolean ore(BlockState state) { return state.is(Tags.BlockItems.ORES.block()) || state.is(Blocks.ANCIENT_DEBRIS); }
 
     /** The rock unknown ground is taken for at this height. */
     static BlockState ground(Level level, int y) {
@@ -75,7 +75,7 @@ final class GroundSight {
     /** Ground the world is made of, as against what is built or grows on it. 26.3's dirt tag no longer holds grass, podzol, mycelium, moss or mud; its substrate does. */
     private static boolean natural(BlockState state) {
         return state.is(BlockTags.BASE_STONE_OVERWORLD) || state.is(/*? if >=26.3 {*/BlockTags.SUBSTRATE_OVERWORLD/*?} else {*//*BlockTags.DIRT*//*?}*/) || state.is(BlockTags.SAND) || state.is(BlockTags.TERRACOTTA)
-            || state.is(BlockTags.ICE) || state.is(Tags.Blocks.GRAVELS) || state.is(Tags.Blocks.SANDSTONE_BLOCKS) || state.is(Tags.Blocks.END_STONES)
+            || state.is(BlockTags.ICE) || state.is(Tags.BlockItems.GRAVELS.block()) || state.is(Tags.BlockItems.SANDSTONE_BLOCKS.block()) || state.is(Tags.BlockItems.END_STONES.block())
             || state.is(Blocks.SNOW_BLOCK) || state.is(Blocks.CLAY);
     }
 

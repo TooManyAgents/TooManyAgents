@@ -18,3 +18,11 @@ mod.minecraft_range = "[26.3,26.4)"
 mod.neoforge_range = "[26.3.0.76,26.4)"
 game.java = 25
 game.data_version = 5023
+
+["26.4"]
+# NeoForge has only beta builds for 26.4 so far.
+deps.neoforge = "26.4.0.21-beta"
+mod.minecraft_range = "[26.4,26.5)"
+mod.neoforge_range = "[26.4.0.21-beta,26.5)"
+game.java = 25
+game.data_version = 5136

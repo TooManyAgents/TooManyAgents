@@ -15,18 +15,17 @@ import javax.sound.sampled.AudioSystem;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.resources.Identifier;
-import net.minecraft.sounds.SoundEvents;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
-import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.client.gui.VanillaHudLayers;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.common.NeoForge;
 import toomanyagents.ui.AgentNameTags;
 import toomanyagents.ui.SpawnGhost;
+import toomanyagents.ui.UiSound;
 
 /**
  * Talking to agents. Hold the key and let go to send, or tap it to start and tap again to send.
@@ -73,8 +72,8 @@ final class Voice {
         this.mentions = mentions;
         this.replies = replies;
         modBus.addListener((RegisterKeyMappingsEvent event) -> event.register(key));
-        modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(VanillaGuiLayers.CROSSHAIR,
-            Identifier.fromNamespaceAndPath("too_many_agents", "voice"), (graphics, tick) -> toomanyagents.ui.ContainedDraw.run(graphics, "drawing the voice mark", () -> render(graphics))));
+        modBus.addListener((RegisterHudLayersEvent event) -> event.registerAbove(VanillaHudLayers.CROSSHAIR,
+            Identifier.fromNamespaceAndPath("too_many_agents", "voice"), /*? if >=26.4 {*/graphics/*?} else {*//*(graphics, tick)*//*?}*/ -> toomanyagents.ui.ContainedDraw.run(graphics, "drawing the voice mark", () -> render(graphics))));
         Contained.listen(ClientTickEvent.Post.class, this::tick);
     }
 
@@ -125,11 +124,7 @@ final class Voice {
     private void listen() {
         recording = Recording.start();
         blockedUntil = 0;
-        click(1.6F);
-    }
-
-    private static void click(float pitch) {
-        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK.value(), pitch, 0.25F));
+        UiSound.click(1.6F);
     }
 
     private void render(GuiGraphicsExtractor graphics) {
@@ -151,7 +146,7 @@ final class Voice {
     private void send(AgentService agents) {
         var clip = recording.stop();
         recording = null;
-        click(1.2F);
+        UiSound.click(1.2F);
         var to = target;
         transcribing = to;
         // Encoded off the game thread, since minutes of speech are megabytes.

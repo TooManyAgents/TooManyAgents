@@ -6,9 +6,11 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 import org.joml.Quaternionf;
-//? if >=1.21.6 {
-import net.minecraft.client.renderer.RenderPipelines;
-//?}
+//? if >=26.4 {
+import net.minecraft.client.gui.GuiPipeline;
+//?} else if >=1.21.6 {
+/*import net.minecraft.client.renderer.pipeline.RenderPipelines;
+*///?}
 
 /** Small drawing pieces the GUI shares: pose and tint calls both targets write differently, pixel icons, shortened text and the plate color. */
 public final class Draw {
@@ -64,7 +66,7 @@ public final class Draw {
     /** A GUI sprite tinted by argb, -1 for none. */
     public static void sprite(GuiGraphicsExtractor g, Identifier sprite, int x, int y, int w, int h, int argb) {
         //? if >=1.21.6 {
-        g.blitSprite(RenderPipelines.GUI_TEXTURED, sprite, x, y, w, h, argb);
+        g.blitSprite(/*? if >=26.4 {*/GuiPipeline.TEXTURED/*?} else {*//*RenderPipelines.GUI_TEXTURED*//*?}*/, sprite, x, y, w, h, argb);
         //?} else {
         /*if (argb != -1) tint(g, argb);
         g.blitSprite(sprite, x, y, w, h);
@@ -76,7 +78,7 @@ public final class Draw {
     public static void blit(GuiGraphicsExtractor g, Identifier texture, int x, int y, int w, int h,
                             float u, float v, int uw, int vh, int textureW, int textureH, int argb) {
         //? if >=1.21.6 {
-        g.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, u, v, w, h, uw, vh, textureW, textureH, argb);
+        g.blit(/*? if >=26.4 {*/GuiPipeline.TEXTURED/*?} else {*//*RenderPipelines.GUI_TEXTURED*//*?}*/, texture, x, y, u, v, w, h, uw, vh, textureW, textureH, argb);
         //?} else {
         /*if (argb != -1) tint(g, argb);
         g.blit(texture, x, y, w, h, u, v, uw, vh, textureW, textureH);

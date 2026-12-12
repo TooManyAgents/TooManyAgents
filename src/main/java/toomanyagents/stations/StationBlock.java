@@ -77,11 +77,11 @@ public final class StationBlock extends BaseEntityBlock implements SimpleWaterlo
         };
         var facing = clicked.getAxis().isHorizontal() ? clicked : context.getHorizontalDirection().getOpposite();
         return defaultBlockState().setValue(FACE, face).setValue(FACING, facing)
-            .setValue(WATERLOGGED, context.getLevel().getFluidState(context.getClickedPos()).getType() == Fluids.WATER);
+            .setValue(WATERLOGGED, context.getLevel().getFluidState(context.getClickedPos()).isSourceOfType(Fluids.WATER));
     }
 
     @Override protected FluidState getFluidState(BlockState state) {
-        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource(false) : super.getFluidState(state);
+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource(/*? if <26.4 {*//*false*//*?}*/) : super.getFluidState(state);
     }
 
     //? if >=1.21.2 {

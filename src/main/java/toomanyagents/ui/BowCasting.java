@@ -13,7 +13,6 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
@@ -28,10 +27,11 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.EntityHitResult;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+//? if <26.4
+//import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
-import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
+import net.neoforged.neoforge.client.gui.VanillaHudLayers;
 import net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import org.slf4j.Logger;
@@ -94,9 +94,14 @@ public final class BowCasting {
     public BowCasting(IEventBus modBus, Supplier<? extends AgentUiAccess> agents, Function<Entity, String> agentOf) {
         this.agents = agents;
         this.agentOf = agentOf;
-        modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(VanillaGuiLayers.CROSSHAIR,
-            Identifier.fromNamespaceAndPath("too_many_agents", "bow_charge"), (graphics, tick) -> ContainedDraw.run(graphics, "drawing the bow's charge", () -> renderCharge(graphics, tick))));
-        modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerEntityRenderer(Stations.SUMMONING_ORB.get(), SummoningOrbRenderer::new));
+        modBus.addListener((RegisterHudLayersEvent event) -> event.registerAbove(VanillaHudLayers.CROSSHAIR,
+            Identifier.fromNamespaceAndPath("too_many_agents", "bow_charge"), /*? if >=26.4 {*/graphics/*?} else {*//*(graphics, tick)*//*?}*/ -> ContainedDraw.run(graphics, "drawing the bow's charge", () -> renderCharge(graphics, /*? if >=26.4 {*/graphics.deltaTracker()/*?} else {*//*tick*//*?}*/))));
+        //? if >=26.4 {
+        var renderers = net.neoforged.neoforge.client.registries.DependentDeferredRegister.createEntityRenderers("too_many_agents");
+        renderers.registerRenderer(Stations.SUMMONING_ORB, SummoningOrbRenderer::new);
+        renderers.register(modBus);
+        //?} else
+        //modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> event.registerEntityRenderer(Stations.SUMMONING_ORB.get(), SummoningOrbRenderer::new));
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
         toomanyagents.Contained.listen(LivingEntityUseItemEvent.Stop.class, this::release);
         toomanyagents.Contained.listen(AttackEntityEvent.class, this::hit);
@@ -200,9 +205,9 @@ public final class BowCasting {
         chimed = level;
         chimedAt = player.level().getGameTime();
         float pitch = (float) Math.pow(2, (SCALE[Math.min(level, SCALE.length - 1)] - 6) / 12.0);
-        client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BIT.value(), pitch, 0.55F));
+        UiSound.play(SoundEvents.NOTE_BLOCK_BIT, pitch, 0.55F);
         if (level == slots.size() - 1)
-            client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.AMETHYST_BLOCK_CHIME, 1.2F, 0.9F));
+            UiSound.play(SoundEvents.AMETHYST_BLOCK_CHIME, 1.2F, 0.9F);
     }
 
     // A guest's casts in flight, by nonce, newest last: their spawn requests never leave this client. Any thread.
@@ -299,18 +304,18 @@ public final class BowCasting {
         if (AgentModels.text(agent, "activity").equals("working")) {
             armed = null;
             toomanyagents.Compat.tell(player, Component.literal("Stop " + name + " before archiving it."), true);
-            client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BASS.value(), 0.6F, 0.6F));
+            UiSound.play(SoundEvents.NOTE_BLOCK_BASS, 0.6F, 0.6F);
         } else if (!armed(body)) {
             armed = body;
             armedUntil = now + ARMED;
             toomanyagents.Compat.tell(player, Component.literal("Hit again to archive " + name), true);
-            player.level().playLocalSound(body.getX(), body.getY(), body.getZ(), SoundEvents.AMETHYST_BLOCK_HIT, SoundSource.PLAYERS, 1.0F, 1.2F, false);
+            player.level().playLocalSound(body.getX(), body.getY(), body.getZ(), SoundEvents.AMETHYST_BLOCK.hitSound().orElseThrow().value(), SoundSource.PLAYERS, 1.0F, 1.2F, false);
         } else {
             armed = null;
             for (int i = 0; i < 16; i++)
                 player.level().addParticle(ParticleTypes.END_ROD, body.getRandomX(0.6), body.getRandomY(), body.getRandomZ(0.6), 0, 0.04, 0);
             player.level().playLocalSound(body.getX(), body.getY(), body.getZ(), SoundEvents.ILLUSIONER_MIRROR_MOVE, SoundSource.PLAYERS, 0.8F, 1.2F, false);
-            player.level().playLocalSound(body.getX(), body.getY(), body.getZ(), SoundEvents.AMETHYST_CLUSTER_BREAK, SoundSource.PLAYERS, 0.8F, 0.8F, false);
+            player.level().playLocalSound(body.getX(), body.getY(), body.getZ(), SoundEvents.AMETHYST_CLUSTER.breakSound().orElseThrow().value(), SoundSource.PLAYERS, 0.8F, 0.8F, false);
             toomanyagents.Compat.tell(player, Component.literal("Archived " + name), true);
             agents.get().archiveConversation(id, true).whenComplete((unused, error) -> {
                 if (error == null) return;
@@ -384,7 +389,7 @@ public final class BowCasting {
             color = color(bow);
             shown = 1;
             rest = 0.4F;
-            flash = 1 - Mth.clamp((player.level().getGameTime() - chimedAt + partial) / 4F, 0, 1);
+            flash = 1 - Math.clamp((player.level().getGameTime() - chimedAt + partial) / 4F, 0, 1);
         } else {
             float since = player.level().getGameTime() - castAt + partial;
             if (cast == null || since >= PICK_HOLD + PICK_FADE) return;
@@ -393,8 +398,8 @@ public final class BowCasting {
             level = cast.level;
             color = cast.color;
             shown = Math.min(1, 1 - (since - PICK_HOLD) / PICK_FADE);
-            rest = 0.4F * Mth.clamp(1 - since / FADE, 0, 1);
-            flash = 1 - Mth.clamp(since / 4F, 0, 1);
+            rest = 0.4F * Math.clamp(1 - since / FADE, 0, 1);
+            flash = 1 - Math.clamp(since / 4F, 0, 1);
         }
         boolean none = slots.isEmpty();
         if (none) slots = List.of(plan.fallback.model().isEmpty() ? new BowSlots.Slot("", "", "Default") : plan.fallback);

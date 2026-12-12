@@ -111,18 +111,18 @@ async function finishedPlayerTurns(bb: BbPluginApi, enough: number): Promise<num
   return count;
 }
 
-/** Why BB could not transcribe, as the player reads it. BB's own words carry an HTTP status and the service's internals. */
 /** The game a world says it runs in, refused when this plugin doesn't play that version. A version's hotfixes, 26.3.1 for 26.3, play as it does. */
 function minecraft(value: unknown): Minecraft {
   const game = object(value, "minecraft");
   const version = string(game.version, "minecraft.version");
   if (!MINECRAFT_VERSIONS.some((plays) => version === plays || version.startsWith(`${plays}.`)))
     throw new ApiError("unsupported_minecraft_version",
-      `This plugin plays Minecraft ${MINECRAFT_VERSIONS.join(" and ")}; this game is ${version}.`);
+      `This game is Minecraft ${version}. Supported versions are ${MINECRAFT_VERSIONS.join(", ")}.`);
   return { version, resourcePack: object(game.resourcePack, "minecraft.resourcePack"),
     kubejs: typeof game.kubejs === "string" ? game.kubejs : null };
 }
 
+/** Why BB could not transcribe, as the player reads it. BB's own words carry an HTTP status and the service's internals. */
 function voiceFailure(error: unknown): string {
   const status = Number(/^HTTP (\d+)/.exec(describe(error))?.[1]);
   // No service is on, signed in or chosen.

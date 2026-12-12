@@ -228,7 +228,7 @@ public final class ScreenEntity extends HangingEntity {
     /** Server: mined like deepslate, so it drops only for a pickaxe. Removing it closes its page, fails waiting calls and ends its lease. */
     void mined(Player player) {
         if (player.hasCorrectToolForDrops(MINED_LIKE)) dropItem(/*? if >=26.3 {*/(ServerLevel) level(), /*?}*/player);
-        else playSound(SoundEvents.COPPER_BREAK, 1, 1);
+        else playSound(SoundEvents.COPPER.breakSound().orElseThrow().value(), 1, 1);
         kill(/*? if >=26.3 {*/(ServerLevel) level()/*?}*/);
     }
 
@@ -237,7 +237,7 @@ public final class ScreenEntity extends HangingEntity {
     //?} else
     //@Override public void dropItem(@Nullable Entity breaker) {
         if (!AgentRules.ENTITY_DROPS.on(level().getServer())) return;
-        playSound(SoundEvents.COPPER_BREAK, 1, 1);
+        playSound(SoundEvents.COPPER.breakSound().orElseThrow().value(), 1, 1);
         if (breaker instanceof Player player && player.hasInfiniteMaterials()) return;
         // A ceiling drop must start below the remaining support blocks.
         var item = new ItemStack(Screens.ITEM.get());
@@ -248,7 +248,7 @@ public final class ScreenEntity extends HangingEntity {
         //spawnAtLocation(item, drop);
     }
 
-    @Override public void playPlacementSound() { playSound(SoundEvents.COPPER_PLACE, 1, 1); }
+    @Override public void playPlacementSound() { playSound(SoundEvents.COPPER.placeSound().orElseThrow().value(), 1, 1); }
 
     //? if >=26.3 {
     // The saved fields as one tag, as 1.21.1 saved them.

@@ -240,7 +240,7 @@ final class HeldItemLayer<S extends LivingEntityRenderState, M extends EntityMod
             // Beside the body at about shoulder height, bobbing gently; the swing chops it forward.
             pose.translate(-(width / 2 + 0.3F), 1.501F - height * 0.6F + Mth.sin(age * 0.1F) * 0.03F, -0.1F);
             rotate(pose, Axis.XP, 180 - swing * 70);
-            size = Mth.clamp(height, 0.5F, 1);
+            size = Math.clamp(height, 0.5F, 1);
         } else {
             if (mouth) {
                 // At the mouth and level with where the mob looks, however its snout is tilted; the swing dips it as a peck.
@@ -260,7 +260,7 @@ final class HeldItemLayer<S extends LivingEntityRenderState, M extends EntityMod
                 rotate(pose, Axis.ZP, -20);
                 grip = true;
             }
-            size = mouth ? Mth.clamp(holder.width / FOX_HEAD, 0.5F, 1) : handSize;
+            size = mouth ? Math.clamp(holder.width / FOX_HEAD, 0.5F, 1) : handSize;
         }
         // Whatever the mob's own scale, the item is drawn no larger than life.
         float drawn = pose.last().pose().getColumn(0, new Vector3f()).length();

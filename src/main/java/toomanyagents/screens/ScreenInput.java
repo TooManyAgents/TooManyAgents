@@ -21,9 +21,9 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderFrameEvent;
-import net.neoforged.neoforge.client.event.RenderGuiEvent;
-import net.neoforged.neoforge.client.event.RenderGuiLayerEvent;
-import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.client.event.RenderHudEvent;
+import net.neoforged.neoforge.client.event.RenderHudLayerEvent;
+import net.neoforged.neoforge.client.gui.VanillaHudLayers;
 import net.neoforged.neoforge.common.NeoForge;
 import toomanyagents.ui.Keys;
 
@@ -89,8 +89,8 @@ public final class ScreenInput {
         toomanyagents.Contained.listen(RenderFrameEvent.Pre.class, event -> frame(event.getPartialTick().getGameTimeDeltaPartialTick(true)));
         toomanyagents.Contained.listen(net.neoforged.neoforge.client.event.InputEvent.MouseButton.Pre.class, ScreenInput::mouseButton);
         toomanyagents.Contained.listen(net.neoforged.neoforge.client.event.InputEvent.MouseScrollingEvent.class, ScreenInput::wheel);
-        toomanyagents.Contained.listen(RenderGuiLayerEvent.Pre.class, ScreenInput::crosshair);
-        toomanyagents.Contained.listen(RenderGuiEvent.Post.class, event -> hint());
+        toomanyagents.Contained.listen(RenderHudLayerEvent.Pre.class, ScreenInput::crosshair);
+        toomanyagents.Contained.listen(RenderHudEvent.Post.class, event -> hint());
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> {
             var mc = Minecraft.getInstance();
             if (opened != null && !(mc.gui.screen() instanceof ScreenGui gui && gui.view == opened)) closed(opened);
@@ -484,7 +484,7 @@ public final class ScreenInput {
 
     /** Each frame of an open screen: the pointer is where the GUI's mouse is, or a locked page takes its movement. */
     private static void openFrame(Minecraft mc, ScreenGui gui) {
-        double rawX = mc.mouseHandler.xpos(), rawY = mc.mouseHandler.ypos();
+        double rawX = mc.mouseHandler.xpos, rawY = mc.mouseHandler.ypos;
         if (lockedFrame != null) {
             //? if >=26.3 {
             double[] motion = relativeMotion();
@@ -539,8 +539,8 @@ public final class ScreenInput {
         if (locked) {
             var mc = Minecraft.getInstance();
             lockedFrame = frame;
-            lockedX = mc.mouseHandler.xpos();
-            lockedY = mc.mouseHandler.ypos();
+            lockedX = mc.mouseHandler.xpos;
+            lockedY = mc.mouseHandler.ypos;
             // Locked, every click is the page's, at the pointer's last place on it.
             if (aim == null) aim = new Aim(view, view.pageWidth / 2, view.pageHeight / 2);
             //? if >=26.3 {
@@ -799,8 +799,8 @@ public final class ScreenInput {
 
     // Cursor and hint.
 
-    private static void crosshair(RenderGuiLayerEvent.Pre event) {
-        if (!event.getName().equals(VanillaGuiLayers.CROSSHAIR)) return;
+    private static void crosshair(RenderHudLayerEvent.Pre event) {
+        if (!event.getName().equals(VanillaHudLayers.CROSSHAIR)) return;
         var view = pressed != null ? pressed : aim != null ? aim.view : null;
         // Sneaking keeps the game's crosshair: clicks then go to the screen itself.
         if (view == null || !pointing() || sneaking() && pressed == null) return;

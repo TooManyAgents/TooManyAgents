@@ -118,8 +118,8 @@ val unpackJcef = tasks.register<Sync>("unpackJcef") {
 }
 sourceSets.main {
     output.dir(mapOf("builtBy" to unpackJcef), layout.buildDirectory.dir("jcef-classes"))
-    // Data files whose format differs between Minecraft versions, kept whole for each target.
-    resources.srcDir(rootProject.file("src/main/resources-$minecraft"))
+    // Data files whose format differs between Minecraft versions, kept whole for each format: 26.3's serves 26.4 too.
+    resources.srcDir(rootProject.file("src/main/resources-" + if (sc.current.parsed >= "26.3") "26.3" else "1.21.1"))
 }
 // A fresh test run starts muted, without the narrator prompt or tutorial toasts.
 // Existing options are left alone.

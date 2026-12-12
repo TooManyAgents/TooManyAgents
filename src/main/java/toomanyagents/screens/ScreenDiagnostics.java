@@ -342,11 +342,11 @@ public final class ScreenDiagnostics {
                 if (!Double.isFinite(dx) || !Double.isFinite(dy) || Math.abs(dx) > 10000 || Math.abs(dy) > 10000)
                     throw new IllegalArgumentException("Mouse deltas must be finite and at most 10000");
                 //? if >=26.3 {
-                mc.mouseHandler.onMove(window, mc.mouseHandler.xpos(), mc.mouseHandler.ypos(), 0, 0);
-                mc.mouseHandler.onMove(window, mc.mouseHandler.xpos() + dx, mc.mouseHandler.ypos() + dy, dx, dy);
+                mc.mouseHandler.onMove(window, mc.mouseHandler.xpos, mc.mouseHandler.ypos, 0, 0);
+                mc.mouseHandler.onMove(window, mc.mouseHandler.xpos + dx, mc.mouseHandler.ypos + dy, dx, dy);
                 //?} else {
-                /*mc.mouseHandler.onMove(window, mc.mouseHandler.xpos(), mc.mouseHandler.ypos());
-                mc.mouseHandler.onMove(window, mc.mouseHandler.xpos() + dx, mc.mouseHandler.ypos() + dy);
+                /*mc.mouseHandler.onMove(window, mc.mouseHandler.xpos, mc.mouseHandler.ypos);
+                mc.mouseHandler.onMove(window, mc.mouseHandler.xpos + dx, mc.mouseHandler.ypos + dy);
                 *///?}
                 mc.mouseHandler.handleAccumulatedMovement();
             }

@@ -13,7 +13,8 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
-import net.neoforged.neoforge.client.event.EntityRenderersEvent;
+//? if <26.4
+//import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 //? if >=26.3 {
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
@@ -43,12 +44,21 @@ public final class BlockLabels {
     private static final int LIGHT = 0xF000F0;
 
     public BlockLabels(IEventBus modBus, Function<String, String> projectName) {
-        modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
+        //? if >=26.4 {
+        var renderers = net.neoforged.neoforge.client.registries.DependentDeferredRegister.createBlockEntityRenderers("too_many_agents");
+        renderers.registerRenderer(Stations.STATION_ENTITY, context -> new Label<StationBlockEntity>(block ->
+            new Text(block.station().name(), block.projectColor(), TooManyAgentsClientSettings.get().stationNames())));
+        renderers.registerRenderer(Stations.PROJECT_ENTITY, context -> new Label<ProjectBlockEntity>(block ->
+            new Text(projectName.apply(block.projectId()), block.color(), TooManyAgentsClientSettings.get().projectNames())));
+        renderers.register(modBus);
+        //?} else {
+        /*modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
             event.registerBlockEntityRenderer(Stations.STATION_ENTITY.get(), context -> new Label<StationBlockEntity>(block ->
                 new Text(block.station().name(), block.projectColor(), TooManyAgentsClientSettings.get().stationNames())));
             event.registerBlockEntityRenderer(Stations.PROJECT_ENTITY.get(), context -> new Label<ProjectBlockEntity>(block ->
                 new Text(projectName.apply(block.projectId()), block.color(), TooManyAgentsClientSettings.get().projectNames())));
         });
+        *///?}
     }
 
     /** A label's name, its project's color, and whether it shows even while you look elsewhere. */

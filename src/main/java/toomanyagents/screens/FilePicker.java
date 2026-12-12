@@ -913,7 +913,7 @@ final class FilePicker {
             var submits = new Submits(pose);
             draw(submits, layout, look);
             try (var frame = Minecraft.getInstance().gameRenderer.featureRenderDispatcher().prepareFrame(submits.storage);
-                 var pass = device.createCommandEncoder().createRenderPass(() -> "Screen file picker", target.top(), Optional.empty(), depthView, OptionalDouble.empty())) {
+                 var pass = device.createCommandEncoder().createRenderPass(() -> "Screen file picker", /*? if >=26.4 {*/net.minecraft.client.renderer.RenderPassLayouts.COLOR_DEPTH, /*?}*/target.top(), Optional.empty(), depthView, OptionalDouble.empty())) {
                 RenderSystem.bindDefaultUniforms(pass);
                 FeatureRenderDispatcher.renderAllFeatures(pass, frame);
             }

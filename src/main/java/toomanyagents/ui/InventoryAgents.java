@@ -322,6 +322,16 @@ public final class InventoryAgents {
     /** While the chat's open request takes the number keys, the strip's numbers wait. */
     private boolean chatClaimsNumbers() { return focus == right && chat != null && chat.claimsNumbers(); }
 
+    /** Whether the focused pane types: a field has focus, or the chat, which always types. */
+    private boolean typesText() {
+        if (focus == null || focus == left) return false;
+        var focused = focus.screen.getFocused();
+        return focused instanceof EditBox || focused instanceof MultiLineEditBox || focus == right && chat != null;
+    }
+
+    /** Whether a pane beside screen takes typed keys, which the screen then leaves alone, as it would for its own field. */
+    public static boolean typing(Screen screen) { return instance != null && instance.parent == screen && instance.typesText(); }
+
     /** Typed keys go to the chat. */
     private boolean chatHasKeyboard() { return focus != null && focus.screen == chat; }
 
@@ -671,11 +681,16 @@ public final class InventoryAgents {
         if (resizeWanted) event.getGuiGraphics().requestCursor(CursorTypes.RESIZE_EW);
         showCursor();
         if (!prepare(event.getScreen())) return;
-        draw(event.getGuiGraphics(), right, event.getMouseX(), event.getMouseY(), event.getPartialTick());
+        var graphics = event.getGuiGraphics();
+        //? if >=26.4 {
+        int mouseX = graphics.mouseX(), mouseY = graphics.mouseY(); float partialTick = graphics.partialTicks();
+        //?} else
+        //int mouseX = event.getMouseX(), mouseY = event.getMouseY(); float partialTick = event.getPartialTick();
+        draw(graphics, right, mouseX, mouseY, partialTick);
         // Last, so a face's tag can reach over the chat.
-        draw(event.getGuiGraphics(), left, event.getMouseX(), event.getMouseY(), event.getPartialTick());
+        draw(graphics, left, mouseX, mouseY, partialTick);
         starts.clear();
-        if (parent instanceof AgentWorkspaceScreen && chat == null) drawStarts(event.getGuiGraphics(), event.getMouseX(), event.getMouseY());
+        if (parent instanceof AgentWorkspaceScreen && chat == null) drawStarts(graphics, mouseX, mouseY);
     }
 
     /** With no chat open, the empty pane starts an agent in this world or one of the projects used most recently. */
@@ -731,7 +746,7 @@ public final class InventoryAgents {
         if (pane == right && details != null) local.enableScissor((int) Math.floor(pane.localX(details[0])), 0, width, pane.screen.height);
         else if (pane == right && standalone()) local.enableScissor(0, (int) Math.floor(-pane.y / pane.scale), width, (int) Math.ceil((screenHeight - pane.y) / pane.scale));
         else local.enableScissor(0, 0, width, pane.screen.height);
-        pane.screen./*? if >=26.1 {*/extractRenderStateWithTooltipAndSubtitles/*?} else {*//*renderWithTooltip*//*?}*/(local, (int)pane.localX(mouseX), (int)pane.localY(mouseY), partialTick);
+        pane.screen./*? if >=26.1 {*/extractRenderStateWithTooltipAndSubtitles/*?} else {*//*renderWithTooltip*//*?}*/(local/*? if <26.4 {*//*, (int)pane.localX(mouseX), (int)pane.localY(mouseY), partialTick*//*?}*/);
         Draw.flush(local);
         local.disableScissor();
     }
@@ -819,9 +834,7 @@ public final class InventoryAgents {
         // The sidebar types nothing: after a click on it, only Escape is its key, and the rest stay the inventory's.
         if (focus == null || focus == left && key != InputConstants.KEY_ESCAPE) return;
         event.setCanceled(true);
-        var focused = focus.screen.getFocused();
-        // The chat always types.
-        boolean text = focused instanceof EditBox || focused instanceof MultiLineEditBox || focus == right && chat != null;
+        boolean text = typesText();
         // The inventory key leaves, as it does in Minecraft's own menus, and so does the key that opened the workspace, unless it is
         // being typed; with the agent key held it leaves from the chat too.
         //? if >=26.3 {

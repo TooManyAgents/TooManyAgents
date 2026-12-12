@@ -28,7 +28,7 @@ Too Many Agents is built on top of [bb](https://github.com/get-bb/bb). The follo
 
 ## Requirements
 
-- Minecraft 26.3 with NeoForge 26.3.0.118+, or Minecraft 1.21.1 with NeoForge 21.1.251+
+- Minecraft 26.4 with NeoForge 26.4.0.21-beta+, Minecraft 26.3 with NeoForge 26.3.0.76+, or Minecraft 1.21.1 with NeoForge 21.1.195+
 - macOS (Apple silicon or Intel), Windows x64 or Linux x64
 - At least one supported coding agent installed/signed in
 
@@ -49,11 +49,11 @@ tools/dev --test          # isolated flat test world
 
 `tools/build` uses a `JAVA_HOME` of Java 21 or newer, or finds a JDK in common locations,
 and needs Node.js with npm. Gradle downloads the Java it runs on (25) and the one each
-Minecraft version builds on (21 for 1.21.1, 25 for 26.3) when missing. One source tree
+Minecraft version builds on (21 for 1.21.1, 25 for 26.3 and 26.4) when missing. One source tree
 builds a JAR for each Minecraft version, under the same release number:
 `versions/<minecraft>/build/libs/too-many-agents-<version>+<minecraft>.jar`
-(`tools/build :26.3:build` builds one). Each carries the same plugin and BB, so games of
-both versions share one BB: BB for every platform in `bb-runtime/platforms.json`: the files they share once,
+(`tools/build :26.4:build` builds one). Each carries the same plugin and BB, so games of
+every version share one BB: BB for every platform in `bb-runtime/platforms.json`: the files they share once,
 then each platform's Node and native modules. Nothing in a runtime is compiled, so any
 computer can pack every platform.
 
@@ -322,7 +322,7 @@ See [AGENTS.md](AGENTS.md) for development rules and packaged-JAR verification.
 ```sh
 tools/dev                       # personal client, worlds in run/play/
 tools/dev start alpha           # isolated test client, run/clients/alpha/
-tools/dev start old --target 1.21.1   # a new client plays Minecraft 26.3 unless told otherwise
+tools/dev start old --target 1.21.1   # a new client plays Minecraft 26.4 unless told otherwise
 tools/dev --test                 # existing guarded test world, run/
 tools/dev list
 tools/dev reload alpha

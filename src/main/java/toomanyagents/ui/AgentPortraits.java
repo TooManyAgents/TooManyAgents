@@ -7,7 +7,6 @@ import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
@@ -22,10 +21,11 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import net.minecraft.client.renderer.Projection;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
+//? if >=26.4
+import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.util.ARGB;
 import org.joml.Vector4f;
 //?} else {
@@ -50,8 +50,8 @@ final class AgentPortraits {
     // The backdrop behind every mob, as RGBA from 0 to 1.
     private static final Vector4f BACKDROP = new Vector4f(17 / 255F, 23 / 255F, 25 / 255F, 1);
     private static ProjectionMatrixBuffer projection;
-    private static int made;
     //?}
+    private static int made;
 
     private AgentPortraits() {}
 
@@ -96,7 +96,7 @@ final class AgentPortraits {
 
     /** The model's image. */
     //? if >=26.3 {
-    private static AbstractTexture capture(LivingEntity model) {
+    private static GpuTexture capture(LivingEntity model) {
     //?} else
     //private static NativeImage capture(LivingEntity model) {
         var client = Minecraft.getInstance();
@@ -109,13 +109,14 @@ final class AgentPortraits {
         var device = RenderSystem.getDevice();
         // Depth as the main target has it, as NeoForge gives picture-in-picture renderers, for mods that use its stencil.
         var depthFormat = client.gameRenderer.mainRenderTarget().getDepthTexture().getFormat();
-        var picture = new Picture(device.createTexture(() -> "Agent portrait",
-            GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT, GpuFormat.RGBA8_UNORM, SIZE, SIZE, 1, 1));
+        var picture = device.createTexture(() -> "Agent portrait",
+            GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT, GpuFormat.RGBA8_UNORM, SIZE, SIZE, 1, 1);
         var matrices = RenderSystem.getModelViewStack();
         matrices.pushMatrix();
         try (var depth = device.createTexture(() -> "Agent portrait depth", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_RENDER_ATTACHMENT, depthFormat, SIZE, SIZE, 1, 1);
-             var depthView = device.createTextureView(depth)) {
-            device.createCommandEncoder().clearColorAndDepthTextures(picture.getTexture(), BACKDROP, depth, 0);
+             var depthView = device.createTextureView(depth);
+             var view = device.createTextureView(picture)) {
+            device.createCommandEncoder().clearColorAndDepthTextures(picture, BACKDROP, depth, 0);
             if (projection == null) projection = new ProjectionMatrixBuffer("Agent portrait");
             var ortho = new Projection();
             ortho.setupOrtho(-1000, 1000, SIZE, SIZE, true);
@@ -136,7 +137,7 @@ final class AgentPortraits {
             var submits = new SubmitNodeStorage();
             client.getEntityRenderDispatcher().submit(state, camera, 0, 0, 0, pose, submits);
             try (var frame = client.gameRenderer.featureRenderDispatcher().prepareFrame(submits);
-                 var pass = device.createCommandEncoder().createRenderPass(() -> "Agent portrait", picture.getTextureView(), Optional.empty(), depthView, OptionalDouble.empty())) {
+                 var pass = device.createCommandEncoder().createRenderPass(() -> "Agent portrait", /*? if >=26.4 {*/RenderPassLayouts.COLOR_DEPTH, /*?}*/view, Optional.empty(), depthView, OptionalDouble.empty())) {
                 RenderSystem.bindDefaultUniforms(pass);
                 FeatureRenderDispatcher.renderAllFeatures(pass, frame);
             }
@@ -184,27 +185,21 @@ final class AgentPortraits {
         *///?}
     }
 
-    //? if >=26.3 {
-    /** A mob's picture, rendered once into its own texture. */
-    private static final class Picture extends AbstractTexture {
-        Picture(GpuTexture texture) {
-            this.texture = texture;
-            this.textureView = RenderSystem.getDevice().createTextureView(texture);
-        }
-    }
-
-    private static Identifier register(NativeImage pixels) { return register(new DynamicTexture(() -> "Agent portrait placeholder", pixels)); }
-
-    private static Identifier register(AbstractTexture texture) {
-        var id = Identifier.fromNamespaceAndPath("too_many_agents", "agent_profile/" + made++);
-        Minecraft.getInstance().getTextureManager().register(id, texture);
+    private static Identifier register(NativeImage pixels) {
+        var id = id();
+        Textures.register(id, pixels);
         return id;
     }
-    //?} else {
-    /*private static Identifier register(NativeImage pixels) {
-        return Minecraft.getInstance().getTextureManager().register("agent_profile", new DynamicTexture(pixels));
+
+    //? if >=26.3 {
+    private static Identifier register(GpuTexture picture) {
+        var id = id();
+        Textures.register(id, picture);
+        return id;
     }
-    *///?}
+    //?}
+
+    private static Identifier id() { return Identifier.fromNamespaceAndPath("too_many_agents", "agent_profile/" + made++); }
 
     private static Identifier placeholder() {
         if (placeholder != null) return placeholder;

@@ -353,7 +353,7 @@ final class Building {
         private List<Direction> against(BlockPos pos, BlockState want) {
             var sides = new ArrayList<Direction>();
             for (var side : Direction.values()) if (solid(level.getBlockState(pos.relative(side)))) sides.add(side);
-            if (want.getBlock().asItem() instanceof net.minecraft.world.item.PlaceOnWaterBlockItem && level.getFluidState(pos.below()).isSource()) sides.add(Direction.DOWN);
+            if (want.getBlock().asItem() instanceof net.minecraft.world.item.PlaceOnFluidBlockItem && level.getFluidState(pos.below()).isSource()) sides.add(Direction.DOWN);
             return sides;
         }
 
@@ -568,8 +568,13 @@ final class Building {
         if (!creative && item != null) hands.getInventory().clearOrCountMatchingItems(stack -> stack.is(item), /*? if >=26.3 {*/ false, /*?}*/ count(state), hands.inventoryMenu.getCraftSlots());
         if (item != null) hands.show(new ItemStack(item));
         level.setBlock(pos, state, Block.UPDATE_ALL);
-        var sound = state.getSoundType(level, pos, hands);
+        //? if >=26.4 {
+        var sound = state.getSounds(level, pos, hands);
+        sound.placeSound().ifPresent(place -> level.playSound(null, pos, place.value(), net.minecraft.sounds.SoundSource.BLOCKS, (sound.volume() + 1) / 2, sound.pitch() * 0.8F));
+        //?} else {
+        /*var sound = state.getSoundType(level, pos, hands);
         level.playSound(null, pos, sound.getPlaceSound(), net.minecraft.sounds.SoundSource.BLOCKS, (sound.getVolume() + 1) / 2, sound.getPitch() * 0.8F);
+        *///?}
         level.gameEvent(net.minecraft.world.level.gameevent.GameEvent.BLOCK_PLACE, pos, net.minecraft.world.level.gameevent.GameEvent.Context.of(hands, state));
     }
 

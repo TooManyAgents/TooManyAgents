@@ -147,7 +147,7 @@ public final class ProjectBlockEntity extends BlockEntity {
         tag.putInt("format", toomanyagents.TooManyAgents.SAVE_FORMAT);
     }
 
-    @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+    @Override public CompoundTag getUpdateTag(/*? if >=26.4 {*/net.minecraft.core.HolderGetter.Provider/*?} else {*//*HolderLookup.Provider*//*?}*/ registries) {
         var tag = saveCustomOnly(registries);
         tag.putString("projectId", projectId);
         return tag;

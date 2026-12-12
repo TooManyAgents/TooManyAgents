@@ -14,7 +14,6 @@ import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
 
 /** Screen-owned image cache. Decode off-thread; upload and release on Minecraft's render thread. */
@@ -87,9 +86,9 @@ final class ChatImages implements AutoCloseable {
                 try {
                     for (int y = 0; y < pixels.height(); y++) for (int x = 0; x < pixels.width(); x++)
                         nativeImage.setPixelABGR(x, y, pixels.rgba()[y * pixels.width() + x]);
-                    var texture = new DynamicTexture(/*? if >=1.21.5 {*/() -> "Chat image", /*?}*/nativeImage);
-                    target.texture = Identifier.fromNamespaceAndPath("too_many_agents", "chat_image_" + ++uploads);
-                    Minecraft.getInstance().getTextureManager().register(target.texture, texture);
+                    var texture = Identifier.fromNamespaceAndPath("too_many_agents", "chat_image_" + ++uploads);
+                    Textures.register(texture, nativeImage);
+                    target.texture = texture;
                     target.width = pixels.width(); target.height = pixels.height();
                     int density = Math.max(1, pixels.density());
                     dimensions.put(key, new Size(target.width / density, target.height / density));
@@ -122,7 +121,7 @@ final class ChatImages implements AutoCloseable {
 
     private void release(Image image) {
         if (image.texture != null) {
-            Minecraft.getInstance().getTextureManager().release(image.texture);
+            Textures.release(image.texture);
             textureBytes -= (long)image.width * image.height * 4;
             liveTextures--;liveBytes-=(long)image.width*image.height*4;
             image.texture = null;

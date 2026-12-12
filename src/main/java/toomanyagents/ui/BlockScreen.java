@@ -10,6 +10,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
+//? if >=26.4
+import net.minecraft.client.gui.components.inventory.SlotWidget;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 //? if >=1.21.9 {
 import net.minecraft.client.input.KeyEvent;
@@ -187,8 +189,8 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         saveArea();
         super.removed();
     }
-    @Override protected void /*? if >=26.1 {*/extractLabels/*?} else {*//*renderLabels*//*?}*/(GuiGraphicsExtractor g, int x, int y) {
-        if (!station()) { super./*? if >=26.1 {*/extractLabels/*?} else {*//*renderLabels*//*?}*/(g, x, y); return; }
+    @Override protected void /*? if >=26.1 {*/extractLabels/*?} else {*//*renderLabels*//*?}*/(GuiGraphicsExtractor g/*? if <26.4 {*//*, int x, int y*//*?}*/) {
+        if (!station()) { super./*? if >=26.1 {*/extractLabels/*?} else {*//*renderLabels*//*?}*/(g/*? if <26.4 {*//*, x, y*//*?}*/); return; }
         g.text(font, playerInventoryTitle, inventoryLabelX, inventoryLabelY, 0xFF404040, false);
     }
     private void readMachines() {
@@ -463,8 +465,8 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
     }
 
     //? if >=26.1 {
-    @Override public void extractBackground(GuiGraphicsExtractor g, int x, int y, float delta) {
-        super.extractBackground(g, x, y, delta);
+    @Override public void extractBackground(GuiGraphicsExtractor g/*? if <26.4 {*//*, int x, int y, float delta*//*?}*/) {
+        super.extractBackground(g/*? if <26.4 {*//*, x, y, delta*//*?}*/);
     //?} else
     //@Override protected void renderBg(GuiGraphicsExtractor g, float delta, int x, int y) {
         Panel.frame(g, leftPos, topPos, imageWidth, imageHeight);
@@ -483,27 +485,47 @@ public final class BlockScreen extends AbstractContainerScreen<StationItemMenu> 
         Draw.blit(g, ANVIL, arrowX, arrowY, 22, 15, 102, 48, 22, 15, 256, 256, -1);
         if (input.hasItem() && !menu.getSlot(1).hasItem()) Draw.sprite(g, ERROR, arrowX - 3, arrowY - 3, 28, 21, -1);
     }
-    @Override public void /*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(GuiGraphicsExtractor g, int x, int y, float delta) {
-        super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(g, x, y, delta);
+    //? if >=26.4 {
+    @Override public void extractContents(GuiGraphicsExtractor g) {
+        // The open list covers the slots and buttons, so none of them is pointed at or explains itself.
+        if (choosing) g.extractWithoutMouse(() -> super.extractContents(g));
+        else super.extractContents(g);
+    }
+    //?}
+    @Override public void /*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(GuiGraphicsExtractor g/*? if <26.4 {*//*, int x, int y, float delta*//*?}*/) {
+        //? if >=26.4
+        int x = g.mouseX(), y = g.mouseY();
+        super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(g/*? if <26.4 {*//*, x, y, delta*//*?}*/);
         if (choosing) dropdown(g, x, y);
         else {
             if (net.minecraft.util.Util.getMillis() < problemUntil) g.setTooltipForNextFrame(font, font.split(Component.literal(problem), 160), problemX - 12, problemY + 16);
-            //? if >=26.1 {
-            // The container draws its own tooltips last.
-            //?} else
+            // Since 26.1 the container draws its own tooltips last.
+            //? if <26.1
             //renderTooltip(g, x, y);
         }
     }
-    @Override protected void /*? if >=26.1 {*/extractTooltip/*?} else {*//*renderTooltip*//*?}*/(GuiGraphicsExtractor g, int x, int y) {
+    //? if >=26.4 {
+    // The empty input says what it takes.
+    @Override protected void updateSlotWidgets() {
+        var input = menu.getSlot(0);
+        var tooltips = SlotWidget.defaultTooltipWithCustomEmpty(minecraft, slot -> slot == input && menu.getCarried().isEmpty() ? Tooltip.create(Component.literal(inputHint())) : null);
+        setSlotWidgets(menu.slots.stream().map(slot -> new SlotWidget(slot, minecraft, imageWidth, leftPos, topPos, tooltips)).toList());
+    }
+    //?} else {
+    /*@Override protected void /^? if >=26.1 {^/extractTooltip/^?} else {^//^renderTooltip^//^?}^/(GuiGraphicsExtractor g, int x, int y) {
         //? if >=26.1
         if (choosing) return;
         var input = menu.getSlot(0);
         if (menu.getCarried().isEmpty() && !input.hasItem() && isHovering(input.x, input.y, 16, 16, x, y))
-            g.setTooltipForNextFrame(font, font.split(Component.literal(station()
-                ? "Put a station item here, then take a copy carrying this station's settings. No agent comes with it."
-                : projectId.isBlank() ? "Choose a project, then put a station item here to assign it."
-                : "Put a station item here, then take it back assigned to " + current().name() + ". Its other settings are kept."), 160), x, y);
-        else super./*? if >=26.1 {*/extractTooltip/*?} else {*//*renderTooltip*//*?}*/(g, x, y);
+            g.setTooltipForNextFrame(font, font.split(Component.literal(inputHint()), 160), x, y);
+        else super./^? if >=26.1 {^/extractTooltip/^?} else {^//^renderTooltip^//^?}^/(g, x, y);
+    }
+    *///?}
+
+    private String inputHint() {
+        return station() ? "Put a station item here, then take a copy carrying this station's settings. No agent comes with it."
+            : projectId.isBlank() ? "Choose a project, then put a station item here to assign it."
+            : "Put a station item here, then take it back assigned to " + current().name() + ". Its other settings are kept.";
     }
 
     private int dropdownX() { return leftPos + 7; }

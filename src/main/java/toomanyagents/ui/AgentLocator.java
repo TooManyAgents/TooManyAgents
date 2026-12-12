@@ -10,7 +10,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
+import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Matrix4f;
@@ -46,8 +46,8 @@ public final class AgentLocator {
         this.avatars = avatars;
         this.tags = tags;
         instance = this;
-        modBus.addListener((RegisterGuiLayersEvent event) -> event.registerAbove(Identifier.fromNamespaceAndPath("too_many_agents", "agent_avatars"),
-            Identifier.fromNamespaceAndPath("too_many_agents", "agent_locator"), (graphics, tick) -> ContainedDraw.run(graphics, "drawing the locator", () -> render(graphics))));
+        modBus.addListener((RegisterHudLayersEvent event) -> event.registerAbove(Identifier.fromNamespaceAndPath("too_many_agents", "agent_avatars"),
+            Identifier.fromNamespaceAndPath("too_many_agents", "agent_locator"), /*? if >=26.4 {*/graphics/*?} else {*//*(graphics, tick)*//*?}*/ -> ContainedDraw.run(graphics, "drawing the locator", () -> render(graphics))));
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
         //? if >=26.3 {
         toomanyagents.Contained.listen(RenderLevelStageEvent.AfterLevel.class, this::renderLevel);

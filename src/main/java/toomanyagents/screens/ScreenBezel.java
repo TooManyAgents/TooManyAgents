@@ -13,6 +13,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.client.renderer.rendertype.RenderType;
 //? if >=26.3
 import net.minecraft.util.ARGB;
+import toomanyagents.ui.Textures;
 
 /**
  * A screen's stone body on the 16-per-block pixel grid: the bezel and its sides, the recesses of the page and the
@@ -269,7 +270,7 @@ final class ScreenBezel {
         private Veins(String layout) { this.layout = layout; }
 
         void release() {
-            for (var id : ids) if (id != null) Minecraft.getInstance().getTextureManager().release(id);
+            for (var id : ids) if (id != null) Textures.release(id);
         }
     }
 
@@ -302,7 +303,7 @@ final class ScreenBezel {
                     image.setPixelABGR(c, r, a << 24 | gray << 16 | gray << 8 | gray);
                 }
             var id = Identifier.fromNamespaceAndPath("too_many_agents", "screen/veins_" + nextVeins++);
-            ScreenRenderer.register(id, image);
+            Textures.register(id, image);
             view.veins.ids[state] = id;
         }
         canvas.overlay(pose, ScreenRenderer.textType(view.veins.ids[state]), (p, out) -> glow(out, p, w, h, ledge, pageRight, tint));
@@ -450,7 +451,7 @@ final class ScreenBezel {
                 for (int shift = 0; shift < 24; shift += 8) doubled |= Math.min(255, (pixel >>> shift & 0xFF) * 2) << shift;
                 stone.setPixelABGR(x, y, doubled);
             }
-        ScreenRenderer.register(STONE, stone);
+        Textures.register(STONE, stone);
         // Sampled to 16x16, so a resource pack's crack can be any size.
         try (var crack = read("crack_16")) {
             for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++)

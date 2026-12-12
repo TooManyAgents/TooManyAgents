@@ -16,9 +16,9 @@ plugins {
 // build.gradle.kts from the one source tree in src/.
 stonecutter {
     create(rootProject) {
-        versions("1.21.1", "26.3")
+        versions("1.21.1", "26.3", "26.4")
         // src/ is committed as written for this target.
-        vcsVersion = "26.3"
+        vcsVersion = "26.4"
     }
 }
 

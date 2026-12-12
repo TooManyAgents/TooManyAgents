@@ -114,7 +114,7 @@ public record Station(String id, String name, String projectId, String projectRe
         CODEC.fieldOf("settings").forGetter(station -> station),
         Codec.STRING.optionalFieldOf("projectId", "").forGetter(Station::projectId)
     ).apply(instance, Station::withProject));
-    static final StreamCodec<ByteBuf, Station> STREAM_CODEC = ByteBufCodecs.fromCodec(NETWORK_CODEC);
+    static final StreamCodec<ByteBuf, Station> STREAM_CODEC = ByteBufCodecs.fromCodec(NETWORK_CODEC, () -> net.minecraft.nbt.NbtAccounter.create(2_097_152));
 
     /** What an item carries: never an id or an occupant. */
     Station settings() { return withIdentity("", ""); }

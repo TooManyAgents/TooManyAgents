@@ -703,8 +703,11 @@ final class GameAccess {
                             : toomanyagents.stations.StationItemMenu.project(stack,project,viewer.getUUID()));
                     }
                     @Override public boolean shouldTriggerClientSideContainerClosingOnOpen() { return false; }
-                // The screen shows the block the server opened, whatever else the player has asked for since.
-                }, opened -> { opened.writeBlockPos(pos); opened.writeUtf(stationId); });
+                    // The screen shows the block the server opened, whatever else the player has asked for since.
+                    @Override public void writeClientSideData(net.minecraft.world.inventory.AbstractContainerMenu menu, net.minecraft.network.RegistryFriendlyByteBuf opened) {
+                        opened.writeBlockPos(pos); opened.writeUtf(stationId);
+                    }
+                });
             } else throw error("Unknown block UI operation.");
             worldInfo=worldSnapshot(current);
             if (station!=null) return station.station().json();
@@ -820,7 +823,10 @@ final class GameAccess {
                     }
                     // Native cleanup still runs; omit the intermediate close-screen packet.
                     @Override public boolean shouldTriggerClientSideContainerClosingOnOpen() { return false; }
-                }, data -> { data.writeVarInt(mob.getId()); data.writeUtf(agentId); });
+                    @Override public void writeClientSideData(net.minecraft.world.inventory.AbstractContainerMenu menu, net.minecraft.network.RegistryFriendlyByteBuf data) {
+                        data.writeVarInt(mob.getId()); data.writeUtf(agentId);
+                    }
+                });
             return null;
         });
     }
@@ -1844,7 +1850,10 @@ final class GameAccess {
         if (!Set.of("setblock", "fill", "data").contains(root)) return CompletableFuture.completedFuture(null);
         var source = player(current, ownerId(mob)).createCommandSourceStack().withEntity(mob).withLevel((ServerLevel) mob.level())
             .withPosition(mob.position()).withRotation(mob.getRotationVector());
-        var parsed = current.getCommands().getDispatcher().parse(text, source);
+        //? if >=26.4 {
+        var parsed = current.getCommands().parseBox().parse(text, net.minecraft.commands.ParseContext.of(source)).getParseResults();
+        //?} else
+        //var parsed = current.getCommands().getDispatcher().parse(text, source);
         if (!parsed.getExceptions().isEmpty() || parsed.getReader().canRead()) return CompletableFuture.completedFuture(null);
         var points = new ArrayList<BlockPos>();
         for (var argument : parsed.getContext().getArguments().values())
@@ -3301,14 +3310,28 @@ final class GameAccess {
         String text = string(args, "text", 4096);
         if (text.codePoints().anyMatch(c -> c < 32 || c == 127)) throw error("invalid_completion_text");
         var current = mob.level().getServer();
-        var source = player(current, ownerId(mob)).createCommandSourceStack().withSuppressedOutput()
+        //? if >=26.4 {
+        boolean commands = agentState(mob).mode().commands;
+        var source = new net.minecraft.commands.ServerPlayerSuggestionContext(player(current, ownerId(mob))) {
+            @Override public net.minecraft.server.permissions.PermissionSet permissions() {
+                return commands ? super.permissions() : net.minecraft.server.permissions.LevelBasedPermissionSet.ALL;
+            }
+            @Override public Vec3 position() { return mob.position(); }
+            @Override public Entity entity() { return mob; }
+            @Override public ServerLevel level() { return (ServerLevel) mob.level(); }
+        };
+        //?} else {
+        /*var source = player(current, ownerId(mob)).createCommandSourceStack().withSuppressedOutput()
             .withEntity(mob).withLevel((ServerLevel) mob.level()).withPosition(mob.position()).withRotation(mob.getRotationVector());
         if (!agentState(mob).mode().commands)
-            source = source.withPermission(/*? if >=1.21.11 {*/net.minecraft.server.permissions.LevelBasedPermissionSet.ALL/*?} else {*//*0*//*?}*/);
+            source = source.withPermission(/^? if >=1.21.11 {^/net.minecraft.server.permissions.LevelBasedPermissionSet.ALL/^?} else {^//^0^//^?}^/);
+        *///?}
         var reader = new com.mojang.brigadier.StringReader(text);
         if (reader.canRead() && reader.peek() == '/') reader.skip();
-        var dispatcher = current.getCommands().getDispatcher();
-        var parsed = dispatcher.parse(reader, source);
+        //? if >=26.4 {
+        var parsed = current.getCommands().suggestionBox().parse(reader, source).parseResults();
+        //?} else
+        //var parsed = current.getCommands().getDispatcher().parse(reader, source);
         var context = parsed.getContext();
         var suggestion = context.findSuggestionContext(text.length());
         var futures = new ArrayList<CompletableFuture<Suggestions>>();

@@ -13,8 +13,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
-import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
+import net.neoforged.neoforge.client.gui.VanillaHudLayers;
 import net.neoforged.neoforge.common.NeoForge;
 import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
@@ -57,8 +57,8 @@ public final class AgentAvatars {
 
     public AgentAvatars(IEventBus modBus, Supplier<? extends AgentUiAccess> access) {
         this.access = access;
-        modBus.addListener((RegisterGuiLayersEvent event) -> event.registerBelow(VanillaGuiLayers.CHAT,
-            Identifier.fromNamespaceAndPath("too_many_agents", "agent_avatars"), (graphics, tick) -> ContainedDraw.run(graphics, "drawing agent faces", () -> render(graphics))));
+        modBus.addListener((RegisterHudLayersEvent event) -> event.registerBelow(VanillaHudLayers.CHAT,
+            Identifier.fromNamespaceAndPath("too_many_agents", "agent_avatars"), /*? if >=26.4 {*/graphics/*?} else {*//*(graphics, tick)*//*?}*/ -> ContainedDraw.run(graphics, "drawing agent faces", () -> render(graphics))));
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
     }
 

@@ -79,13 +79,16 @@ abstract class TextArea extends AbstractTextAreaWidget {
         return false;
     }
 
-    public boolean keyPressed(int key, int scanCode, int modifiers) { return textField.keyPressed(new KeyEvent(key, scanCode, modifiers)); }
+    public boolean keyPressed(int key, int scanCode, int modifiers) { return textField.keyPressed(new KeyEvent(key, scanCode, modifiers/*? if >=26.4 {*/, false/*?}*/)); }
 
     public boolean charTyped(char character, int modifiers) {
         if (!visible || !isFocused() || !StringUtil.isAllowedChatCharacter(character)) return false;
         textField.insertText(Character.toString(character));
         return true;
     }
+
+    // Typed keys are text while it has focus, so the screen's own keys and keyboard navigation leave them alone.
+    @Override public boolean capturesInput() { return visible && isFocused(); }
 
     @Override public void setFocused(boolean focused) {
         super.setFocused(focused);
@@ -97,7 +100,9 @@ abstract class TextArea extends AbstractTextAreaWidget {
         return active && visible && x >= getX() && y >= getY() && x < getX() + width && y < getY() + height;
     }
 
-    @Override protected final void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    @Override protected final void extractContents(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {
+        //? if >=26.4
+        int mouseX = graphics.mouseX(), mouseY = graphics.mouseY(); float partialTick = graphics.partialTicks();
         renderContents(graphics, mouseX, mouseY, partialTick);
     }
 
@@ -109,7 +114,7 @@ abstract class TextArea extends AbstractTextAreaWidget {
     }
 
     // The subclass draws the scroll bar, with the other decorations.
-    @Override protected void extractScrollbar(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {}
+    @Override protected void extractScrollbar(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY*//*?}*/) {}
 
     @Override protected final void extractDecorations(GuiGraphicsExtractor graphics) { renderDecorations(graphics); }
 

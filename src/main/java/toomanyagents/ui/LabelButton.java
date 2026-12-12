@@ -16,7 +16,7 @@ abstract class LabelButton extends Button {
     }
 
     //? if >=26.1 {
-    @Override protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+    @Override protected void extractContents(GuiGraphicsExtractor g/*? if <26.4 {*//*, int mouseX, int mouseY, float delta*//*?}*/) {
         extractDefaultSprite(g);
         renderString(g, Minecraft.getInstance().font, getLabelTextColor() & 0xFFFFFF | Mth.ceil(alpha * 255.0F) << 24);
     }

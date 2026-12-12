@@ -24,7 +24,6 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.neoforged.neoforge.client.ClientHooks;
 *///?}
-import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
@@ -404,7 +403,7 @@ public final class AgentNameTags {
             String title = agent.title().replace('\n', ' ');
             // The plate above the name can be turned off whole.
             List<String> lines = !toomanyagents.TooManyAgentsClientSettings.get().speechBubbles() ? List.of() : !said.isBlank()
-                ? font.getSplitter().splitLines(said, WRAP, Style.EMPTY).stream().map(FormattedText::getString).map(String::strip).toList()
+                ? font.getSplitter().splitLines(said, WRAP, Style.EMPTY).stream().map(line -> line.getString(/*? if >=26.4 {*/Integer.MAX_VALUE/*?}*/)).map(String::strip).toList()
                 : agent.speechKind().equals("working") ? WORKING
                 : title.isBlank() ? List.of() : List.of(Draw.ellipsis(title, WRAP));
             int widest = 0;

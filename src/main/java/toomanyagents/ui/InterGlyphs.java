@@ -125,7 +125,10 @@ final class InterGlyphs implements GlyphProvider {
             @Override public boolean isColored() { return false; }
             @Override public void upload(int x, int y, GpuTexture texture) {
                 try (var image = sheetImage(phases, cellW, cellH, cellLeft, cellTop)) {
-                    RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, image, 0, 0, x, y);
+                    //? if >=26.4 {
+                    image.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), texture, 0, 0, x, y);
+                    //?} else
+                    //RenderSystem.getDevice().createCommandEncoder().writeToTexture(texture, image, 0, 0, x, y);
                 }
             }
         });

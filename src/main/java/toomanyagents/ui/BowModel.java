@@ -32,7 +32,8 @@ import net.minecraft.client.resources.model.cuboid.ItemModelGenerator;
 import net.minecraft.client.resources.model.geometry.ItemQuads;
 import net.minecraft.client.resources.model.sprite.Material;
 import net.minecraft.world.entity.ItemOwner;
-import net.neoforged.neoforge.client.event.RegisterItemModelsEvent;
+//? if <26.4
+//import net.neoforged.neoforge.client.event.RegisterItemModelsEvent;
 import net.neoforged.neoforge.client.model.quad.QuadTransforms;
 import org.joml.Matrix4fc;
 import org.joml.Vector3fc;
@@ -84,8 +85,14 @@ public final class BowModel implements ItemModel {
     }
 
     public static void register(IEventBus modBus) {
-        modBus.addListener((RegisterItemModelsEvent event) ->
+        //? if >=26.4 {
+        var types = net.neoforged.neoforge.registries.DeferredRegister.create(net.minecraft.client.core.registries.ClientRegistries.ITEM_MODEL_TYPE, "too_many_agents");
+        types.register("summoning_bow", () -> Unbaked.CODEC);
+        types.register(modBus);
+        //?} else {
+        /*modBus.addListener((RegisterItemModelsEvent event) ->
             event.register(Identifier.fromNamespaceAndPath("too_many_agents", "summoning_bow"), Unbaked.CODEC));
+        *///?}
     }
 
     /** The bow's item model, named by its sprite at rest; the other sprites' models add a suffix to it. */
