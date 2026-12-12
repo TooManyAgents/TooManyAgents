@@ -6,10 +6,6 @@ You can either have agents play (even modify) the game, or do actual work with f
 
 There is typically no setup required beyond installing the mod, all you have to do is be signed in to whichever providers' CLIs you want to use. It works by running [bb](https://getbb.app) as middleware between the game and your agents. Your subscriptions work and are safe to use since the official harnesses are used.
 
-The first time you use agents, the mod asks to download Node.js from nodejs.org and BB from npm, about 110 MB. Screens ask separately for Chromium, about 150 MB from Maven Central. Each download is pinned and checksummed, kept in `~/.too-many-agents` apart from anything you installed yourself, and shared by every Minecraft instance and version. Saying yes also covers the versions later releases of the mod need, which download in the background as Minecraft starts. Dedicated servers download none of them.
-
-Keep Too Many Agents up to date in each Minecraft instance. The mod cleans up runtime versions it replaces once they're no longer in use. If an instance needs a version that's been replaced, you can keep playing and update the mod in that instance to use the affected feature again.
-
 To get started, press **G** to pull up the chat interface. Alternatively, use **alt**/**option** + right click to spawn, or craft a spawn bow.
 
 Features:
