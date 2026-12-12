@@ -339,8 +339,12 @@ public final class ScreenCalls {
                     throw new ScreenError("unavailable", "The browser that screens need could not be downloaded. The player can try again in the mod's Screens settings, or by clicking a screen showing an address.");
                 if (Chromium.phase() == Chromium.Phase.FAILED) throw new ScreenError("unavailable", "The browser failed to start.");
                 Chromium.start();
+                if (Chromium.phase() == Chromium.Phase.UPDATE_MOD)
+                    throw new ScreenError("unavailable", Chromium.progress());
                 if (Chromium.phase() == Chromium.Phase.WAITING)
                     throw new ScreenError("unavailable", "The player hasn't downloaded the browser screens need. They can download it in the mod's Screens settings, or by clicking a screen showing an address.");
+                if (Chromium.installing())
+                    throw new ScreenError("unavailable", "The browser screens need is still downloading (" + Chromium.progress() + "). Try again in a minute.");
                 // A screen showing the native picker has no browser yet; replacing it needs one.
                 if (view.browser == null && !ScreenViews.canOpen())
                     throw new ScreenError("resource_limit", "All screen browsers are in use. Release a screen before opening another.");

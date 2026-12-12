@@ -71,7 +71,9 @@ fun claimGameDirectory() {
 
 repositories { mavenCentral() }
 val jcef = configurations.create("jcef") { isTransitive = false }
-val jcefApi = "me.friwi:jcef-api:jcef-17e805a+cef-152.0.6+g708dc14+chromium-152.0.7977.83"
+// The Chromium build screens download, pinned with each platform's checksum; jcef's Java API must be the same release.
+val jcefRelease = groovy.json.JsonSlurper().parse(rootProject.file("src/main/resources/too_many_agents/chromium.json")).let { (it as Map<*, *>)["release"] as String }
+val jcefApi = "me.friwi:jcef-api:$jcefRelease"
 val imageLibraries = listOf("com.twelvemonkeys.imageio:imageio-webp", "com.twelvemonkeys.imageio:imageio-core",
     "com.twelvemonkeys.imageio:imageio-metadata", "com.twelvemonkeys.common:common-lang",
     "com.twelvemonkeys.common:common-io", "com.twelvemonkeys.common:common-image")
@@ -253,11 +255,14 @@ tasks.jar {
 }
 
 tasks.processResources {
-    // The root project builds the bundled plugin and BB runtime once for every target.
+    // The root project builds the bundled plugin and the agent runtime's pins once for every target.
     dependsOn(":packageBbPlugin", ":packageBbRuntime")
     val shared = rootProject.layout.buildDirectory
     from(shared.file("bb-plugin.zip")) { into("too_many_agents") }
-    from(shared.dir("bb-runtime-jar")) { into("too_many_agents/bb-runtime"); exclude("*.part") }
+    from(shared.dir("bb-runtime-jar")) {
+        include("runtime.json", "package.json", "package-lock.json", "supervisor.ts")
+        into("too_many_agents/bb-runtime")
+    }
     from(shared.dir("generated/files-view"))
     val metadata = mapOf(
         "version" to project.version.toString(), "repository" to repository,

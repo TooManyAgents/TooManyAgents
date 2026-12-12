@@ -1,29 +1,26 @@
 """The mod's own BB as development clients use it, and the plugin instances they own in it.
 
 Test clients share one BB per checkout, in run/dev/bb, apart from the BB of the player's own game in
-~/.too-many-agents. A BB runs from the runtime the mod JAR carries, started by that runtime's
-supervisor exactly as the game starts it.
+~/.too-many-agents. The game installs the agent runtime its JAR pins into that home (BbRuntime.java),
+and tools run BB from it, started by that runtime's supervisor exactly as the game starts it.
 """
-import io
 import json
 import os
+import re
 from pathlib import Path
-import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
-import uuid
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import bbruntime  # noqa: E402
 import filelock  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 DEV_HOME = ROOT / 'run/dev/bb'
 RUNTIME_ENTRY = 'too_many_agents/bb-runtime'
-NODE = 'node.exe' if sys.platform == 'win32' else 'node'
 
 
 def build_environment():
@@ -41,6 +38,12 @@ def clean_environment():
             if not key.startswith('BB_') and key != 'ELECTRON_RUN_AS_NODE'}
 
 
+def runtime_environment():
+    """As the game runs the pinned Node.js: without the user's own Node.js, npm or BB settings (BbRuntime.isolate)."""
+    return {key: value for key, value in clean_environment().items()
+            if not key.upper().startswith(('NODE_', 'NPM_', 'BB_', 'COREPACK_'))}
+
+
 class UnknownOutcome(RuntimeError):
     """BB may or may not have applied a change. Never retry it automatically."""
 
@@ -50,37 +53,78 @@ def own(plugin_id):
         raise RuntimeError(f'Refusing to manage plugin {plugin_id}; development clients only own tma-dev-* plugins.')
 
 
-def extract_runtime(home, jar):
-    """This computer's BB runtime from the JAR, in the folder the game itself would extract it to."""
-    platform = bbruntime.host_platform()
+def agree(home):
+    """Records the agent runtime download as agreed for a home, as the game's own prompt does (Downloads.agree).
+    Clients starting at once each write a file of their own and move it into place."""
+    consent = Path(home) / 'consent'
+    consent.mkdir(parents=True, exist_ok=True)
+    if (consent / 'agents').is_file():
+        return
+    handle, pending = tempfile.mkstemp(dir=consent, prefix='agents', suffix='.part')
+    try:
+        with os.fdopen(handle, 'w') as output:
+            output.write(time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()) + '\n')
+        os.replace(pending, consent / 'agents')
+    finally:
+        Path(pending).unlink(missing_ok=True)
+
+
+_JVM_PLATFORMS = {}
+
+
+def jvm_platform(java):
+    """The platform a Java runs as, named as BbRuntime names it: on Apple silicon an Intel Java runs under Rosetta,
+    whatever this Python is, and installs a runtime of its own."""
+    if java not in _JVM_PLATFORMS:
+        shown = subprocess.run([java, '-XshowSettings:properties', '-version'], capture_output=True, encoding='utf-8',
+                               errors='replace', timeout=60).stderr
+        found = dict(re.findall(r'^\s*(os\.name|os\.arch) = (.*)$', shown, re.MULTILINE))
+        name, arch = found.get('os.name', '').lower(), found.get('os.arch', '').lower()
+        system = 'macos' if name.startswith('mac') else 'windows' if name.startswith('windows') else 'linux' if name == 'linux' else None
+        cpu = {'aarch64': 'arm64', 'arm64': 'arm64', 'amd64': 'x64', 'x86_64': 'x64'}.get(arch)
+        if not system or not cpu:
+            raise RuntimeError(f'Too Many Agents has no agent runtime for this Java ({name} {arch}).')
+        _JVM_PLATFORMS[java] = f'{system}-{cpu}'
+    return _JVM_PLATFORMS[java]
+
+
+def runtime_folder(home, jar, java):
+    """Where the game, on this Java, installs the runtime a JAR pins, whether or not it has yet."""
     with zipfile.ZipFile(jar) as archive:
-        manifest = json.loads(archive.read(f'{RUNTIME_ENTRY}/runtime.json'))['platforms'][platform]
-        target = Path(home) / 'runtime' / manifest['id']
-        if target.is_dir():
-            return target
-        target.parent.mkdir(parents=True, exist_ok=True)
-        pending = target.parent / f'extract-{uuid.uuid4().hex}'
-        try:
-            for part in ('common', platform):
-                with zipfile.ZipFile(io.BytesIO(archive.read(f'{RUNTIME_ENTRY}/{part}.zip'))) as runtime:
-                    runtime.extractall(pending)
-            # Zip readers drop Unix permissions.
-            for name in manifest['executables']:
-                (pending / name).chmod(0o755)
-            try:
-                pending.rename(target)
-            except OSError:
-                if not target.is_dir():
-                    raise
-        finally:
-            shutil.rmtree(pending, ignore_errors=True)
-    return target
+        manifest = json.loads(archive.read(f'{RUNTIME_ENTRY}/runtime.json'))
+    return Path(home) / 'components/bb' / f'{manifest["id"]}-{jvm_platform(java)}'
+
+
+def installed(runtime):
+    """Whether the runtime is whole and current. Only the game may change the shared runtime pin."""
+    runtime = Path(runtime)
+    try:
+        current = json.loads((runtime.parents[1] / 'agents.json').read_text())['pins']
+        if not runtime.name.startswith(current + '-'):
+            return False
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # Before the game's first successful install there may be no record yet.
+    binary = node(runtime)
+    npm = binary.parent / 'node_modules/npm' if sys.platform == 'win32' else binary.parent.parent / 'lib/node_modules/npm'
+    return (binary.is_file() and (npm / 'bin/npm-cli.js').is_file() and (runtime / 'supervisor.ts').is_file()
+            and all((runtime / 'node_modules/bb-app/dist' / name).is_file() for name in ('bb-app.js', 'bb.js')))
+
+
+def node(runtime):
+    """The Node.js release a runtime runs on, which its runtime.json names."""
+    runtime = Path(runtime)
+    try:
+        release = json.loads((runtime / 'runtime.json').read_text())['node']
+    except (OSError, ValueError, KeyError):
+        return runtime / 'missing-node'
+    folder = runtime.parents[1] / 'node' / release
+    return folder / 'node.exe' if sys.platform == 'win32' else folder / 'bin/node'
 
 
 def newest_runtime(home):
-    """A runtime some game or tool already extracted for this home, or None."""
-    found = [path for path in (Path(home) / 'runtime').glob('*')
-             if (path / 'supervisor.ts').is_file() and not path.name.startswith('extract-')]
+    """The runtime a game installed in this home most recently, or None. Any platform's runs here, natively or not."""
+    found = [path for path in (Path(home) / 'components/bb').iterdir()
+             if not path.name.startswith('extract-') and installed(path)] if (Path(home) / 'components/bb').is_dir() else []
     return max(found, key=lambda path: path.stat().st_mtime) if found else None
 
 
@@ -101,7 +145,7 @@ class Bb:
         self.lease.unlink(missing_ok=True)
 
     def _node(self, *args, env=None, timeout=60):
-        return subprocess.run([str(self.runtime / NODE), *args], cwd=self.runtime, env={**clean_environment(), **(env or {})},
+        return subprocess.run([str(node(self.runtime)), *args], cwd=self.runtime, env={**runtime_environment(), **(env or {})},
                               stdin=subprocess.DEVNULL, capture_output=True, encoding='utf-8', errors='replace', timeout=timeout)
 
     def ensure(self):
@@ -186,13 +230,13 @@ def main(argv):
     """tools/bb: BB's CLI against this checkout's development BB, starting it if needed."""
     runtime = newest_runtime(DEV_HOME)
     if not runtime:
-        raise RuntimeError('This checkout has no development BB yet. Start a client first (tools/dev start alpha).')
+        raise RuntimeError('This checkout has no development BB yet. Start a client first (tools/dev start alpha), which installs it.')
     bb = Bb(DEV_HOME, runtime)
     try:
         bb.ensure()
         # The caller's own folder and terminal, so file arguments and output work as with any bb.
-        return subprocess.run([str(runtime / NODE), str(runtime / 'node_modules/bb-app/dist/bb.js'), *argv],
-                              env={**clean_environment(), **bb.cli_environment()}).returncode
+        return subprocess.run([str(node(runtime)), str(runtime / 'node_modules/bb-app/dist/bb.js'), *argv],
+                              env={**runtime_environment(), **bb.cli_environment()}).returncode
     finally:
         bb.release()
 

@@ -32,7 +32,7 @@ jobs:
             .gradle-user/wrapper
           key: gradle-${{ hashFiles('*.gradle.kts', 'stonecutter.properties.toml', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties', 'gradle/gradle-daemon-jvm.properties') }}
           restore-keys: gradle-
-      # Node's release archives for the BB runtime each JAR carries.
+      # Node's release archive for the BB the build uses to package the plugin.
       - uses: actions/cache@v4
         with:
           path: build/bb-runtime/cache
@@ -49,17 +49,17 @@ jobs:
               problems.push(`package-lock.json is at ${lock.version}, package.json at ${manifest.version}. Run npm install in bb-plugin.`);
             if (manifest.engines.bbPluginSdk !== `^${sdk}`)
               problems.push(`engines.bbPluginSdk is ${manifest.engines.bbPluginSdk} but the SDK pin is ${sdk}.`);
-            // The plugin only ever runs in the BB the mod bundles.
+            // The plugin only ever runs in the BB the mod pins.
             const bundled = require("./bb-runtime/package.json").dependencies["bb-app"];
             const lowest = manifest.engines.bb.replace(/^>=/, "");
             const older = (a, b) => a.split(".").map(Number).reduce((r, n, i) => r || n - b.split(".")[i], 0) < 0;
             if (!/^\d+\.\d+\.\d+$/.test(bundled) || !/^\d+\.\d+\.\d+$/.test(lowest) || older(bundled, lowest))
-              problems.push(`The bundled BB is ${bundled} but engines.bb in the plugin is ${manifest.engines.bb}.`);
+              problems.push(`The pinned BB is ${bundled} but engines.bb in the plugin is ${manifest.engines.bb}.`);
             if (problems.length) { console.error(problems.join("\n")); process.exit(1); }
           '
 
       # Type checks the plugin, builds its bundles, compiles the mod for every Minecraft version and packs each
-      # version's JAR, which carries every platform's BB runtime.
+      # version's JAR, which carries the agent runtime's pins but no runtime.
       - name: Build
         run: tools/build build
 
@@ -83,7 +83,8 @@ jobs:
           if-no-files-found: error
 
   # Starts a test client of each Minecraft version on a virtual display, like tools/dev locally, and fails unless
-  # the client starts the mod's own BB and reaches the development world connected to it.
+  # the client installs and starts the mod's own BB, downloading Node.js and BB as tools/dev agrees for it, and
+  # reaches the development world connected to it.
   client:
     runs-on: ubuntu-latest
     strategy:
@@ -111,7 +112,7 @@ jobs:
             .gradle-user/wrapper
           key: gradle-${{ hashFiles('*.gradle.kts', 'stonecutter.properties.toml', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties', 'gradle/gradle-daemon-jvm.properties') }}
           restore-keys: gradle-
-      # Node's release archives for the BB runtime each JAR carries.
+      # Node's release archive for the BB the build uses to package the plugin.
       - uses: actions/cache@v4
         with:
           path: build/bb-runtime/cache

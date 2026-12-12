@@ -445,6 +445,11 @@ public final class InventoryAgents {
     }
 
     public void newAgent(JsonObject settings) {
+        if (!toomanyagents.BbSetup.get().view().ready()) {
+            if (Minecraft.getInstance().gui.screen() instanceof AbstractContainerScreen<?>) leaveContainer();
+            DownloadPrompt.fromWorld();
+            return;
+        }
         settings = withDefaultProject(settings, access.get());
         var client = Minecraft.getInstance();
         if (!supports(client.gui.screen())) client.gui.setScreen(new AgentComposerScreen(null, false));

@@ -471,7 +471,7 @@ public final class ClientControls {
                     return;
                 }
                 var agents = service.get();
-                boolean setupScreen = client.gui.screen() instanceof TooManyAgentsSettingsScreen;
+                boolean setupScreen = client.gui.screen() instanceof TooManyAgentsSettingsScreen || client.gui.screen() instanceof toomanyagents.ui.DownloadPrompt;
                 boolean setupInput = DevelopmentWorld.ENABLED && client.level == null && client.getSingleplayerServer() == null
                     && (action.equals("bb_setup") || setupScreen && java.util.Set.of("click","hover","text","key","close","scroll").contains(action));
                 if (!setupInput && (agents == null || !TooManyAgentsClient.inWorld() || client.level == null)) {
@@ -943,7 +943,7 @@ public final class ClientControls {
     }
 
     private static boolean ours(Screen screen) {
-        return screen instanceof toomanyagents.ui.SettingsFormScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.WardScreen || screen instanceof AgentChatScreen
+        return screen instanceof toomanyagents.ui.DownloadPrompt || screen instanceof toomanyagents.ui.SettingsFormScreen || screen instanceof toomanyagents.ui.UnownedBodiesPrompt.Prompt || screen instanceof toomanyagents.ui.BlockScreen || screen instanceof toomanyagents.ui.WardScreen || screen instanceof AgentChatScreen
             || screen instanceof toomanyagents.ui.TrustWarning || screen instanceof toomanyagents.screens.ScreenGui
             || screen instanceof AgentInventoryScreen || screen instanceof ChatScreen || screen instanceof KeyBindsScreen;
     }
@@ -968,7 +968,7 @@ public final class ClientControls {
         }
         if (screen instanceof toomanyagents.ui.BlockScreen block) reply.add("stationItems",block.diagnostics());
         if (screen instanceof AgentInventoryScreen inventory) reply.add("inventory", inventory.inventoryState());
-        if (screen instanceof TooManyAgentsSettingsScreen || screen instanceof toomanyagents.ui.AgentWorkspaceScreen) reply.add("bbSetup", JsonState.object("state", BbSetup.get().view()).get("state"));
+        if (screen instanceof toomanyagents.ui.DownloadPrompt || screen instanceof TooManyAgentsSettingsScreen || screen instanceof toomanyagents.ui.AgentWorkspaceScreen) reply.add("bbSetup", JsonState.object("state", BbSetup.get().view()).get("state"));
         if (inventoryAgents.supports(screen)) reply.add("inventoryAgents", inventoryAgents.diagnostics());
         reply.addProperty("width", client.getWindow().getGuiScaledWidth());
         reply.addProperty("height", client.getWindow().getGuiScaledHeight());

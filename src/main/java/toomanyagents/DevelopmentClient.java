@@ -139,6 +139,11 @@ public final class DevelopmentClient {
         result.addProperty("launcherAvailable", live(status));
         result.addProperty("message", message());
         result.addProperty("pid", ProcessHandle.current().pid());
+        // How the game's own BB setup is going, so tools/dev stops waiting on one that waits for the player.
+        var setup = BbSetup.get().view();
+        result.addProperty("bbPhase", setup.phase().name());
+        result.addProperty("bbAction", setup.action().name());
+        result.addProperty("bbMessage", setup.message());
         var mc = Minecraft.getInstance();
         result.addProperty("ready", enabled() && live(status) && BbSetup.get().view().ready()
             && (!DevelopmentWorld.ENABLED || TooManyAgentsClient.inWorld() && mc.level != null));

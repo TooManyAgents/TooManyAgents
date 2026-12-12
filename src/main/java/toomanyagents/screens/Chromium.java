@@ -52,12 +52,14 @@ import org.slf4j.Logger;
 
 /**
  * The one embedded Chromium shared by every screen, started on first use off the render thread. It is downloaded only
- * once the player agrees, both the first time and when a new version of the mod needs a newer one.
+ * once the player agrees, which also covers the newer builds later versions of the mod pin: those download in the
+ * background as Minecraft starts. Each build is pinned to its checksum in chromium.json and installed beside the
+ * player's other downloads, shared by every Minecraft on this computer.
  * macOS loads its native libraries on the main thread before a world starts (preload); startup needs the main event loop.
  */
 final class Chromium {
     private static final Logger LOG = LogUtils.getLogger();
-    private static final Path HOME = Path.of(System.getProperty("user.home"), ".too-many-agents");
+    private static final Path HOME = toomanyagents.BbSetup.home();
     private static final Path PROFILE = toomanyagents.LocalState.root().resolve("browser-profile");
     /** Present while the profile's data waits to be removed as the browser next starts. */
     private static final Path CLEAR = PROFILE.resolveSibling("browser-profile-clear");
@@ -65,20 +67,24 @@ final class Chromium {
     private static volatile boolean profileOpen;
     /** Held while the profile is opened or its data removed, which can take a while; never by the render thread for long. */
     private static final Object PROFILE_LOCK = new Object();
-    private static final boolean MANAGED = !System.getProperty("too_many_agents.devClient", "").isBlank();
     static final int FPS = 60;
 
-    /** WAITING: starting needs a download the player hasn't agreed to yet. */
-    enum Phase { OFF, WAITING, STARTING, READY, FAILED, STOPPED }
+    /** WAITING: starting needs a download the player hasn't agreed to yet. FAILED: starting failed; see installFailed. */
+    /** UPDATE_MOD: a newer release of the mod replaced the build this one pins; screens wait for the mod's update. */
+    enum Phase { OFF, WAITING, STARTING, READY, FAILED, STOPPED, UPDATE_MOD }
     /** What starting would download: nothing, the browser, or the newer one this version of the mod needs. */
     enum Download { NONE, INSTALL, UPDATE }
     private static volatile Phase phase = Phase.OFF;
-    private static volatile boolean agreed;
     private static volatile Download download;
     private static volatile String progress = "Starting browser";
+    /** The download's stage and percentage while one is under way; -1 when unknown. */
+    private static volatile toomanyagents.Downloads.Stage stage = toomanyagents.Downloads.Stage.DOWNLOADING;
+    private static volatile int percent = -1;
+    /** The download under way, or the last one; null before any. */
+    private static java.util.concurrent.CompletableFuture<Void> installation;
     /** Downloading or extracting the browser, which nothing can cut short. */
     private static volatile boolean installing;
-    /** Startup failed before Chromium itself started, so it can be tried again in this game. */
+    /** The last download failed, so it can be tried again in this game. */
     private static volatile boolean installFailed;
     private static volatile CefApp app;
     private static volatile CefClient client;
@@ -142,6 +148,14 @@ final class Chromium {
     static int browsers() { return views.size() - shared.size(); }
     static int sharedBrowsers() { return shared.size(); }
     static String progress() { return progress; }
+    static toomanyagents.Downloads.Stage stage() { return stage; }
+    static int percent() { return percent; }
+
+    private static void step(toomanyagents.Downloads.Step step) {
+        stage = step.stage();
+        percent = step.percent();
+        progress = step.message();
+    }
     static long deniedNavigations() { return deniedNavigations.get(); }
     static long deniedRequests() { return deniedRequests.get(); }
 
@@ -154,25 +168,104 @@ final class Chromium {
     }
 
     static void start() {
-        if (!advance(Phase.OFF, Phase.STARTING)) return;
-        if (!agreed && download() != Download.NONE) {
+        if (installFailed || !advance(Phase.OFF, Phase.STARTING)) return;
+        // Before any use: a newer release may have replaced this one's build, even one still installed.
+        if (updateRequired()) return;
+        if (!agreed() && download() != Download.NONE) {
             advance(Phase.STARTING, Phase.WAITING);
             return;
         }
-        var thread = new Thread(Chromium::startNow, "too-many-agents-chromium");
-        thread.setDaemon(true);
-        thread.start();
+        Thread.ofPlatform().daemon().name("too-many-agents-chromium").start(Chromium::startNow);
     }
 
-    /** The player's yes to downloading the browser, which then starts, or tries again after the download failed. */
-    static void agree() {
-        agreed = true;
-        if (installFailed && advance(Phase.FAILED, Phase.OFF)) {
-            installFailed = false;
-            progress = "Starting browser";
+    static boolean agreed() { return toomanyagents.Downloads.agreed(HOME, toomanyagents.Downloads.Part.BROWSER); }
+
+    /** The player's yes to downloading the browser and its updates, which then starts, or tries again after the download failed. */
+    static synchronized void agree() {
+        if (installing || phase != Phase.WAITING && phase != Phase.OFF && !retryable()) return;
+        progress = "Starting browser";
+        percent = -1;
+        installFailed = false;
+        phase = Phase.STARTING;
+        Thread.ofPlatform().daemon().name("too-many-agents-chromium").start(() -> {
+            if (updateRequired()) return;
+            try {
+                if (!agreed()) toomanyagents.Downloads.agree(HOME, toomanyagents.Downloads.Part.BROWSER);
+            } catch (java.io.IOException failure) {
+                LOG.error("Could not record the browser download's consent", failure);
+                progress = "Could not save your choice in " + HOME + ".";
+                installFailed = true;
+                advance(Phase.STARTING, Phase.FAILED);
+                return;
+            }
+            startNow();
+        });
+    }
+
+    /** A retry, or another instance agreed while this one was waiting. The installer rechecks under its lock. */
+    static void resume() {
+        refresh();
+        if (phase == Phase.UPDATE_MOD) return;
+        if (retryable() || download() != Download.NONE && !installing && agreed()) agree();
+    }
+
+    /** Another game may have installed or replaced the browser since this game opened. */
+    static synchronized void refresh() {
+        if (installing || phase != Phase.OFF && phase != Phase.WAITING && !retryable()) return;
+        if (updateRequired()) return;
+        if (download() == Download.NONE) return;
+        download = check();
+        if (download != Download.NONE) return;
+        installFailed = false;
+        if (phase != Phase.OFF) {
+            phase = Phase.OFF;
+            start();
         }
-        advance(Phase.WAITING, Phase.OFF);
-        start();
+    }
+
+    /** As Minecraft starts: downloads the build this mod pins in the background, if the player has agreed and it is missing. */
+    static void installEarly() {
+        if (updateRequired()) return;
+        if (download() == Download.NONE) Thread.ofPlatform().daemon().name("too-many-agents-chromium-record").start(() -> {
+            recordInstalled();
+            prune();
+        });
+        else if (agreed()) install();
+    }
+
+    /** Why this release can't install its build: a newer release of the mod replaced it. Null when it can. */
+    private static String updateMod() {
+        return toomanyagents.Components.updateMod(HOME, toomanyagents.Downloads.Part.BROWSER, toomanyagents.BbSetup.version(), release());
+    }
+
+    private static synchronized boolean updateRequired() {
+        if (phase == Phase.UPDATE_MOD) return true;
+        String update = updateMod();
+        if (update == null) return false;
+        if (phase != Phase.STOPPED && phase != Phase.READY) {
+            installFailed = false;
+            progress = update;
+            phase = Phase.UPDATE_MOD;
+        }
+        return true;
+    }
+
+    /** Clears the builds this one replaced. On the thread that installed or recorded it, which let go of its lock. */
+    private static void prune() { toomanyagents.Components.pruneBrowser(HOME, release()); }
+
+    /** This game uses its build from now until it closes, so no other game clears it away. Before its first use. */
+    private static Path use() {
+        var dir = installDir();
+        try { toomanyagents.Components.use(HOME, dir); }
+        catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
+        return dir;
+    }
+
+    /** This release's build is installed, which an older release must not replace. */
+    private static void recordInstalled() {
+        try { toomanyagents.Components.installed(HOME, toomanyagents.Downloads.Part.BROWSER, toomanyagents.BbSetup.version(), release()); }
+        catch (toomanyagents.Components.UpdateRequired newer) { updateRequired(); }
+        catch (java.io.IOException failure) { LOG.warn("Could not record the browser's install", failure); }
     }
 
     /**
@@ -251,9 +344,145 @@ final class Chromium {
     }
 
     /** The download failed, and the player can try it again. A failed start of Chromium itself can't be redone in this game. */
-    static boolean retryable() { return phase == Phase.FAILED && installFailed; }
+    static boolean retryable() { return installFailed && !installing && phase != Phase.READY; }
+    static boolean installing() { return installing; }
 
-    private static Path installDir() { return HOME.resolve(MANAGED ? "cef-152.0.6" : "cef"); }
+    private static volatile Path installDir;
+
+    /**
+     * Where this mod's pinned build is. Earlier versions of the mod installed theirs in home/cef: when that is the same
+     * build for this computer, it is used where it is instead of downloading it again.
+     */
+    private static Path installDir() {
+        var known = installDir;
+        if (known != null) return known;
+        try {
+            var legacy = HOME.resolve("cef");
+            if (java.nio.file.Files.exists(legacy) && installed(legacy)) return installDir = legacy;
+        } catch (me.friwi.jcefmaven.UnsupportedPlatformException notUsable) { /* Our own then. */ }
+        return installDir = toomanyagents.Downloads.components(HOME).resolve("chromium").resolve(release() + "-" + jcefPlatform());
+    }
+
+    private static String jcefPlatform() {
+        try { return me.friwi.jcefmaven.EnumPlatform.getCurrentPlatform().getIdentifier(); }
+        catch (me.friwi.jcefmaven.UnsupportedPlatformException unsupported) { return "unsupported"; }
+    }
+
+    private static final com.google.gson.JsonObject PINS = readPins();
+
+    private static com.google.gson.JsonObject readPins() {
+        try (var stream = Chromium.class.getResourceAsStream("/too_many_agents/chromium.json")) {
+            return com.google.gson.JsonParser.parseString(new String(java.util.Objects.requireNonNull(stream).readAllBytes(),
+                java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (java.io.IOException error) {
+            throw new java.io.UncheckedIOException(error);
+        }
+    }
+
+    private static String release() { return PINS.get("release").getAsString(); }
+
+    /** The size of this computer's download, rounded to megabytes; 150 when there is none. */
+    static int downloadMegabytes() {
+        var pin = PINS.getAsJsonObject("platforms").getAsJsonObject(jcefPlatform());
+        return pin == null ? 150 : (int) Math.round(pin.get("size").getAsLong() / 1e6);
+    }
+
+    /** Starts the download, or returns the one under way. */
+    private static synchronized java.util.concurrent.CompletableFuture<Void> install() {
+        if (installing) return installation;
+        installing = true;
+        installFailed = false;
+        String label = download() == Download.UPDATE ? "Updating browser" : "Downloading browser";
+        step(new toomanyagents.Downloads.Step(toomanyagents.Downloads.Stage.DOWNLOADING, -1, label));
+        installation = new java.util.concurrent.CompletableFuture<>();
+        var done = installation;
+        Thread.ofPlatform().daemon().name("too-many-agents-chromium-download").start(() -> {
+            try {
+                installNow(label);
+                download = Download.NONE;
+                progress = "Starting browser";
+                installing = false;
+                done.complete(null);
+                prune();
+            } catch (toomanyagents.Components.UpdateRequired newer) {
+                // A newer release replaced the build while this game waited to install its own.
+                progress = newer.getMessage();
+                synchronized (Chromium.class) { if (phase == Phase.OFF || phase == Phase.STARTING) phase = Phase.UPDATE_MOD; }
+                installing = false;
+                done.completeExceptionally(newer);
+            } catch (Throwable failure) {
+                LOG.error("Could not download the browser", failure);
+                progress = toomanyagents.ui.Errors.reasonOr(failure, "Could not download the browser.");
+                installFailed = true;
+                installing = false;
+                done.completeExceptionally(failure);
+            }
+        });
+        return done;
+    }
+
+    /**
+     * Downloads this platform's pinned natives from Maven Central, checks them against chromium.json, and unpacks them as
+     * jcefmaven would. One game at a time installs; another waits, then finds it installed.
+     */
+    private static void installNow(String label) throws Exception {
+        String platform = me.friwi.jcefmaven.EnumPlatform.getCurrentPlatform().getIdentifier();
+        var pin = PINS.getAsJsonObject("platforms").getAsJsonObject(platform);
+        if (pin == null) throw new java.io.IOException("Too Many Agents has no browser for this computer (" + platform + ").");
+        String release = release();
+        if (!release.equals(me.friwi.jcefmaven.CefBuildInfo.fromClasspath().getReleaseTag()))
+            throw new IllegalStateException("chromium.json pins " + release + " but the mod's jcef is another release.");
+        Path dir = installDir(), folder = toomanyagents.Downloads.components(HOME).resolve("chromium");
+        java.nio.file.Files.createDirectories(folder);
+        try (var channel = java.nio.channels.FileChannel.open(folder.resolve("install.lock"), java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE)) {
+            var free = channel.tryLock();
+            if (free == null) step(new toomanyagents.Downloads.Step(toomanyagents.Downloads.Stage.WAITING, -1, "Waiting for another Minecraft to finish downloading"));
+            try (var lock = free != null ? free : channel.lock()) {
+                String update = updateMod();
+                if (update != null) throw new toomanyagents.Components.UpdateRequired(update);
+                if (!installed(dir)) fetchBuild(folder, dir, platform, release, pin, label);
+                // Before letting go, so an older game waiting here finds it.
+                toomanyagents.Components.write(HOME, toomanyagents.Downloads.Part.BROWSER, toomanyagents.BbSetup.version(), release);
+            }
+        }
+    }
+
+    /** Downloads, checks and unpacks the build. The caller holds the install lock. */
+    private static void fetchBuild(Path folder, Path dir, String platform, String release, com.google.gson.JsonObject pin, String label) throws Exception {
+        toomanyagents.Downloads.clearAbandoned(folder);
+        Path jar = folder.resolve(platform + ".jar");
+        var url = PINS.get("url").getAsString().replace("{platform}", platform).replace("{release}", release);
+        try {
+            toomanyagents.Downloads.fetch(java.net.URI.create(url), jar, pin.get("size").getAsLong(), pin.get("sha256").getAsString(),
+                (bytes, total) -> step(toomanyagents.Downloads.Step.of(toomanyagents.Downloads.Stage.DOWNLOADING, label, bytes, total)));
+            step(new toomanyagents.Downloads.Step(toomanyagents.Downloads.Stage.UNPACKING, -1, "Unpacking browser"));
+            Path pending = java.nio.file.Files.createTempDirectory(folder, "extract-");
+            try {
+                boolean found = false;
+                try (var zip = new java.util.zip.ZipInputStream(java.nio.file.Files.newInputStream(jar))) {
+                    for (var entry = zip.getNextEntry(); entry != null; entry = zip.getNextEntry())
+                        if (entry.getName().endsWith(".tar.gz")) {
+                            // The extractor closes the stream when it is done.
+                            me.friwi.jcefmaven.impl.step.extract.TarGzExtractor.extractTarGZ(pending.toFile(), zip);
+                            found = true;
+                            break;
+                        }
+                }
+                if (!found) throw new java.io.IOException("The browser download has no archive in it.");
+                if (MAC) me.friwi.jcefmaven.impl.util.macos.UnquarantineUtil.unquarantine(pending.toFile());
+                // jcefmaven's mark of a finished install, which its own check looks for.
+                java.nio.file.Files.createFile(pending.resolve("install.lock"));
+                if (!installed(pending)) throw new java.io.IOException("The browser download is incomplete. Try again.");
+                // A damaged or older install under the same name goes first.
+                toomanyagents.Downloads.delete(dir);
+                toomanyagents.Downloads.publish(pending, dir);
+            } finally {
+                toomanyagents.Downloads.discard(pending);
+            }
+        } finally {
+            toomanyagents.Downloads.discard(jar);
+        }
+    }
 
     private static final boolean MAC = System.getProperty("os.name", "").startsWith("Mac");
     /** Render thread only. */
@@ -278,9 +507,10 @@ final class Chromium {
      * on the event thread keeps mouse events from reaching it half-initialized (SIGSEGV).
      */
     private static void preload() {
-        if (preloaded || download() != Download.NONE) return;
+        if (preloaded || phase == Phase.UPDATE_MOD || download() != Download.NONE) return;
         long started = System.nanoTime();
-        var dir = installDir().toAbsolutePath();
+        var dir = use().toAbsolutePath();
+        if (updateRequired()) return;
         System.load(dir.resolve("libjcef.dylib").toString());
         // RTLD_LAZY | RTLD_LOCAL | RTLD_FIRST, as JCEF's cef_load_library. 1.21.1's LWJGL lacks RTLD_FIRST.
         var framework = dir.resolve("Chromium Embedded Framework.framework/Chromium Embedded Framework").toString();
@@ -298,33 +528,47 @@ final class Chromium {
     }
 
     private static Download check() {
-        var dir = installDir();
         try {
-            if (me.friwi.jcefmaven.impl.step.check.CefInstallationChecker.checkInstallation(dir.toFile())) return Download.NONE;
+            if (installed(installDir())) return Download.NONE;
         } catch (me.friwi.jcefmaven.UnsupportedPlatformException unsupported) {
             return Download.NONE; // Starting reports it.
-        } catch (RuntimeException damaged) {
-            // An empty or partial build_meta.json. Without install.lock, jcefmaven installs afresh instead of failing alike.
-            LOG.warn("The browser's install is damaged and will be installed again", damaged);
-            try { java.nio.file.Files.deleteIfExists(dir.resolve("install.lock")); } catch (java.io.IOException ignored) {}
         }
-        // jcefmaven writes install.lock last, so without it an earlier install never finished.
-        return java.nio.file.Files.exists(dir.resolve("build_meta.json")) && java.nio.file.Files.exists(dir.resolve("install.lock"))
-            ? Download.UPDATE : Download.INSTALL;
+        // Another build, which an earlier version of the mod installed.
+        boolean earlier = java.nio.file.Files.exists(HOME.resolve("cef/build_meta.json"));
+        try (var builds = java.nio.file.Files.list(toomanyagents.Downloads.components(HOME).resolve("chromium"))) {
+            earlier |= builds.anyMatch(build -> java.nio.file.Files.isDirectory(build) && !build.getFileName().toString().startsWith("extract-"));
+        } catch (java.io.IOException none) { /* None yet. */ }
+        return earlier ? Download.UPDATE : Download.INSTALL;
+    }
+
+    /** Whether a folder holds this mod's build for this computer, whole. A damaged one is installed again. */
+    private static boolean installed(Path dir) throws me.friwi.jcefmaven.UnsupportedPlatformException {
+        try {
+            if (!me.friwi.jcefmaven.impl.step.check.CefInstallationChecker.checkInstallation(dir.toFile())) return false;
+            String framework = MAC ? "Chromium Embedded Framework.framework/Chromium Embedded Framework" : "libcef." + (jcefPlatform().startsWith("windows") ? "dll" : "so");
+            return java.nio.file.Files.isRegularFile(dir.resolve(System.mapLibraryName("jcef")))
+                && java.nio.file.Files.isRegularFile(dir.resolve(framework));
+        } catch (RuntimeException damaged) {
+            LOG.warn("The browser's install is damaged and will be installed again", damaged);
+            return false;
+        }
     }
 
     private static void startNow() {
         boolean installed = false;
         try {
+            if (download() != Download.NONE) {
+                try { install().join(); }
+                catch (java.util.concurrent.CompletionException failed) { throw failed.getCause(); }
+            }
+            installed = true;
             var contextReady = new java.util.concurrent.CompletableFuture<Void>();
             var builder = new CefAppBuilder();
-            Path installDir = installDir();
+            Path installDir = use();
+            if (updateRequired()) return;
             builder.setInstallDir(installDir.toFile());
-            builder.setProgressHandler((state, percent) -> progress = switch (state) {
-                case DOWNLOADING -> percent >= 0 ? "Installing browser " + Math.round(percent) + "%" : "Installing browser";
-                case EXTRACTING, INSTALL -> "Installing browser";
-                default -> "Starting browser";
-            });
+            builder.addJcefArgs("--disable-component-update");
+            progress = "Starting browser";
             // M152 soft-navigation metrics CHECK on stale NSApp timestamps from synthetic macOS input.
             // Disable only those metrics; retain native OSR input routing, including select popups.
             if (MAC) builder.addJcefArgs("--disable-features=SoftNavigationDetection");
@@ -358,25 +602,11 @@ final class Chromium {
             openProfile(settings);
             settings.log_file = PROFILE.resolveSibling("browser.log").toString();
             settings.log_severity = CefSettings.LogSeverity.LOGSEVERITY_WARNING;
-            installing = true;
-            try {
-                if (MANAGED) {
-                    java.nio.file.Files.createDirectories(HOME);
-                    // Clients share the native binaries, but must not extract them concurrently.
-                    try (var file = java.nio.channels.FileChannel.open(HOME.resolve("cef-152.0.6.lock"),
-                            java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
-                         var lock = file.lock()) {
-                        builder.install();
-                    }
-                } else builder.install();
-            } finally {
-                installing = false;
-            }
-            installed = true;
-            download = Download.NONE;
             // The game may have closed meanwhile, and would never run the task below.
             if (phase != Phase.STARTING) return;
+            // Installed above from the pinned download; jcefmaven never downloads on its own, and has nowhere to.
             builder.setSkipInstallation(true);
+            builder.setMirrors(java.util.List.of());
             // Already done unless the browser was installed in this game, which loads them in the world.
             // builder.build() waits on the main loop and must stay off it.
             if (MAC) Minecraft.getInstance().submit(() -> { if (phase == Phase.STARTING) preload(); }).get();
@@ -398,8 +628,7 @@ final class Chromium {
             if (java.nio.file.Files.exists(CLEAR)) org.cef.network.CefCookieManager.getGlobalManager().deleteCookies("", "");
             LOG.info("Chromium {} ready in {} ms", app.getVersion(), (System.nanoTime() - started) / 1_000_000);
         } catch (Throwable e) {
-            installFailed = !installed;
-            progress = installed ? "Could not start the browser." : "Could not download the browser.";
+            if (installed) progress = "Could not start the browser.";
             advance(Phase.STARTING, Phase.FAILED);
             LOG.error("Could not start Chromium for screens", e);
         }

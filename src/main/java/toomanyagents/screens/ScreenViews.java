@@ -34,6 +34,16 @@ public final class ScreenViews {
 
     private ScreenViews() {}
 
+    /**
+     * Downloads the browser, or tries again after a failed download. The first time, the player is asked: their yes covers
+     * later updates too. back is the screen the question returns to.
+     */
+    public static void downloadBrowser(net.minecraft.client.gui.screens.Screen back) {
+        Chromium.resume();
+        int megabytes = Chromium.downloadMegabytes();
+        toomanyagents.ui.DownloadPrompt.browser(back, megabytes, Chromium::agree);
+    }
+
     public static void register(IEventBus modBus) {
         //? if >=26.4 {
         var renderers = net.neoforged.neoforge.client.registries.DependentDeferredRegister.createEntityRenderers("too_many_agents");
@@ -53,6 +63,8 @@ public final class ScreenViews {
         // At the start of a tick, before the development client or a click can open a world in it. Quick play opens
         // one as loading finishes, before this.
         toomanyagents.Contained.listen(ClientTickEvent.Pre.class, event -> { if (Minecraft.getInstance().gui.overlay() == null) Chromium.preloadEarly(); });
+        // Once the player has agreed, the build this mod pins downloads as Minecraft starts.
+        Chromium.installEarly();
         ScreenInput.register();
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> ScreenMining.tick());
         // After ScreenInput's own frame step, so pickers draw with this frame's pointer.

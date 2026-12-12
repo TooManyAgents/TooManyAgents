@@ -181,6 +181,7 @@ public final class AgentKey {
         event.setSwingHand(false);
         choosing = null;
         if (AgentModels.bbConnected(current)) SpawnGhost.placeHeld();
+        else DownloadPrompt.fromWorld();
     }
 
     /** Agents that want you, the one that most needs you first. */

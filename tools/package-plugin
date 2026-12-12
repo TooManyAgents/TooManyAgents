@@ -59,7 +59,7 @@ def main():
         subprocess.run([npm, 'ci', '--prefix', str(PLUGIN), '--ignore-scripts', '--no-audit', '--no-fund'], env=env, check=True)
         installed.write_text(dependencies)
     subprocess.run([npm, '--prefix', str(PLUGIN), 'run', 'typecheck'], env=env, check=True)
-    # The BB supervisor runs as written on the bundled Node, so nothing else checks its types.
+    # The BB supervisor runs as written on the pinned Node, so nothing else checks its types.
     subprocess.run([str(PLUGIN / 'node_modules/.bin' / ('tsc.cmd' if sys.platform == 'win32' else 'tsc')), '-p', str(ROOT / 'bb-runtime/tsconfig.json')], env=env, check=True)
     subprocess.run([npm, '--prefix', str(PLUGIN), 'run', 'build:scripting'], env=env, check=True)
     subprocess.run([npm, '--prefix', str(PLUGIN), 'run', 'build:files-view'], env=env, check=True)

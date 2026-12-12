@@ -241,6 +241,12 @@ public final class BowCasting {
         var client = Minecraft.getInstance();
         var player = client.player;
         if (event.getEntity() != player || !(event.getItem().getItem() instanceof SummoningBow) || !toomanyagents.TooManyAgentsClient.inWorld() || agents.get() == null) return;
+        // Agents come from this player's BB, which isn't set up yet.
+        if (!toomanyagents.BbSetup.get().view().ready()) {
+            cast = null;
+            if (player.getTicksUsingItem() >= SummoningBow.LOOSE) DownloadPrompt.fromWorld();
+            return;
+        }
         var bow = SummoningBow.settings(event.getItem());
         var plan = plans.get(key(bow));
         // Barely drawn: nothing flies, and an earlier shot's pick doesn't return.

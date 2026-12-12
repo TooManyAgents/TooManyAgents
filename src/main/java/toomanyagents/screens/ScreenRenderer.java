@@ -247,9 +247,11 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
         if (view.picker != null) return null;
         if (!view.fileError.isEmpty()) return view.fileError;
         if (view.url.isBlank()) return null;
+        if (Chromium.phase() == Chromium.Phase.UPDATE_MOD && asksForBrowser(view))
+            return "Update Too Many Agents to view pages.\nClick for details.";
         if (asksForBrowser(view)) return Chromium.retryable() ? "Could not download the browser.\nClick to try again."
-            : Chromium.download() == Chromium.Download.UPDATE ? "Too Many Agents needs a 150 MB browser update.\nClick to download it."
-            : "Pages need a 150 MB browser download.\nClick to download it.";
+            : Chromium.download() == Chromium.Download.UPDATE ? "Pages need a " + Chromium.downloadMegabytes() + " MB browser update.\nClick to download it."
+            : "Pages need a " + Chromium.downloadMegabytes() + " MB browser download.\nClick to download it.";
         // Another player's link shows only its address while it doesn't load here.
         if (!view.owned && (ScreenLink.status(view) != null || view.browser == null)) return ScreenLink.status(view);
         if (view.crashed) return "The page crashed. Click to reload.";
@@ -261,7 +263,8 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
 
     /** Whether the screen waits on the player's yes to download the browser, or to try again: their own page, or a link another player shares. */
     static boolean asksForBrowser(ScreenView view) {
-        if (Chromium.phase() != Chromium.Phase.WAITING && !Chromium.retryable() || view.picker != null || !view.fileError.isEmpty() || view.url.isBlank()) return false;
+        if (view.picker != null || !view.fileError.isEmpty() || view.url.isBlank()) return false;
+        if (Chromium.phase() != Chromium.Phase.WAITING && Chromium.phase() != Chromium.Phase.UPDATE_MOD && !Chromium.retryable()) return false;
         return view.owned || view.browser == null && !view.painted() && ScreenLink.loads(view);
     }
 

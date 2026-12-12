@@ -377,12 +377,22 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
 
     /** The mod's own BB: how it is doing, whether it outlives the game, and where the BB desktop app finds it. */
     private void bbConnection() {
-        // Green when connected, yellow while setup works, red when it needs attention.
-        status(bb.message(), "BB (getbb.app) runs on your computer and works as middleware between the mod and different coding agents.",
-            bb.ready() ? 0x55FF55 : bb.busy() ? 0xFFFF55 : 0xFF5555, switch (bb.action()) {
-            case RETRY -> button("Try again", setup::retry, true);
+        String about = "BB (getbb.app) runs on your computer and connects Minecraft to your coding agents.";
+        if (bb.action() == BbSetup.Action.DOWNLOAD) {
+            row("Agent runtime", about, button("Download…", () -> DownloadPrompt.agents(this), true));
+        } else if (bb.action() == BbSetup.Action.UPDATE_MOD) {
+            status("Agents need a mod update", bb.message(), 0xFFB347, button("Details…", () -> DownloadPrompt.agents(this), true));
+        } else if (bb.action() == BbSetup.Action.RETRY) {
+            status("Agent setup failed", bb.message(), 0xFF5555, button("Try again", () -> {
+                setup.retry();
+                DownloadPrompt.agents(this);
+            }, true));
+        } else if (bb.phase() == BbSetup.Phase.WAITING) {
+            status("Waiting to install agents", bb.message(), 0xFFFF55, button("Show progress", () -> DownloadPrompt.agents(this), true));
+        } else status(bb.message(), about, bb.ready() ? 0x55FF55 : bb.busy() ? 0xFFFF55 : 0xFF5555, switch (bb.action()) {
             case REPLACE -> button("Use this mod's plugin", setup::replace, true);
-            default -> bb.address().isBlank() ? null
+            default -> bb.busy() ? button("Show progress", () -> DownloadPrompt.agents(this), true)
+                : bb.address().isBlank() ? null
                 : button("Open BB…", () -> com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(bb.address())), true);
         });
         row("Keep BB running", "Keep the BB server running in the background after closing Minecraft so you can keep up with agents in the BB app.",
@@ -393,12 +403,20 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             }, true));
     }
 
-    /** Screens show pages in a browser downloaded, about 150 MB, only when the player says so. */
+    /** Screens show pages in a browser downloaded only when the player says so. */
     private void browser() {
+        if (browser == null) toomanyagents.screens.Screens.refreshBrowser();
         browser = toomanyagents.screens.Screens.browser();
-        String about = "Screens use a chromium browser that gets downloaded if you choose to use them.";
-        if (browser.download() == null) row("Browser", about, value(browser.state()));
-        else row("Browser", about, button(browser.download(), () -> { toomanyagents.screens.Screens.downloadBrowser(); rebuildForm(); }, true));
+        String about = "Screens show pages in Chromium, which downloads once you choose to use them.";
+        Runnable show = () -> toomanyagents.screens.ScreenViews.downloadBrowser(this);
+        switch (browser.phase()) {
+            case UPDATE_MOD -> status("Browser needs a mod update", browser.state(), 0xFFB347, button("Details…", show, true));
+            case WAITING -> status("Waiting to install browser", browser.state(), 0xFFFF55, button("Show progress", show, true));
+            case DOWNLOADING, UNPACKING, STARTING -> status(browser.state(), about, 0xFFFF55, button("Show progress", show, true));
+            case DOWNLOAD_FAILED -> status("Browser setup failed", browser.state(), 0xFF5555, button("Try again", show, true));
+            case NOT_DOWNLOADED, UPDATE -> row("Browser", about, button(browser.download(), show, true));
+            default -> row("Browser", about, value(browser.state()));
+        }
         var client = toomanyagents.TooManyAgentsClientSettings.get();
         row("Keep sign-ins", "Whether screens stay signed in to sites after you quit Minecraft. Until you quit also removes the sign-ins saved so far. A change applies when Minecraft next starts.",
             dropdown(client.keepSignIns(), List.of(new Choice("always", "Always"), new Choice("session", "Until you quit")), keep -> {

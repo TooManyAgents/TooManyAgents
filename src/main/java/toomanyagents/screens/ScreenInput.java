@@ -385,7 +385,7 @@ public final class ScreenInput {
             else if (part != null) press(view, part);
             else if (view.owned && view.url.isBlank()) startField(view, ScreenView.Part.ADDRESS, view.url);
             else if (view.crashed) view.reload();
-            else if (ScreenRenderer.asksForBrowser(view)) Chromium.agree();
+            else if (ScreenRenderer.asksForBrowser(view)) ScreenViews.downloadBrowser(null);
             return;
         }
         view.playerInput();

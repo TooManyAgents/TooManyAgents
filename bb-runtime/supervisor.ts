@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Starts, shares and stops the BB that Too Many Agents bundles. It runs on the bundled Node, from the
-// extracted runtime folder it sits in. Node runs it as written, so only type annotations it can strip are used.
+// Starts, shares and stops the BB that Too Many Agents installs. It runs on the pinned Node.js, from the runtime
+// folder it was installed in, <home>/components/bb/<id>. Node runs it as written, so only type annotations it can
+// strip are used.
 //
 //   node supervisor.ts ensure <home> [lease]   Make BB run for <home>, then print {"url","daemon","bb","runtime"} or {"error"}.
 //   node supervisor.ts run <home>              The one process that owns <home>'s BB until it stops.
@@ -8,7 +9,7 @@
 //
 // Callers hold <home>/server/ensure.lock while `ensure` runs, so two games never start BB at once.
 //
-// <home>/bb-data is BB's data. <home>/bin/bb is BB's CLI for this BB, for a terminal. <home>/server holds this
+// <home>/components holds the installed runtimes and Node.js releases (BbRuntime.java). <home>/bb-data is BB's data. <home>/bin/bb is BB's CLI for this BB, for a terminal. <home>/server holds this
 // script's own files:
 //   games/<lease>   one per open game, rewritten every few seconds while it is open
 //   keep-running    present when BB should outlive the games
@@ -155,16 +156,18 @@ async function processes(): Promise<[number, string][]> {
 /**
  * Ends what an earlier BB of this home left running. A BB that was killed rather than stopped leaves its host
  * daemon behind, holding the lock the next one needs. Only BB's own server-side processes started from this
- * home's runtimes match, so no other BB on the computer is touched.
+ * home's runtimes match, so no other BB on the computer is touched. Earlier versions of the mod ran theirs from
+ * <home>/runtime, which counts too.
  */
-async function endLeftovers(say: Say): Promise<void> {
+async function endLeftovers(home: string, say: Say): Promise<void> {
   const windows = process.platform === "win32";
   const normal = (text: string) => windows ? text.toLowerCase().replaceAll("/", "\\") : text;
-  const runtimes = normal(dirname(RUNTIME) + (windows ? "\\" : "/"));
+  const runtimes = [dirname(RUNTIME), join(home, "runtime")].map((folder) => normal(folder + (windows ? "\\" : "/")));
   const parts = ["dist/bb-app.js", "bb-app/server/", "bb-app/host-daemon/"].map(normal);
   const listed = () => processes().catch((failure): [number, string][] => { say(`Could not list processes: ${failure.message}`); return []; });
   const leftovers = async () => (await listed())
-    .filter(([pid, command]) => pid !== process.pid && normal(command).includes(runtimes) && parts.some((part) => normal(command).includes(part)))
+    .filter(([pid, command]) => pid !== process.pid && runtimes.some((folder) => normal(command).includes(folder))
+      && parts.some((part) => normal(command).includes(part)))
     .map(([pid]) => pid);
   const found = await leftovers();
   if (!found.length) return;
@@ -213,7 +216,7 @@ async function choosePorts(home: string, dir: string): Promise<Ports> {
 function bbEnvironment() {
   const env = { ...process.env };
   // A game launched from a BB thread, or from the BB desktop app's runtime, must not steer this BB.
-  for (const key of Object.keys(env)) if (key.startsWith("BB_") || key === "ELECTRON_RUN_AS_NODE") delete env[key];
+  for (const key of Object.keys(env)) if (/^(BB_|NODE_|NPM_|COREPACK_|ELECTRON_RUN_AS_NODE$)/i.test(key)) delete env[key];
   // The player never agreed to BB's usage telemetry, so this BB sends none.
   env.BB_TELEMETRY = "false";
   return env;
@@ -236,7 +239,8 @@ async function writeCommand(home: string, url: string, daemon: number): Promise<
       const there = relative(bin, path).replaceAll("%", "%%");
       return isAbsolute(there) ? there : `%~dp0${there}`;
     };
-    await writeFile(join(bin, "bb.cmd"), ["@echo off", "setlocal",
+    await writeFile(join(bin, "bb.cmd"), ["@echo off", "setlocal DisableDelayedExpansion",
+      'set "NODE_OPTIONS="', 'set "NODE_PATH="', 'set "ELECTRON_RUN_AS_NODE="',
       "for /f \"delims==\" %%v in ('set BB_ 2^>nul') do set \"%%v=\"",
       `set "BB_SERVER_URL=${url}"`, `set "BB_HOST_DAEMON_PORT=${daemon}"`, `set "BB_DATA_DIR=${local(join(home, "bb-data"))}"`,
       `"${local(process.execPath)}" "${local(cli)}" %*`, ""].join("\r\n"));
@@ -245,6 +249,7 @@ async function writeCommand(home: string, url: string, daemon: number): Promise<
   const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
   const file = join(home, "bin", "bb");
   await writeFile(file, ["#!/bin/sh", "# Written by Too Many Agents each time its BB starts.",
+    "unset NODE_OPTIONS NODE_PATH ELECTRON_RUN_AS_NODE",
     "for name in $(env | sed -n 's/^\\(BB_[A-Za-z0-9_]*\\)=.*/\\1/p'); do unset \"$name\"; done",
     `export BB_SERVER_URL=${quote(url)} BB_HOST_DAEMON_PORT=${daemon} BB_DATA_DIR=${quote(join(home, "bb-data"))}`,
     `exec ${quote(process.execPath)} ${quote(cli)} "$@"`, ""].join("\n"));
@@ -323,7 +328,7 @@ async function run(home: string): Promise<void> {
       say(error);
     }
     await stopLauncher();
-    await endLeftovers(say);
+    await endLeftovers(home, say);
     // Whoever is waiting in `ensure` reads the reason before this process goes.
     if (error) await sleep(3 * TICK_MS);
     control.close();
@@ -339,7 +344,7 @@ async function run(home: string): Promise<void> {
       return finish(`This computer's agents were last used with a newer Too Many Agents, which brought BB ${opened.bb}. Update the mod in this Minecraft installation.`);
     await writeJson(join(dir, "data.json"), { bb: version });
 
-    await endLeftovers(say);
+    await endLeftovers(home, say);
     const ports = await choosePorts(home, dir);
     state.url = `http://${HOST}:${ports.server}`;
     state.daemon = ports.daemon;
@@ -381,26 +386,6 @@ async function run(home: string): Promise<void> {
     return finish();
   };
   await serve().catch((failure) => finish(`BB's supervisor failed: ${failure?.message ?? failure}`));
-}
-
-/** Removes the runtimes other versions of the mod left in this home. */
-async function pruneRuntimes(): Promise<void> {
-  const parent = dirname(RUNTIME);
-  for (const name of await readdir(parent).catch(() => [])) {
-    const path = join(parent, name);
-    if (path === RUNTIME) continue;
-    let gone = path;
-    if (name.startsWith("extract-")) {
-      // A folder being extracted belongs to a game that is starting. An old one was abandoned.
-      if (Date.now() - ((await stat(path).catch(() => null))?.mtimeMs ?? 0) < 3_600_000) continue;
-    } else {
-      // Renamed first, so a runtime is never left half removed under its own name. Windows refuses to rename
-      // one that is still in use, and it stays.
-      gone = join(parent, `extract-${process.pid}-${name}`);
-      if (!await rename(path, gone).then(() => true, () => false)) continue;
-    }
-    await rm(gone, { recursive: true, force: true }).catch(() => {});
-  }
 }
 
 async function ensure(home: string, lease: string): Promise<Reply> {
@@ -446,8 +431,6 @@ async function ensure(home: string, lease: string): Promise<Reply> {
     status = await ask(dir, "status");
     if (status?.error) return { error: status.error };
     if (status?.ready) {
-      // Another open game may be running BB's CLI from a runtime of its own.
-      if (status.runtime === RUNTIME && !(await liveLeases(dir)).some((name) => name !== lease)) await pruneRuntimes();
       return { url: status.url, daemon: status.daemon, bb: status.bb, runtime: status.runtime };
     }
     if (status) seen = true;

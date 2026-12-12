@@ -18,11 +18,11 @@ public final class AgentWorkspaceScreen extends Screen {
         initialAgentId = agentId == null ? "" : agentId;
     }
 
-    /** Until BB is connected, the agent view first offers its setup, in the mod settings, which come back here. */
+    /** From the first request until BB is connected, show setup and let the player return to the game. */
     @Override protected void init() {
         if (offeredSetup || toomanyagents.BbSetup.get().view().ready()) return;
         offeredSetup = true;
-        minecraft.gui.setScreen(new TooManyAgentsSettingsScreen(InventoryAgents.access(), SettingsFormScreen.backTo(this)));
+        DownloadPrompt.agents(this);
     }
     public String initialAgentId() { return initialAgentId; }
     /** True the first time the agent panels take this screen, which then opens on its initial agent; later it keeps theirs. */

@@ -7,10 +7,16 @@ Layout (all under this checkout):
   run/clients/<id>     other test clients
   run/dev/clients/<id> supervisor lock, logs, build logs and staged plugin packages
   run/dev/artifacts    frozen builds shared by this checkout's clients
-  run/dev/bb           the BB test clients share, whatever their target; 'play' uses your own in ~/.too-many-agents
+  run/dev/bb           the BB and downloads test clients share, whatever their target; 'play' uses your own in
+                       ~/.too-many-agents, and a client started with --home its own
 
 A client's first game fixes its target in <gameDir>/too-many-agents/development-target: its worlds
-belong to that Minecraft version, and another version would upgrade them for good.
+belong to that Minecraft version, and another version would upgrade them for good. A test client's
+home for BB and downloads, when not run/dev/bb, is kept in <gameDir>/too-many-agents/development-home.
+
+The game installs the agent runtime its JAR pins once the player agrees (BbRuntime.java). tools/dev
+agrees for run/dev/bb only, so its clients install it as they start; 'play' and --home clients ask,
+as a player's game does. Their plugin installs once the runtime is there.
 
 <gameDir>/too-many-agents/development.json is the supervisor's status; the game reads it and
 requests reloads through <gameDir>/too-many-agents/reload.request.
@@ -48,6 +54,7 @@ EXIT_TIMEOUT = 90
 QUIET_OPTIONS = ['onboardAccessibility:false', 'narrator:0', 'soundCategory_master:0.0',
                  'tutorialStep:none', 'pauseOnLostFocus:false']
 TARGET_RECORD = 'too-many-agents/development-target'
+HOME_RECORD = 'too-many-agents/development-home'
 
 
 @dataclass(frozen=True)
@@ -65,8 +72,27 @@ class Client:
 
     @property
     def bb_home(self):
-        """Where this client's BB lives. Test clients never share the personal game's."""
-        return bbcli.DEV_HOME if self.test else Path.home() / '.too-many-agents'
+        """Where this client's BB and downloads live. Test clients never share the personal game's."""
+        if not self.test:
+            return Path.home() / '.too-many-agents'
+        try:
+            return Path((self.game_dir / HOME_RECORD).read_text().strip())
+        except OSError:
+            return bbcli.DEV_HOME
+
+
+def claim_home(c, home):
+    """Gives a test client its own home for BB and downloads before its first game, or checks the one it has."""
+    home = Path(home).expanduser().resolve()
+    if not c.test:
+        raise ValueError('Only test clients take --home; play uses your own ~/.too-many-agents.')
+    if home == Path.home() or any(home.is_relative_to((Path.home() / folder).resolve()) for folder in ('.too-many-agents', '.bb')):
+        raise ValueError(f'{home} is a home of your own; give a test client a separate folder.')
+    if (c.game_dir / HOME_RECORD).is_file() or (c.game_dir / TARGET_RECORD).is_file():
+        if c.bb_home.resolve() != home:
+            raise ValueError(f'Client {c.id} uses {c.bb_home}; use another client id for another home.')
+        return
+    write_text(c.game_dir / HOME_RECORD, str(home) + '\n')
 
 
 def recorded_target(game_dir):
@@ -313,6 +339,9 @@ class Supervisor:
         # Builds and installs block the main thread; a heartbeat thread keeps the status fresh meanwhile.
         self.lock = threading.RLock()
         self.beating = False
+        # The artifact whose plugin waits for the game to install its BB, and when to look again.
+        self.waiting_plugin = None
+        self.plugin_check = 0
 
     # Status
 
@@ -379,8 +408,13 @@ class Supervisor:
                                               on_wait=lambda: self.say('Waiting for another build in this checkout...'))
 
     def ensure_plugin(self, artifact):
-        """Starts the artifact's BB and makes it run this client's plugin. Skips installing when it already does."""
-        runtime = bbcli.extract_runtime(self.c.bb_home, Path(artifact['dir']) / artifact['jar'])
+        """Starts the artifact's BB and makes it run this client's plugin. Skips installing when it already does.
+        Returns None, and leaves it to install_waiting_plugin, while the game hasn't installed that BB yet."""
+        runtime = bbcli.runtime_folder(self.c.bb_home, Path(artifact['dir']) / artifact['jar'], artifact['launch']['java'])
+        if not bbcli.installed(runtime):
+            self.waiting_plugin = artifact
+            return None
+        self.waiting_plugin = None
         if not self.bb or self.bb.runtime != runtime:
             with self.lock:
                 self.bb = bbcli.Bb(self.c.bb_home, runtime)
@@ -411,6 +445,14 @@ class Supervisor:
             if old.name not in keep and not old.name.startswith('.'):
                 shutil.rmtree(old, ignore_errors=True)
         return True
+
+    def install_waiting_plugin(self):
+        """Installs the plugin the game's BB waited for, once the game has installed that BB."""
+        artifact = self.waiting_plugin
+        if artifact and bbcli.installed(bbcli.runtime_folder(self.c.bb_home, Path(artifact['dir']) / artifact['jar'],
+                                                             artifact['launch']['java'])):
+            self.ensure_plugin(artifact)
+            self.say('Installed the plugin in the BB the game installed.', phase='running' if self.game else 'starting')
 
     def refresh_generation(self):
         setup = self.bb.setup_status(self.c.plugin_id)
@@ -479,12 +521,34 @@ class Supervisor:
                 self.game = None
                 self.publish(ready=False)
                 raise RuntimeError(f'Minecraft exited while starting (code {code}). Log: {log}')
+            if self.waiting_plugin:
+                self.install_waiting_plugin()
+                # Nothing installs it until the player agrees in the game, or tries again after a failure there.
+                setup = self.setup_state() if self.waiting_plugin else {}
+                if setup.get('bbPhase') == 'CONSENT':
+                    self.say('Minecraft is running. Its agents wait for the player to agree to their download.', phase='running')
+                    return True
+                if setup.get('bbAction') == 'UPDATE_MOD':
+                    self.say(f'Minecraft is running. {setup["bbMessage"]}', phase='running')
+                    self.waiting_plugin = None
+                    return True
+                if setup.get('bbPhase') == 'FAILED':
+                    self.say(f'Minecraft is running, but its agent setup failed: {setup.get("bbMessage")} '
+                             'Try again in its mod settings.', phase='running')
+                    return True
             if self.probe():
                 self.refresh_generation()
                 self.say('Minecraft is ready.', phase='running')
                 return True
             time.sleep(1)
         return False
+
+    def setup_state(self):
+        """The game's development status, with how its BB setup is going; empty until the game answers."""
+        try:
+            return self.game.bridge('development_status', timeout=5)
+        except (OSError, ValueError, RuntimeError):
+            return {}
 
     def probe(self):
         try:
@@ -647,6 +711,9 @@ class Supervisor:
             directory.close()
             own.close()
             raise RuntimeError(str(refused)) from None
+        # tools/dev agrees to the agent download for its own shared home, so its clients set up unattended.
+        if self.c.bb_home == bbcli.DEV_HOME:
+            bbcli.agree(bbcli.DEV_HOME)
         signal.signal(signal.SIGTERM, lambda *_: setattr(self, 'stopping', True))
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         # Requests sent to an earlier supervisor were never accepted.
@@ -688,6 +755,12 @@ class Supervisor:
                 if request:
                     self.handle(request)
                     continue
+                if self.game and self.waiting_plugin and time.monotonic() >= self.plugin_check:
+                    self.plugin_check = time.monotonic() + 2
+                    try:
+                        self.install_waiting_plugin()
+                    except Exception as failure:  # noqa: BLE001
+                        self.say(f'Could not install the plugin: {failure}', phase='running')
                 if self.game and time.monotonic() - self.last_beat >= HEARTBEAT:
                     self.probe()
                 time.sleep(0.5)
@@ -786,6 +859,8 @@ def command_start(c, args):
         raise RuntimeError(f'Client {c.id} is already running ({status.get("phase")}). Use tools/dev reload {c.id}.')
     if locked(c.game_dir / 'dev.lock', record=True):
         raise RuntimeError(f'Another development session is using {c.game_dir}.')
+    if args.home:
+        claim_home(c, args.home)
     c.state_dir.mkdir(parents=True, exist_ok=True)
     log = (c.state_dir / 'supervisor.log').open('a')
     supervisor = subprocess.Popen([sys.executable, '-u', str(Path(__file__).resolve()), 'supervise', c.id, '--target', c.target],
@@ -921,6 +996,9 @@ def main(argv):
         sub.add_argument('--json', action='store_true')
         if name in ('start', 'reload', 'stop'):
             sub.add_argument('--no-wait', action='store_true')
+        if name == 'start':
+            sub.add_argument('--home', help="a new test client's own folder for BB, its downloads and consent, instead of "
+                                            "run/dev/bb, which tools/dev agrees to downloads for; this one asks as a player's game does")
         if name == 'reload':
             sub.add_argument('--plugin', action='store_true',
                              help="rebuild and reinstall only the plugin, without compiling Java; the game keeps running as it is")

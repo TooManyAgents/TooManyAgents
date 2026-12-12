@@ -43,22 +43,34 @@ public final class Screens {
 
     private Screens() {}
 
-    /** What the settings show for the browser screens use, and the button that downloads it when one is needed. */
-    public record Browser(String state, String download) {}
+    /**
+     * Where the browser is. NOT_DOWNLOADED and UPDATE: a download waits for the player, who agrees once. WAITING:
+     * another Minecraft is downloading it. DOWNLOADING and UNPACKING carry a percentage when known.
+     */
+    public enum BrowserPhase { NOT_DOWNLOADED, UPDATE, UPDATE_MOD, WAITING, DOWNLOADING, UNPACKING, DOWNLOAD_FAILED, DOWNLOADED, STARTING, RUNNING, START_FAILED }
+
+    /** What the settings show for the browser screens use, and the button that downloads it when one is needed. percent is -1 when unknown. */
+    public record Browser(String state, String download, BrowserPhase phase, int percent) {}
+
+    public static void refreshBrowser() { Chromium.refresh(); }
 
     public static Browser browser() {
-        if (Chromium.phase() == Chromium.Phase.STARTING) return new Browser(Chromium.progress(), null);
-        if (Chromium.phase() == Chromium.Phase.READY) return new Browser("Running", null);
-        if (Chromium.retryable()) return new Browser("Could not download", "Try again");
-        if (Chromium.phase() == Chromium.Phase.FAILED) return new Browser("Could not start", null);
+        if (Chromium.phase() == Chromium.Phase.UPDATE_MOD) return new Browser(Chromium.progress(), null, BrowserPhase.UPDATE_MOD, -1);
+        if (Chromium.installing()) return new Browser(Chromium.progress(), null, switch (Chromium.stage()) {
+            case WAITING -> BrowserPhase.WAITING;
+            case UNPACKING, INSTALLING -> BrowserPhase.UNPACKING;
+            case DOWNLOADING -> BrowserPhase.DOWNLOADING;
+        }, Chromium.percent());
+        if (Chromium.phase() == Chromium.Phase.STARTING) return new Browser(Chromium.progress(), null, BrowserPhase.STARTING, -1);
+        if (Chromium.phase() == Chromium.Phase.READY) return new Browser("Running", null, BrowserPhase.RUNNING, -1);
+        if (Chromium.retryable()) return new Browser(Chromium.progress(), "Try again", BrowserPhase.DOWNLOAD_FAILED, -1);
+        if (Chromium.phase() == Chromium.Phase.FAILED) return new Browser("Could not start", null, BrowserPhase.START_FAILED, -1);
         return switch (Chromium.download()) {
-            case NONE -> new Browser("Downloaded", null);
-            case INSTALL -> new Browser("Not downloaded", "Download");
-            case UPDATE -> new Browser("Needs an update", "Download update");
+            case NONE -> new Browser("Downloaded", null, BrowserPhase.DOWNLOADED, -1);
+            case INSTALL -> new Browser("Not downloaded", "Download…", BrowserPhase.NOT_DOWNLOADED, -1);
+            case UPDATE -> new Browser("Needs an update", "Update…", BrowserPhase.UPDATE, -1);
         };
     }
-
-    public static void downloadBrowser() { Chromium.agree(); }
 
     /** The bytes of sign-ins, site data, history and cache screens keep. Reads the disk. */
     public static long browsingDataSize() { return Chromium.browsingDataSize(); }

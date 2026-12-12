@@ -163,11 +163,10 @@ stonecutter parameters {
     }
 }
 
-// The bundled BB runtime and plugin are the same for every Minecraft version, so the root project builds them once
-// into build/ and every target's JAR packs that one output.
+// The agent runtime's pins and the bundled plugin are the same for every Minecraft version, so the root project builds
+// them once into build/ and every target's JAR packs that one output.
 
-// Node, the pinned bb-app package and our supervisor for every platform in bb-runtime/platforms.json, as the mod
-// extracts and runs them. One JAR carries them all, so launchers and mod sites can offer the same file to everyone.
+// The JAR carries only the runtime's pins and our supervisor; the game installs Node.js and BB from them.
 val bbRuntimePins = files("bb-runtime/package.json", "bb-runtime/package-lock.json", "bb-runtime/platforms.json",
     "bb-runtime/supervisor.ts", "tools/bbruntime.py")
 val packageBbRuntime = tasks.register<Exec>("packageBbRuntime") {
@@ -177,7 +176,7 @@ val packageBbRuntime = tasks.register<Exec>("packageBbRuntime") {
 }
 
 tasks.register<Exec>("packageBbPlugin") {
-    // The plugin is built with the bundled BB's own CLI, which this assembles for the build's computer.
+    // The plugin is built with the pinned BB's own CLI, which this assembles for the build's computer.
     mustRunAfter(packageBbRuntime)
     inputs.files(fileTree("bb-plugin") { exclude("node_modules/**", "dist/**") }, file("tools/package-plugin"), bbRuntimePins)
     outputs.file(layout.buildDirectory.file("bb-plugin.zip"))

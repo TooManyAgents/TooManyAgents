@@ -2,9 +2,9 @@
 
 ## Can't start or connect
 
-1. Check the Minecraft version against the mod JAR and NeoForge installation. Use one matching JAR in the instance's `mods/` folder and restart after replacing it. The mod bundles BB and Node for macOS (Apple silicon or Intel), Windows x64 and Linux x64.
-2. Open **Mod settings → Overview**. **G** takes you there while BB is starting. The first launch extracts the runtime and installs its plugin. Wait for the status, then use **Try again** if offered. If it still fails, ask for the exact status or error without credentials.
-3. If versions conflict, close other Minecraft instances using this mod and check their mod versions. They share one BB per computer user. A newer mod can replace an older plugin once other games disconnect. **Use this mod's plugin** can replace a newer plugin. Prefer updating the older mod, especially if a newer BB already opened the data.
+1. Check the Minecraft version against the mod JAR and NeoForge installation. Use one matching JAR in the instance's `mods/` folder and restart after replacing it. Agents run on macOS (Apple silicon or Intel), Windows x64 and Linux x64.
+2. Press **G** to check agent setup. On first use the mod asks to download Node.js and BB, about 110 MB, into `~/.too-many-agents/components`. After the player agrees, setup continues in the background. Use **Try again** if offered. A failed download can mean no internet connection or a proxy or firewall blocking nodejs.org or registry.npmjs.org. npm's log is `~/.too-many-agents/components/npm-install.log`. If it still fails, ask for the exact status or error without credentials.
+3. **Update required** means a newer Too Many Agents replaced the agent runtime or browser on this computer. Update the mod in the affected Minecraft instance to the indicated release or later, using the JAR for that Minecraft version. The player can keep playing in the meantime. If another game is still running an older BB, close that game and try again. **Use this mod's plugin** only changes the plugin when the BB runtime is compatible.
 4. If BB connects but the provider is missing, check that the provider's own CLI is installed and signed in under the same computer account. Use **Open BB…** to check the provider and available models in the mod's BB. Don't install a second BB or point the player at a separately installed BB's conversations.
 
 **Keep BB running** keeps work reachable in BB after Minecraft exits. Otherwise BB normally stops about 30 seconds after the last game closes. Physical actions still require the world to be open.
