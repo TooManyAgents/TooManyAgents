@@ -451,8 +451,11 @@ class Supervisor:
         artifact = self.waiting_plugin
         if artifact and bbcli.installed(bbcli.runtime_folder(self.c.bb_home, Path(artifact['dir']) / artifact['jar'],
                                                              artifact['launch']['java'])):
+            # Restore the phase before ensure_plugin reports "installing". During startup only wait_ready
+            # can tell tools/dev start that Minecraft has connected to the new plugin.
+            phase = self.status['phase']
             self.ensure_plugin(artifact)
-            self.say('Installed the plugin in the BB the game installed.', phase='running' if self.game else 'starting')
+            self.say('Installed the development plugin.', phase=phase)
 
     def refresh_generation(self):
         setup = self.bb.setup_status(self.c.plugin_id)
