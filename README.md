@@ -1,4 +1,4 @@
-![Too Many Agents](docs/images/banneralpha.webp)
+![Too Many Agents](docs/images/banner-cavern-crossing.webp)
 
 **Too Many Agents** is a Minecraft mod that lets you spawn coding agents like Claude Code, Codex, and dozens more as mobs that you control by talking to.
 
