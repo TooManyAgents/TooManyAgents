@@ -21,4 +21,4 @@ Features:
 - Agents can spawn or talk to other agents when you tell them to
 - Works in multiplayer with a client relay†, you control how much access others have to your agents and screens
 
-† The server still needs the mod and despite the access controls it is only recommended to do this with people you trust.
+† The server doesn't run anything other than Minecraft but still needs the mod. Despite the access controls it is only recommended to do this with people you trust.
