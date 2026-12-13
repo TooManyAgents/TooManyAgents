@@ -26,18 +26,20 @@ import net.minecraft.world.entity.HumanoidArm;
 
 /**
  * A player-shaped Claude: a white face set in a flat ring of orange spark rays, a purple long-sleeved shirt, jeans,
- * brown shoes and an orange cat's tail. Small Claude is its own smaller model in a blue shirt and khakis, drawn at the
+ * brown shoes and an orange cat's tail, or in its suit: a blue jacket open over a white shirt and red tie, and
+ * mustard trousers. Small Claude is its own smaller model in a blue shirt and khakis, drawn at the
  * same pixel size rather than a shrunken adult. Both keep the vanilla humanoid skeleton, so walking, arm swings and held items work as they do for
  * players.
  */
 //? if >=26.3 {
-final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderState, ClaudeRenderer.Model> {
+final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.State, ClaudeRenderer.Model> {
 //?} else
 //final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.Model> {
     static final ModelLayerLocation LAYER = new ModelLayerLocation(
         Identifier.fromNamespaceAndPath("too_many_agents", "claude"), "main");
     static final ModelLayerLocation BABY_LAYER = new ModelLayerLocation(
         Identifier.fromNamespaceAndPath("too_many_agents", "small_claude"), "main");
+    private static final Identifier SUIT = Identifier.fromNamespaceAndPath("too_many_agents", "textures/entity/claude_suit.png");
     private final Identifier texture;
 
     ClaudeRenderer(EntityRendererProvider.Context context, boolean baby) {
@@ -54,25 +56,35 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
     }
 
     //? if >=26.3 {
-    @Override
-    public HumanoidRenderState createRenderState() {
-        return new HumanoidRenderState();
+    static final class State extends HumanoidRenderState {
+        boolean suit;
     }
 
     @Override
-    public Identifier getTextureLocation(HumanoidRenderState claude) {
-        return texture;
+    public State createRenderState() {
+        return new State();
+    }
+
+    @Override
+    public void extractRenderState(Claude claude, State state, float partialTick) {
+        super.extractRenderState(claude, state, partialTick);
+        state.suit = claude.suit();
+    }
+
+    @Override
+    public Identifier getTextureLocation(State claude) {
+        return claude.suit ? SUIT : texture;
     }
 
     // Scaled like a player model.
     @Override
-    protected void scale(HumanoidRenderState claude, PoseStack pose) {
+    protected void scale(State claude, PoseStack pose) {
         pose.scale(0.9375F, 0.9375F, 0.9375F);
     }
     //?} else {
     /*@Override
     public Identifier getTextureLocation(Claude claude) {
-        return texture;
+        return claude.suit() ? SUIT : texture;
     }
 
     // Scaled like a player model.
@@ -182,7 +194,7 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
     }
 
     //? if >=26.3 {
-    static final class Model extends HumanoidModel<HumanoidRenderState> {
+    static final class Model extends HumanoidModel<State> {
     //?} else
     //static final class Model extends HumanoidModel<Claude> {
         private final boolean baby;
@@ -204,7 +216,7 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
 
         //? if >=26.3 {
         @Override
-        public void setupAnim(HumanoidRenderState claude) {
+        public void setupAnim(State claude) {
             super.setupAnim(claude);
             if (baby) placeBaby(this);
             swish(claude.walkAnimationPos, claude.walkAnimationSpeed);
@@ -228,7 +240,7 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
 
         // Held items are placed for a player's 10px reach to the hand; at half size they sit in the baby's 5px one.
         @Override
-        public void translateToHand(/*? if >=26.3 {*/HumanoidRenderState claude, /*?}*/HumanoidArm arm, PoseStack pose) {
+        public void translateToHand(/*? if >=26.3 {*/State claude, /*?}*/HumanoidArm arm, PoseStack pose) {
             super.translateToHand(/*? if >=26.3 {*/claude, /*?}*/arm, pose);
             if (baby) pose.scale(0.5F, 0.5F, 0.5F);
         }
@@ -236,7 +248,7 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
 
     //? if >=26.3 {
     /** Armour posed as the model it is worn on, then scaled to fit it. */
-    static final class FittedArmor extends HumanoidModel<HumanoidRenderState> {
+    static final class FittedArmor extends HumanoidModel<State> {
         private final boolean baby;
 
         FittedArmor(ModelPart root, boolean baby) {
@@ -245,7 +257,7 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, HumanoidRenderSta
         }
 
         @Override
-        public void setupAnim(HumanoidRenderState claude) {
+        public void setupAnim(State claude) {
             super.setupAnim(claude);
             if (baby) placeBaby(this);
             fitArmor(this, baby);
