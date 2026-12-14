@@ -59,7 +59,7 @@ final class ChatDetails {
     private final Runnable relayout;
     private final Supplier<Carried> carried;
     private final Supplier<String> tradeBlocked;
-    private final Runnable openInventory;
+    private final Runnable openInventory, toggleKeepGoing;
     // A row's tooltip under the pointer, drawn once the column's clipping ends.
     private String tip = "";
     // The item under the pointer, whose tooltip draws once the column's clipping ends.
@@ -104,11 +104,12 @@ final class ChatDetails {
 
     /**
      * relayout re-fits the chat to the width the column leaves it; fullHeight runs its edge the screen's height. carried is
-     * null for an agent without an inventory; tradeBlocked says why openInventory can't open it, or is blank.
+     * null for an agent without an inventory; tradeBlocked says why openInventory can't open it, or is blank. toggleKeepGoing
+     * turns this agent's Keep going mode on or off.
      */
     ChatDetails(Supplier<Composer> composer, Supplier<JsonObject> state, Supplier<JsonObject> transcript,
                 Supplier<String> projectName, Supplier<String> projectColor, BooleanSupplier draft, BooleanSupplier fullHeight, Runnable relayout,
-                Supplier<Carried> carried, Supplier<String> tradeBlocked, Runnable openInventory) {
+                Supplier<Carried> carried, Supplier<String> tradeBlocked, Runnable openInventory, Runnable toggleKeepGoing) {
         this.composer = composer;
         this.state = state;
         this.transcript = transcript;
@@ -120,6 +121,7 @@ final class ChatDetails {
         this.carried = carried;
         this.tradeBlocked = tradeBlocked;
         this.openInventory = openInventory;
+        this.toggleKeepGoing = toggleKeepGoing;
     }
 
     /** Places the column at x0..x1, outside the chat; returns whether that changed the chat's room. */
@@ -347,21 +349,20 @@ final class ChatDetails {
 
     /**
      * Whether Keep going mode wakes this world agent when it stops. One with an idle script runs that instead, so the
-     * row stays hidden. Clicking turns the setting on or off for every world agent.
+     * row stays hidden. Clicking turns it on or off for this agent.
      */
     private int keptGoing(GuiGraphicsExtractor g, int x, int y, int x1, int at, int mouseX, int mouseY) {
         if (!worldAgent()) return y;
         var settings = AgentModels.settings(state.get());
         if (!AgentModels.text(settings, "idleScript").isBlank()) return y;
-        var client = TooManyAgentsClientSettings.get();
-        boolean kept = client.keepGoing();
+        boolean kept = AgentModels.flag(settings, "keepGoing");
         String label = kept ? "Kept going" : "Not kept going";
         boolean over = Composer.within(mouseX, mouseY, x - 3, y - 2, x1 + 3, y + 10) && mouseY >= viewTop && mouseY < viewBottom;
         if (over) {
             g.fill(x - 3, y - 2, x1 + 3, y + 10, 0x0CFFFFFF);
             tip = "Gives automatic nudges to finish what they are doing. Click to turn " + (kept ? "off." : "on.");
         }
-        rowHit(x - 3, y - 2, x1 + 3, y + 10, () -> client.setKeepGoing(!kept));
+        rowHit(x - 3, y - 2, x1 + 3, y + 10, toggleKeepGoing);
         int ink = over ? WHITE : kept ? SOFT : PAST;
         Draw.pattern(g, KEPT_GOING, x, y, 1, ink);
         text(g, label, at, y, ink);

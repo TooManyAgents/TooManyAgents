@@ -814,7 +814,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   });
 
   // Agents end their turn at a natural checkpoint even while playing on their own, and then stand idle. One whose turn
-  // ends is woken to carry on, if the player keeps agents going and it did something in the world that
+  // ends is woken to carry on, if it is in Keep going mode and it did something in the world that
   // turn: one that only answered, a question or the wake itself, is left alone.
   const acted = new Set<string>();
 
@@ -845,11 +845,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const live = worlds.session(identity.worldId);
     const agent = await agents.get(live, identity.agentId);
     if (!agent.minecraftAccess || agent.conversation !== 'active' || agent.bodyState !== 'present') return;
-    if (agent.settings.idleScript) return;
+    if (agent.settings.keepGoing !== true || agent.settings.idleScript) return;
     // A script still running in the background wakes its agent itself.
     for (const run of runs.values()) if (run.agent.threadId === threadId && !run.report) return;
-    const settings = object(await worlds.callback(live, 'settings', { providers: {} })).settings as ObjectValue[];
-    if (settings.find(row => row.key === 'keepGoing')?.value !== true) return;
     // A turn the player stopped, or one that failed, isn't woken.
     const [ended] = await bb.sdk.threads.events.list({ threadId, types: ['turn/completed'], order: 'desc', limit: '1' });
     if (ended?.type !== 'turn/completed' || ended.data.status !== 'completed') return;

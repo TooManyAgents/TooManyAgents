@@ -791,8 +791,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var parent=stationId.isBlank() ? agentForThread(text(obj(request,"draft"),"parentThreadId")) : null;
         var settings=parent!=null ? BodySettings.copy(parent.settings) : new JsonObject();
         settings.remove("name");
-        // An idle script lives in its agent's own working folder.
+        // An idle script lives in its agent's own working folder, and Keep going mode is the player's choice, not the parent's.
         settings.remove("idleScript");
+        settings.remove("keepGoing");
         // A stationed agent's own behaviors fill the states its station leaves unset.
         TooManyAgentsClientSettings.get().addSpawnDefaults(settings);
         for(var entry:BodySettings.copy(obj(request,"settings")).entrySet()) settings.add(entry.getKey(),entry.getValue());
@@ -1374,6 +1375,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 case "reflex" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.REFLEXES.contains(value.getAsString());
                 case "behaviors" -> value.isJsonObject();
                 case "idleScript" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.idleScript(value.getAsString()) != null;
+                case "keepGoing" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean();
                 default -> false;
             };
             if(!valid) throw new IllegalArgumentException("Invalid character setting: "+entry.getKey());

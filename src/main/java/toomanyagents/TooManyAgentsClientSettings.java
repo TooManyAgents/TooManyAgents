@@ -62,7 +62,7 @@ public final class TooManyAgentsClientSettings {
     private boolean mobsByProvider;
     // Whether spawns may choose only from those mobs.
     private boolean onlySelectedMobs = true;
-    // Whether world agents are woken to carry on when their turn ends. The plugin reads it.
+    // Whether a new world agent starts in Keep going mode, woken to carry on when its turn ends.
     private boolean keepGoing;
     // Whether you spawn each kind of agent. At least one stays on.
     private boolean spawnWorldAgents = true, spawnProjectAgents = true;
@@ -304,6 +304,7 @@ public final class TooManyAgentsClientSettings {
         if (!request.has("behaviors") && !behaviors.isEmpty()) request.add("behaviors", behaviors.deepCopy());
         if (!request.has("behavior")) request.addProperty("behavior", worldBehavior);
         if (!request.has("mode")) request.addProperty("mode", newWorldMode());
+        if (!request.has("keepGoing")) request.addProperty("keepGoing", keepGoing);
     }
     public String error() { return error; }
 

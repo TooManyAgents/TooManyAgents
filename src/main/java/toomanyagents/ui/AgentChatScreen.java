@@ -198,7 +198,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         this::draft, () -> dockParent instanceof AgentWorkspaceScreen, this::relayout,
         () -> hasMinecraftInventory() ? carried : null,
         () -> inReach() ? "" : "Get closer to trade with " + nameOr("the agent") + ".",
-        () -> { if (openInventory != null) openInventory.run(); });
+        () -> { if (openInventory != null) openInventory.run(); }, this::toggleKeepGoing);
     private JsonObject catalog = new JsonObject(), turnDetails = new JsonObject();
     /** Rows older than the live page, oldest first, and the cursor before them; a null cursor means the live page's. */
     private JsonArray earlier = new JsonArray();
@@ -1020,11 +1020,10 @@ public final class AgentChatScreen extends PlainInputScreen {
             .shown(() -> !models.efforts().isEmpty()).label(() -> Composer.capitalize(models.effort))
             .options(() -> models.efforts().stream().map(effort -> new Composer.Option(effort, Composer.capitalize(effort), 0, false, effort.equals(models.effort))).toList(),
                 effort -> { executionEdited = true; models.effort = effort; });
-        // The player's own setting, shared by all their world agents. Once the agent exists the full chat shows it in the details instead.
-        var client = toomanyagents.TooManyAgentsClientSettings.get();
+        // Once the agent exists the full chat shows it in the details instead.
         var keepGoing = new Composer.Control("Keep going").label(() -> "Keep going").shown(() -> worldAgent() && (draft() || composerOnly()))
             .tip(() -> "Gives automatic nudges to finish what they are doing")
-            .toggle(client::keepGoing, () -> client.setKeepGoing(!client.keepGoing()));
+            .toggle(this::keepGoing, this::toggleKeepGoing);
         var fast = new Composer.Control("Fast").label(() -> "Fast").tip(models::fastTip).shown(models::hasSpeedChoices).locked(() -> !editable())
             .toggle(() -> !models.serviceTier.isBlank() && !models.serviceTier.equals("default"), () -> { executionEdited = true; models.toggleFast(); });
         // Changing the body's name, mob or game mode waits for its action to end.
@@ -1152,6 +1151,20 @@ public final class AgentChatScreen extends PlainInputScreen {
         if (draft()) { behaviors.write(creationSettings); return; }
         var changes = BodySettings.copy(AgentModels.settings(state));
         behaviors.write(changes);
+        saveIdentity(changes);
+    }
+
+    /** Whether this world agent is woken to carry on when its turn ends; a draft starts from the player's default. */
+    private boolean keepGoing() {
+        if (draft()) return creationSettings.has("keepGoing") ? AgentModels.flag(creationSettings, "keepGoing") : toomanyagents.TooManyAgentsClientSettings.get().keepGoing();
+        return AgentModels.flag(AgentModels.settings(state), "keepGoing");
+    }
+
+    private void toggleKeepGoing() {
+        boolean on = !keepGoing();
+        if (draft()) { creationSettings.addProperty("keepGoing", on); return; }
+        var changes = BodySettings.copy(AgentModels.settings(state));
+        changes.addProperty("keepGoing", on);
         saveIdentity(changes);
     }
 
