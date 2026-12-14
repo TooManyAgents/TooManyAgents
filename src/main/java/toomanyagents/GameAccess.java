@@ -932,6 +932,8 @@ final class GameAccess {
                 var type = BuiltInRegistries.ENTITY_TYPE.getOptional(typeId).orElseThrow();
                 if (!bodyType(type, mob.level().enabledFeatures()) || !(Compat.create(type, mob.level()) instanceof Mob replacement)) throw error("invalid_mob");
                 replacement.snapTo(mob.getX(),mob.getY(),mob.getZ(),mob.getYRot(),mob.getXRot());
+                // Initialized before the fit is checked, since it may change the mob's size.
+                Variants.initialize(replacement, Nbt.string(mob.getPersistentData(), "too_many_agents_agent"), replacement.position());
                 if (!mob.level().noCollision(replacement, replacement.getBoundingBox().deflate(0.01))) {
                     // Existing body overlaps the same location; block collision is the relevant check.
                     if (mob.level().getBlockCollisions(replacement,replacement.getBoundingBox()).iterator().hasNext()) throw error("new_mob_does_not_fit");
@@ -1510,6 +1512,8 @@ final class GameAccess {
         var type = BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElseThrow();
         if (!bodyType(type, level.enabledFeatures())) throw error("entity_type_not_spawnable: " + entityType);
         if (!(Compat.create(type, level) instanceof Mob mob)) throw error("entity_type_is_not_a_mob: " + entityType);
+        // Another mod's mob is initialized where it is meant to stand, and may change size, so it is placed after.
+        Variants.initialize(mob, agentId, Vec3.atBottomCenterOf(target != null ? target : anchor.blockPosition()));
         mob.setCustomName(Component.literal(name));
         mob.setCustomNameVisible(true);
         mob.setPersistenceRequired();
