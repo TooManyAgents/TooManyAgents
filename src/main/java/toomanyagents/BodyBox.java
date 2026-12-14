@@ -25,6 +25,11 @@ record BodyBox(BlockPos min, BlockPos max) {
     }
     boolean holds(Vec3 position) { return holdsFeet(BlockPos.containing(position)); }
 
+    /** Whether this block's column passes through the box, whatever its height. */
+    boolean over(BlockPos column) {
+        return column.getX() >= min.getX() && column.getX() <= max.getX() && column.getZ() >= min.getZ() && column.getZ() <= max.getZ();
+    }
+
     /** The nearest body position inside the box. */
     Vec3 clamp(Vec3 position) {
         return new Vec3(Math.clamp(position.x, min.getX(), max.getX() + 0.999),

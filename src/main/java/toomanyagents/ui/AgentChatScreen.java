@@ -504,6 +504,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         this.access = access;
         this.agentId = "";
         this.creationSettings = creationSettings.deepCopy();
+        SpawnGhost.newAgentId(this.creationSettings);
         this.spawn = spawn;
         this.created = created;
         stationMachine = AgentModels.text(this.creationSettings, "machine");

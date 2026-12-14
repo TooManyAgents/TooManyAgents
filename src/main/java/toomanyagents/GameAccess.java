@@ -940,7 +940,7 @@ final class GameAccess {
                 }
                 controller.close("mob_changed");
                 replacement.getPersistentData().merge(mob.getPersistentData().copy());
-                Variants.spawn(replacement);
+                Variants.spawn(replacement, Nbt.string(mob.getPersistentData(), "too_many_agents_agent"));
                 // A new body is the same agent: it keeps its effects, then its wounds and absorption, which effects would refill.
                 for (var effect : mob.getActiveEffects()) replacement.addEffect(new net.minecraft.world.effect.MobEffectInstance(effect));
                 replacement.setHealth(Math.min(mob.getHealth(), replacement.getMaxHealth()));
@@ -1059,6 +1059,7 @@ final class GameAccess {
             public CompletableFuture<JsonObject> inventory(Body ref, String session) { return game.inventory(ref, session); }
             public CompletableFuture<Body> updateSettings(Body ref, String session, JsonObject settings) { return game.updateSettings(ref, session, settings); }
             public CompletableFuture<JsonArray> mobs() { return game.mobs(player); }
+            public CompletableFuture<String> look(String entityType, String agentId, BlockPos at) { return game.look(player, entityType, agentId, at); }
             public CompletableFuture<Body> spawn(String name, String entityType, String agentId, BlockPos target, String session, long expiresAt,
                                                  BiConsumer<Body, SpawnPoint> remember) {
                 return game.spawn(player, name, entityType, agentId, target, session, expiresAt, remember);
@@ -1375,6 +1376,17 @@ final class GameAccess {
         });
     }
 
+    /** How a new body of this mob for this agent would look at a loaded spot in the player's level, saved; "" when it can't be one. */
+    CompletableFuture<String> look(UUID actor, String entityType, String agentId, BlockPos at) {
+        return schedule(worldSession.get(), Long.MAX_VALUE, true, current -> {
+            var level = (ServerLevel) player(current, actor).level();
+            var id = Identifier.tryParse(entityType);
+            var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
+            if (type == null || at == null || agentId.isBlank() || !bodyType(type, level.enabledFeatures()) || !level.isLoaded(at)) return "";
+            return Variants.look(type, level, agentId, Vec3.atBottomCenterOf(at)).toString();
+        });
+    }
+
     static final class SpawnRejected extends IllegalStateException {
         SpawnRejected() { super("spawn_rejected"); }
     }
@@ -1496,9 +1508,9 @@ final class GameAccess {
         }));
     }
 
-    /** The space on top of the block under the player's crosshair, or null when not looking at a block. */
+    /** The space in front of the block face under the player's crosshair, or null when not looking at a block. */
     private static BlockPos lookedAt(ServerPlayer player) {
-        return player.pick(64, 1, false) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos().above() : null;
+        return player.pick(64, 1, false) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos().relative(hit.getDirection()) : null;
     }
 
     /** A new body of owner's near the anchor, or near target when given; the anchor may be null only with a target. */
@@ -1525,7 +1537,7 @@ final class GameAccess {
         tag(mob, owner);
         // A stationed body starts inside its station's area.
         placeNear(level, anchor, target, mob, box(level.getServer(), agentId, level.dimension().identifier().toString()));
-        Variants.spawn(mob);
+        Variants.spawn(mob, agentId);
         return mob;
     }
 

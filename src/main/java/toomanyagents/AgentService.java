@@ -744,6 +744,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return response.thenApply(JsonElement::getAsJsonObject).whenComplete((done,failure) -> polling.execute(this::sync));
     }); }
 
+    @Override public CompletableFuture<String> look(String mob,String agentId,net.minecraft.core.BlockPos at) { return game.get().look(mob,agentId,at); }
+
     @Override public CompletableFuture<String> spawn(JsonObject request) {
         useProject(text(request,"projectId"));
         return rpc("agent.create",object("request",request)).thenApply(result -> text(result.getAsJsonObject(),"agentId"));
@@ -756,12 +758,21 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         catch(RuntimeException malformed) { return null; }
     }
 
+    /** The id a draft chose for its agent, so the body has the look its ghost showed; a new one when it chose none or that one is taken. */
+    private synchronized String newAgentId(JsonObject request) {
+        try {
+            String chosen=UUID.fromString(text(request,"newAgentId")).toString();
+            if(!agents.containsKey(chosen)) return chosen;
+        } catch(IllegalArgumentException none) {}
+        return UUID.randomUUID().toString();
+    }
+
     /**
      * Creates and saves a physical body. BB choices are opaque draft data owned by the plugin. A world agent's own
      * project gives Minecraft access; any other project is a project agent's, which may start at one of its stations.
      */
     private CompletableFuture<Agent> createBody(JsonObject request,Agent caller,String session,World.Scope scope,long expiresAt) {
-        String id=UUID.randomUUID().toString(), stationId=text(request,"stationId"), requestedProject=text(request,"projectId");
+        String stationId=text(request,"stationId"), requestedProject=text(request,"projectId");
         // "world" names this world's project only in requests; the plugin normally resolves it first.
         String projectId=requestedProject.equals("world") ? text(worldView(),"worldProjectId") : requestedProject;
         if(projectId.isBlank()) return failed("Choose a project.");
@@ -802,7 +813,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             if(text(settings,"name").isBlank()) settings.addProperty("name",TooManyAgentsClientSettings.get().newName(agents.values().stream().map(a -> a.name).collect(Collectors.toSet())));
         }
         validateBody(settings);
-        String name=text(settings,"name"), mob=text(settings,"mob");
+        String id=newAgentId(request), name=text(settings,"name"), mob=text(settings,"mob");
         var agent=new Agent(); agent.id=id; agent.name=name; agent.projectId=projectId; agent.bbInstanceId=text(request,"bbInstanceId");
         agent.settings=settings; agent.spawn=obj(request,"draft").deepCopy();
         java.util.function.BiConsumer<GameAccess.Body,GameAccess.SpawnPoint> remember = (created,point) -> {

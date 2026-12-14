@@ -53,7 +53,7 @@ public final class AgentAvatars {
     // wanting and unread: the sidebar row's mark, "?" or a dot.
     // vitals: a mortal body's health and food, empty for bodies that can't be hurt.
     // index: where it is in the strip's order.
-    private record Face(int index, String id, String group, int headers, String mob, String variants, String activity, int color, boolean stacked, boolean wanting, boolean unread, JsonObject vitals) {}
+    private record Face(int index, String id, String group, int headers, JsonObject agent, String activity, int color, boolean stacked, boolean wanting, boolean unread) {}
 
     public AgentAvatars(IEventBus modBus, Supplier<? extends AgentUiAccess> access) {
         this.access = access;
@@ -78,10 +78,10 @@ public final class AgentAvatars {
             headers++;
             for (var member : group.members()) {
                 var agent = member.agent();
-                next.add(new Face(next.size(), AgentModels.text(agent, "id"), group.key(), headers, AgentModels.text(agent, "mob"), AgentModels.text(agent, "variant"),
+                next.add(new Face(next.size(), AgentModels.text(agent, "id"), group.key(), headers, agent,
                     activity(agent), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")),
                     member.parent() && AgentOrder.collapsed(AgentModels.text(agent, "id")),
-                    AgentOrder.blocked(agent), !AgentOrder.busy(agent) && AgentModels.unread(agent), AgentModels.object(agent, "vitals")));
+                    AgentOrder.blocked(agent), !AgentOrder.busy(agent) && AgentModels.unread(agent)));
                 headers = 0;
             }
         }
@@ -101,8 +101,8 @@ public final class AgentAvatars {
         graphics.pose().pushMatrix();
         Draw.translate(graphics, x, y);
         Draw.scale(graphics, scale);
-        face(graphics, AgentModels.text(agent, "mob"), AgentModels.text(agent, "variant"), activity(agent),
-            0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")), AgentModels.object(agent, "vitals"), -CELL / 2, -CELL / 2, System.currentTimeMillis());
+        face(graphics, agent, activity(agent), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")), -CELL / 2, -CELL / 2,
+            System.currentTimeMillis());
         graphics.pose().popMatrix();
     }
 
@@ -155,7 +155,7 @@ public final class AgentAvatars {
             previous = face;
             if (!face.id.equals(located)) {
                 if (face.stacked) stack(graphics, face.color, EDGE, y);
-                face(graphics, face.mob, face.variants, face.activity, face.color, face.vitals, EDGE, y, now);
+                face(graphics, face.agent, face.activity, face.color, EDGE, y, now);
             }
             if (face.id.equals(focus)) {
                 graphics.fill(EDGE - 2, y - 2, EDGE + CELL + 2, y - 1, 0xFFFFFFFF);
@@ -273,12 +273,12 @@ public final class AgentAvatars {
     private static int breath(long now) { return (int) Math.round(150 + 105 * Math.sin(now % 2600 / 2600.0 * 2 * Math.PI)); }
 
     /** One face as the strip draws it; the sidebar draws its faces with this too, so they line up exactly. */
-    static void face(GuiGraphicsExtractor graphics, String mob, String variants, String activity, int color, JsonObject vitals, int x, int y, long now) {
+    static void face(GuiGraphicsExtractor graphics, JsonObject agent, String activity, int color, int x, int y, long now) {
         int rgb = color & 0xFFFFFF;
         // The border pixel by pixel, drawn together rather than a draw each.
         Draw.managed(graphics, () -> border(graphics, activity, rgb, x, y, now));
-        AgentPortraits.render(graphics, mob, variants, x + 1, y + 1, CELL - 2);
-        Draw.managed(graphics, () -> vitals(graphics, vitals, x, y));
+        AgentPortraits.render(graphics, agent, x + 1, y + 1, CELL - 2);
+        Draw.managed(graphics, () -> vitals(graphics, AgentModels.object(agent, "vitals"), x, y));
     }
 
     /** A face's border in the project's color: circling while it works, breathing while a script runs. */

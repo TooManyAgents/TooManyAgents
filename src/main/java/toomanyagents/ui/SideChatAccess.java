@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.concurrent.CompletableFuture;
+import net.minecraft.core.BlockPos;
 
 /**
  * An agent as its side chat shows it: BB's hidden fork of the agent's conversation, with the agent's name and
@@ -132,6 +133,7 @@ final class SideChatAccess implements AgentUiAccess {
 
     @Override public CompletableFuture<JsonObject> catalog() { return agent.catalog(); }
     @Override public CompletableFuture<JsonObject> catalog(String providerId) { return agent.catalog(providerId); }
+    @Override public CompletableFuture<String> look(String mob, String agentId, BlockPos at) { return agent.look(mob, agentId, at); }
     @Override public CompletableFuture<JsonObject> discoveredCatalog(String providerId) { return agent.discoveredCatalog(providerId); }
     @Override public CompletableFuture<JsonObject> catalog(String providerId, String environmentId, String hostId) { return agent.catalog(providerId, environmentId, hostId); }
     @Override public CompletableFuture<JsonObject> usage(String hostId, String providerId) { return agent.usage(hostId, providerId); }

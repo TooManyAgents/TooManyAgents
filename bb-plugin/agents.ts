@@ -215,8 +215,8 @@ export function minecraftAgents(
     request: ObjectValue,
     caller?: { threadId: string; signal: AbortSignal },
   ) {
-    // spawnAt is where a summoning bow's cast landed.
-    const { worktree, machine, stationId, spawnAt, ...choicesRequest } = request;
+    // spawnAt is where a summoning bow's cast landed; newAgentId is the id the player's draft chose, which its ghost's look follows.
+    const { worktree, machine, stationId, spawnAt, newAgentId, ...choicesRequest } = request;
     // Read once for the whole spawn.
     const world = await projects.metadata(live);
     const atStation = typeof stationId === "string" && stationId ? await station(live, stationId, world) : undefined;
@@ -286,6 +286,7 @@ export function minecraftAgents(
       projectId: selected.projectId,
       ...(atStation ? { stationId: atStation.id as string } : {}),
       ...(spawnAt && !atStation ? { spawnAt } : {}),
+      ...(newAgentId && !caller ? { newAgentId } : {}),
       draft: choices as ObjectValue,
     };
     const agent = (

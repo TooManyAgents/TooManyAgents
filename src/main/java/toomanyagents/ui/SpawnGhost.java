@@ -1,6 +1,7 @@
 package toomanyagents.ui;
 
 import com.google.gson.JsonObject;
+import com.mojang.logging.LogUtils;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -11,12 +12,14 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ColorParticleOption;
 import net.minecraft.core.particles.ParticleType;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
@@ -32,6 +35,7 @@ import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 *///?}
+import toomanyagents.Nbt;
 import toomanyagents.ProjectColor;
 import toomanyagents.stations.Stations;
 import toomanyagents.SpawnSpot;
@@ -45,20 +49,30 @@ import toomanyagents.TooManyAgentsClientSettings;
  * right-click it to type in its composer. Punching it, placing another, or walking out of earshot lets it go, with its draft.
  * The ghost is a body only this client sees, so it has an agent's nametag and glow, and it stays until the real body replaces it.
  * A draft started from the agent sidebar instead has its body drawn beside the player while its composer shows.
+ * Either wears the look its agent's body will have: each draft chooses its agent's id, which seeds how the server dresses
+ * the body, and the server dresses one ahead for the ghost to wear.
  */
 public final class SpawnGhost {
     /** As far as voice carries; a ghost you can't talk to is gone. */
     public static final double EARSHOT = 16;
     // How long a ghost waits for its real body before giving up on it.
     private static final long ARRIVAL_MS = 15_000;
-    private static final Map<String, Entity> GHOSTS = new HashMap<>();
+    // The body drawn beside the player: the mob and agent it was made as, and the look it wears.
+    private static Entity drawn;
+    private static String drawnAs;
+    private static CompletableFuture<CompoundTag> drawnLook;
+    // The looks asked of the server, by mob, agent and biome, for the level they were asked in.
+    private static final Map<String, CompletableFuture<CompoundTag>> LOOKS = new HashMap<>();
+    private static Level looksIn;
     private static long spotTick = -1;
     private static Entity spotGhost;
-    private static BlockPos nearPlayer;
+    private static Vec3 spotFound;
     // The ghost waiting for its first message: its draft as placed, the dimension it waits in, and its body in this client's level.
     private static JsonObject waiting;
     private static ResourceKey<Level> waitingIn;
     private static Entity standing;
+    // The mob and agent the standing body was made as.
+    private static String standingAs;
     private static long placements;
     private static int ids;
     // Once spawning, the agent it becomes ("" until BB names it), and when to stop waiting for that agent's body.
@@ -90,6 +104,7 @@ public final class SpawnGhost {
         if (access == null) return;
         var draft = InventoryAgents.withDefaultProject(settings, access).deepCopy();
         draft.add("spawnAt", spawnAt(at));
+        newAgentId(draft);
         var client = Minecraft.getInstance();
         var level = client.level;
         long placement = placements;
@@ -148,7 +163,7 @@ public final class SpawnGhost {
     }
 
     /** Where the agent key's next agent would stand, picking it first when what it's for changed; null while BB is asked or there's no room. */
-    private static BlockPos nextSpot(AgentUiAccess access) {
+    private static Vec3 nextSpot(AgentUiAccess access) {
         var station = StationSpawn.aimed();
         var settings = heldSettings(station, access);
         if (!settings.equals(nextFor)) {
@@ -166,7 +181,7 @@ public final class SpawnGhost {
         if (next == null) return null;
         if (station != null) return stand(settings, next, null);
         var target = inReach();
-        return target == null ? null : SpawnSpot.find(Minecraft.getInstance().level, Minecraft.getInstance().player, target, next) ? next.blockPosition() : null;
+        return target == null ? null : SpawnSpot.find(Minecraft.getInstance().level, Minecraft.getInstance().player, target, next) ? next.position() : null;
     }
 
     /**
@@ -190,29 +205,29 @@ public final class SpawnGhost {
             }
         }
         var ghost = standing();
-        if (ghost != null) drift(ghost, ghost.blockPosition(), waiting());
+        if (ghost != null) drift(ghost, ghost.position(), waiting());
         var shown = InventoryAgents.shownDraft();
         if (shown != null && shown != InventoryAgents.placedDraft()) {
-            var body = drawn(AgentModels.text(shown, "mob"));
+            var body = drawn(shown);
             var spot = body == null ? null : spot(shown, body);
             if (spot != null) drift(body, spot, shown);
         }
     }
 
-    /** A spark crackling somewhere in the block of spot, jolted a little sideways. */
-    private static void spark(BlockPos spot, int rgb) {
+    /** A spark crackling somewhere in the block above the feet at spot, jolted a little sideways. */
+    private static void spark(Vec3 spot, int rgb) {
         var random = Minecraft.getInstance().level.getRandom();
-        emit(Stations.SPAWN_SPARK.get(), rgb, spot.getX() + 0.5 + (random.nextDouble() - 0.5) * 0.8, spot.getY() + random.nextDouble() * 0.9,
-            spot.getZ() + 0.5 + (random.nextDouble() - 0.5) * 0.8, (random.nextDouble() - 0.5) * 0.12, random.nextDouble() * 0.06, (random.nextDouble() - 0.5) * 0.12);
+        emit(Stations.SPAWN_SPARK.get(), rgb, spot.x + (random.nextDouble() - 0.5) * 0.8, spot.y + random.nextDouble() * 0.9,
+            spot.z + (random.nextDouble() - 0.5) * 0.8, (random.nextDouble() - 0.5) * 0.12, random.nextDouble() * 0.06, (random.nextDouble() - 0.5) * 0.12);
     }
 
     /** Now and then a star drifts a little way up from around a body standing at spot, more often for a bigger body. */
-    private static void drift(Entity body, BlockPos spot, JsonObject draft) {
+    private static void drift(Entity body, Vec3 spot, JsonObject draft) {
         var random = Minecraft.getInstance().level.getRandom();
         if (random.nextFloat() >= 0.35F * Math.max(1, body.getBbWidth())) return;
         double half = body.getBbWidth() / 2 + 0.4;
-        emit(Stations.SPAWN_STAR.get(), rgb(draft), spot.getX() + 0.5 + (random.nextDouble() * 2 - 1) * half, spot.getY() + 0.05,
-            spot.getZ() + 0.5 + (random.nextDouble() * 2 - 1) * half, 0, 0.03, 0);
+        emit(Stations.SPAWN_STAR.get(), rgb(draft), spot.x + (random.nextDouble() * 2 - 1) * half, spot.y + 0.05,
+            spot.z + (random.nextDouble() * 2 - 1) * half, 0, 0.03, 0);
     }
 
     private static int rgb(JsonObject draft) { return 0xFF000000 | ProjectColor.rgb(color(draft)); }
@@ -307,27 +322,33 @@ public final class SpawnGhost {
     /** The draft's project color name. */
     public static String color(JsonObject draft) { return ProjectColor.of(project(draft)); }
 
-    /** The space on top of the block under the crosshair, as the server picks it for a new body. */
+    /** The space in front of the block face under the crosshair, as the server picks it for a new body. */
     static BlockPos lookedAt() { return lookedAt(64); }
 
-    /** Where the agent key spawns: the space on top of the block under the crosshair, within the player's reach, unless the ghost already waits there. */
+    /** Where the agent key spawns: the space in front of the block face under the crosshair, within the player's reach, unless the ghost already waits there. */
     static BlockPos inReach() {
         var player = Minecraft.getInstance().player;
         var spot = player == null ? null : lookedAt(player.blockInteractionRange());
-        return spot != null && standing() != null && spot.equals(waitingAt()) ? null : spot;
+        var ghost = standing();
+        return spot != null && ghost != null && new AABB(spot).intersects(ghost.getBoundingBox()) ? null : spot;
     }
 
     private static BlockPos lookedAt(double range) {
-        var block = picked(range);
-        return block == null ? null : block.above();
+        var hit = hit(range);
+        return hit == null ? null : hit.getBlockPos().relative(hit.getDirection());
     }
 
     /** The block under the crosshair within range; null for none. */
     static BlockPos picked(double range) {
+        var hit = hit(range);
+        return hit == null ? null : hit.getBlockPos();
+    }
+
+    private static BlockHitResult hit(double range) {
         var client = Minecraft.getInstance();
         if (client.player == null) return null;
         float partial = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
-        return client.player.pick(range, partial, false) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit.getBlockPos() : null;
+        return client.player.pick(range, partial, false) instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK ? hit : null;
     }
 
     private static void tick(ClientTickEvent.Post event) {
@@ -339,11 +360,12 @@ public final class SpawnGhost {
             return;
         }
         if (distance() > EARSHOT) { clear(); return; }
-        // Its composer may have changed its mob.
-        String mob = AgentModels.text(waiting(), "mob");
-        if (standing == null || standing.level() != client.level || !BuiltInRegistries.ENTITY_TYPE.getKey(standing.getType()).toString().equals(mob)) {
+        // Its composer may have changed its mob, and wears the look of the agent its composer would spawn.
+        String mob = AgentModels.text(waiting(), "mob"), agentId = AgentModels.text(waiting(), "newAgentId");
+        if (standing == null || standing.level() != client.level || !(mob + " " + agentId).equals(standingAs)) {
             remove();
-            standing = create(mob);
+            standing = create(mob, agentId);
+            standingAs = mob + " " + agentId;
         }
         if (standing != null) face(standing);
     }
@@ -358,18 +380,21 @@ public final class SpawnGhost {
         return false;
     }
 
-    /** A body for this client's level alone, standing where the server would put it. */
-    private static Entity create(String mob) {
+    /** A body for this client's level alone, standing where the server would put it, once it can wear its agent's look. */
+    private static Entity create(String mob, String agentId) {
         var client = Minecraft.getInstance();
+        var target = waitingAt();
+        // Dressed where the server dresses it, then stood as dressed, since a mod's look may change its size.
+        var look = look(mob, agentId, target);
+        if (!look.isDone()) return null;
         var entity = newEntity(mob);
         if (entity == null) return null;
-        var target = waitingAt();
-        var spot = entity instanceof Mob body ? stand(waiting, body, target) : null;
-        if (spot == null) spot = target;
-        // The agent spawns where its ghost stands, however you move meanwhile.
-        for (var draft : new JsonObject[]{waiting, InventoryAgents.placedDraft()}) if (draft != null) draft.add("spawnAt", spawnAt(spot));
-        var position = Vec3.atBottomCenterOf(spot);
-        entity.snapTo(position.x, position.y, position.z, 0, 0);
+        wear(entity, look.join());
+        var spot = entity instanceof Mob body ? stand(waiting, body, target) : Vec3.atBottomCenterOf(target);
+        if (spot == null) return null;
+        // The agent spawns where its ghost stands, however you move meanwhile: from the block its feet are in, which holds the same floor.
+        for (var draft : new JsonObject[]{waiting, InventoryAgents.placedDraft()}) if (draft != null) draft.add("spawnAt", spawnAt(BlockPos.containing(spot)));
+        entity.snapTo(spot.x, spot.y, spot.z, 0, 0);
         // Ids the server never hands out.
         entity.setId(Integer.MIN_VALUE + ids++);
         face(entity);
@@ -430,19 +455,18 @@ public final class SpawnGhost {
         if (client.level == null || client.player == null) return;
         var shown = InventoryAgents.shownDraft();
         if (shown == null || shown == InventoryAgents.placedDraft()) return;
-        var ghost = drawn(AgentModels.text(shown, "mob"));
-        var spot = ghost == null ? null : spot(shown, ghost);
-        if (spot == null) return;
-        var at = Vec3.atBottomCenterOf(spot);
+        var ghost = drawn(shown);
+        var at = ghost == null ? null : spot(shown, ghost);
+        if (at == null) return;
         ghost.snapTo(at.x, at.y, at.z, 0, 0);
         face(ghost);
         var dispatcher = client.getEntityRenderDispatcher();
         //? if >=26.3 {
         var state = dispatcher.extractEntity(ghost, 1);
-        state.lightCoords = LightCoordsUtil.getLightCoords(client.level, spot);
+        state.lightCoords = LightCoordsUtil.getLightCoords(client.level, BlockPos.containing(at));
         dispatcher.submit(state, cameraState, at.x - camera.x, at.y - camera.y, at.z - camera.z, overlay.pose(), overlay.collector());
         //?} else
-        //dispatcher.render(ghost, at.x - camera.x, at.y - camera.y, at.z - camera.z, ghost.getYRot(), 1, overlay.pose(), overlay.buffers(), LevelRenderer.getLightColor(client.level, spot));
+        //dispatcher.render(ghost, at.x - camera.x, at.y - camera.y, at.z - camera.z, ghost.getYRot(), 1, overlay.pose(), overlay.buffers(), LevelRenderer.getLightColor(client.level, BlockPos.containing(at)));
     }
 
     /** Faces the player, as the spawned body will. */
@@ -455,30 +479,29 @@ public final class SpawnGhost {
     }
 
     /** The spot the server would choose, found once a tick; null when there is none here. */
-    private static BlockPos spot(JsonObject draft, Entity ghost) {
+    private static Vec3 spot(JsonObject draft, Entity ghost) {
         if (!(ghost instanceof Mob mob)) return null;
-        if (!AgentModels.text(draft, "stationId").isBlank()) return stand(draft, mob, null);
         long tick = Minecraft.getInstance().level.getGameTime();
         if (tick != spotTick || ghost != spotGhost) {
             spotTick = tick;
             spotGhost = ghost;
-            nearPlayer = stand(draft, mob, lookedAt());
+            spotFound = stand(draft, mob, lookedAt());
         }
-        return nearPlayer;
+        return spotFound;
     }
 
-    /** Where the server would stand this body: inside its station's area, else near the player around target. */
-    private static BlockPos stand(JsonObject draft, Mob mob, BlockPos target) {
+    /** Where the server would stand this body's feet: inside its station's area, else near the player around target. */
+    private static Vec3 stand(JsonObject draft, Mob mob, BlockPos target) {
         var client = Minecraft.getInstance();
         String stationId = AgentModels.text(draft, "stationId");
-        if (stationId.isBlank()) return SpawnSpot.find(client.level, client.player, target, mob) ? mob.blockPosition() : null;
+        if (stationId.isBlank()) return SpawnSpot.find(client.level, client.player, target, mob) ? mob.position() : null;
         var access = InventoryAgents.access();
         if (access == null) return null;
         for (var item : AgentModels.array(AgentModels.object(access.projects(), "world"), "stations")) {
             var station = item.getAsJsonObject();
             if (!AgentModels.text(station, "id").equals(stationId)) continue;
             if (!AgentModels.text(station, "dimension").equals(client.level.dimension().identifier().toString())) return null;
-            return SpawnSpot.find(client.level, StationSpawn.pos(station).above(), mob, station) ? mob.blockPosition() : null;
+            return SpawnSpot.find(client.level, StationSpawn.pos(station).above(), mob, station) ? mob.position() : null;
         }
         return null;
     }
@@ -494,14 +517,55 @@ public final class SpawnGhost {
         return new JsonObject();
     }
 
-    /** One drawn model per mob, never added to the world. */
-    private static Entity drawn(String mob) {
+    /**
+     * The body drawn for a draft, never added to the world, shown once it wears its agent's look where it would stand.
+     * Its look changes with the biome there, as the body's will.
+     */
+    private static Entity drawn(JsonObject draft) {
+        String mob = AgentModels.text(draft, "mob"), agentId = AgentModels.text(draft, "newAgentId");
+        if (drawn == null || drawn.level() != Minecraft.getInstance().level || !(mob + " " + agentId).equals(drawnAs)) {
+            drawn = newEntity(mob);
+            drawnAs = mob + " " + agentId;
+            drawnLook = null;
+        }
+        var spot = drawn == null ? null : spot(draft, drawn);
+        if (spot == null) return null;
+        var look = look(mob, agentId, BlockPos.containing(spot));
+        if (look == drawnLook) return drawn;
+        // Until a new look arrives, the old one stays.
+        if (!look.isDone()) return drawnLook == null ? null : drawn;
+        wear(drawn, look.join());
+        drawnLook = look;
+        return drawn;
+    }
+
+    /** Gives a new agent's draft the id its agent will have, unless it has one. */
+    public static void newAgentId(JsonObject draft) {
+        if (AgentModels.text(draft, "newAgentId").isBlank()) draft.addProperty("newAgentId", UUID.randomUUID().toString());
+    }
+
+    /**
+     * The look the server will give this agent's body of this mob standing at spot, asked of it once for the spot's
+     * biome, which some mobs' looks come from: done once it answers, empty when it can't tell.
+     */
+    static CompletableFuture<CompoundTag> look(String mob, String agentId, BlockPos spot) {
         var level = Minecraft.getInstance().level;
-        var cached = GHOSTS.get(mob);
-        if (cached != null && cached.level() == level) return cached;
-        var entity = newEntity(mob);
-        if (entity != null) GHOSTS.put(mob, entity);
-        return entity;
+        if (looksIn != level) { looksIn = level; LOOKS.clear(); }
+        var access = InventoryAgents.access();
+        if (access == null || agentId.isBlank()) return CompletableFuture.completedFuture(new CompoundTag());
+        return LOOKS.computeIfAbsent(mob + " " + agentId + " " + level.getBiome(spot).getRegisteredName(),
+            key -> access.look(mob, agentId, spot).thenApply(Nbt::parse).exceptionally(failure -> new CompoundTag()));
+    }
+
+    /** Puts a look on a body where it stands. A mod's data this client can't read leaves the body as the mod draws it. */
+    static void wear(Entity body, CompoundTag look) {
+        if (look.isEmpty()) return;
+        var at = body.position();
+        var worn = look.copy();
+        worn.remove("UUID");
+        try { Nbt.load(body, worn); }
+        catch (RuntimeException | LinkageError unreadable) { LogUtils.getLogger().debug("Could not dress a ghost", unreadable); }
+        body.snapTo(at.x, at.y, at.z, 0, 0);
     }
 
     /** A new entity of this mob in this client's level; null for an unknown type. */

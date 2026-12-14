@@ -51,29 +51,22 @@ public final class Variants {
     }
 
     /** Whether the mob comes from another mod, which keeps its looks in its own fields: initialize makes its bodies, not spawn. */
-    private static boolean modded(EntityType<?> type) {
-        String namespace = BuiltInRegistries.ENTITY_TYPE.getKey(type).getNamespace();
-        return !namespace.equals("minecraft") && !namespace.equals("too_many_agents");
+    private static boolean modded(EntityType<?> type) { return modded(BuiltInRegistries.ENTITY_TYPE.getKey(type).toString()); }
+
+    /** Whether the mob, by its id, comes from another mod. */
+    public static boolean modded(String mob) {
+        return mob.contains(":") && !mob.startsWith("minecraft:") && !mob.startsWith("too_many_agents:");
     }
 
     /**
      * Initializes a new body of another mod's mob at a position, as a summon command would, before the agent's own
-     * settings: its looks and whatever else the mod sets then. Vanilla's and our own mobs are left to spawn. The agent
-     * seeds the randoms meanwhile, so a body made again for the same agent comes out the same. It rides nothing and
-     * carries no one, and what it holds and wears comes from its agent's inventory.
+     * settings: its looks and whatever else the mod sets then. Vanilla's and our own mobs are left to spawn. It rides
+     * nothing and carries no one, and what it holds and wears comes from its agent's inventory.
      */
     public static void initialize(Mob body, String agentId, Vec3 at) {
         if (!modded(body.getType())) return;
-        var level = (ServerLevel) body.level();
         body.snapTo(at.x, at.y, at.z, body.getYRot(), body.getXRot());
-        // A mod draws from the mob's random or, as vanilla's own mobs do, the level's.
-        body.getRandom().setSeed(agentId.hashCode());
-        level.getRandom().setSeed(agentId.hashCode());
-        body.finalizeSpawn(level, level.getCurrentDifficultyAt(body.blockPosition()),
-            /*? if >=1.21.2 {*/EntitySpawnReason/*?} else {*//*MobSpawnType*//*?}*/.COMMAND, null);
-        var fresh = RandomSource.create();
-        body.getRandom().setSeed(fresh.nextLong());
-        level.getRandom().setSeed(fresh.nextLong());
+        finalizeSpawn(body, agentId);
         if (body.getVehicle() instanceof Entity mount) { body.stopRiding(); mount.discard(); }
         for (var rider : List.copyOf(body.getPassengers())) { rider.stopRiding(); rider.discard(); }
         // The hands dress every slot but the body's, which stays as the mod made it.
@@ -85,15 +78,41 @@ public final class Variants {
      * and a villager's clothes come from the biome, and a cat's coat is any. A monster keeps its mob's first variant, since
      * spawning one can bring a mount or rider into the world.
      */
-    public static void spawn(Mob body) {
+    public static void spawn(Mob body, String agentId) {
         if (modded(body.getType()) || of(body).isEmpty() || body instanceof Enemy || !(body.level() instanceof ServerLevel level)
             || !(Compat.create(body.getType(), level) instanceof Mob wild)) return;
         wild.snapTo(body.getX(), body.getY(), body.getZ(), 0, 0);
-        wild.finalizeSpawn(level, level.getCurrentDifficultyAt(body.blockPosition()),
-            /*? if >=1.21.2 {*/EntitySpawnReason/*?} else {*//*MobSpawnType*//*?}*/.COMMAND, null);
+        finalizeSpawn(wild, agentId);
         // The blue axolotl, which the game only breeds, is as rare here as it is bred.
-        if (wild instanceof Axolotl && level.getRandom().nextInt(Axolotl.RARE_VARIANT_CHANCE) == 0)
+        if (wild instanceof Axolotl && RandomSource.create(agentId.hashCode()).nextInt(Axolotl.RARE_VARIANT_CHANCE) == 0)
             apply(body, "{Variant:" + Axolotl.Variant.BLUE.getId() + "}");
         else apply(body, of(wild));
+    }
+
+    /**
+     * How a new body of this mob for this agent looks standing at a spot, as the body made for it there will: saved,
+     * so a ghost can wear it before the agent exists. Empty when the mob can't be made.
+     */
+    public static CompoundTag look(EntityType<?> type, ServerLevel level, String agentId, Vec3 at) {
+        if (!(Compat.create(type, level) instanceof Mob body)) return new CompoundTag();
+        body.snapTo(at.x, at.y, at.z, 0, 0);
+        initialize(body, agentId, at);
+        spawn(body, agentId);
+        return Nbt.save(body);
+    }
+
+    /**
+     * Runs the mob's own finalizeSpawn as a summon command would, with its and the level's randoms seeded by the agent
+     * (a mod may draw from either), so a body made again for the same agent, or its ghost before, comes out the same.
+     */
+    private static void finalizeSpawn(Mob body, String agentId) {
+        var level = (ServerLevel) body.level();
+        body.getRandom().setSeed(agentId.hashCode());
+        level.getRandom().setSeed(agentId.hashCode());
+        body.finalizeSpawn(level, level.getCurrentDifficultyAt(body.blockPosition()),
+            /*? if >=1.21.2 {*/EntitySpawnReason/*?} else {*//*MobSpawnType*//*?}*/.COMMAND, null);
+        var fresh = RandomSource.create();
+        body.getRandom().setSeed(fresh.nextLong());
+        level.getRandom().setSeed(fresh.nextLong());
     }
 }

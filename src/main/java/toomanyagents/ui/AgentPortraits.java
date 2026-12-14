@@ -7,9 +7,16 @@ import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import com.google.gson.JsonObject;
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemStack;
+import toomanyagents.Nbt;
 import org.joml.Quaternionf;
 //? if >=26.3 {
 import com.mojang.blaze3d.ProjectionType;
@@ -40,10 +47,11 @@ import org.joml.Vector3f;
 
 /**
  * Still profile images of any mob, vanilla or modded, generated once for each variant of a mob that is shown, for the
- * whole game without reading any agent's world entity. Every view shares them.
+ * whole game, and once for each modded agent's own look. Every view shares them.
  */
 final class AgentPortraits {
     private static final int SIZE = 96;
+    // Kept for the whole game: one per mob and variant, and one per modded agent shown, about 37 KB each.
     private static final Map<String, Identifier> IMAGES = new HashMap<>();
     private static Identifier placeholder;
     //? if >=26.3 {
@@ -56,11 +64,20 @@ final class AgentPortraits {
     private AgentPortraits() {}
 
     /** A mob as the game first makes it. */
-    static void render(GuiGraphicsExtractor graphics, String mob, int x, int y, int size) { render(graphics, mob, "", x, y, size); }
+    static void render(GuiGraphicsExtractor graphics, String mob, int x, int y, int size) { blit(graphics, image(graphics, mob, mob, "", null), x, y, size); }
 
-    /** A mob with a body's variants (Variants.of). */
-    static void render(GuiGraphicsExtractor graphics, String mob, String variants, int x, int y, int size) {
-        var image = image(graphics, mob, variants);
+    /**
+     * An agent's portrait: its mob with its body's variants (Variants.of). Another mod's mob keeps its looks in fields
+     * of its own, so its agent's portrait copies its body's look once this client sees the body. Until then it wears
+     * the look the server would give that agent's body where the body was last, and the mob's own before that.
+     */
+    static void render(GuiGraphicsExtractor graphics, JsonObject agent, int x, int y, int size) {
+        String mob = AgentModels.text(agent, "mob"), variants = AgentModels.text(agent, "variant");
+        var image = toomanyagents.Variants.modded(mob) ? agentImage(graphics, agent, mob) : null;
+        blit(graphics, image != null ? image : image(graphics, mob + variants, mob, variants, null), x, y, size);
+    }
+
+    private static void blit(GuiGraphicsExtractor graphics, Identifier image, int x, int y, int size) {
         //? if >=26.3 {
         // Pictures the GPU renders are stored from their bottom row up, so every picture here is.
         graphics.blit(image, x, y, x + size, y + size, 0, 1, 1, 0);
@@ -68,8 +85,31 @@ final class AgentPortraits {
         //graphics.blit(image, x, y, size, size, 0, 0, SIZE, SIZE, SIZE, SIZE);
     }
 
-    private static Identifier image(GuiGraphicsExtractor graphics, String mob, String variants) {
-        String key = mob + variants;
+    /** A modded agent's own portrait, from its body when seen, else as rolled for it; null until either is known. */
+    private static Identifier agentImage(GuiGraphicsExtractor graphics, JsonObject agent, String mob) {
+        String key = mob + " " + AgentModels.text(agent, "id");
+        var image = IMAGES.get(key);
+        if (image != null) return image;
+        var level = Minecraft.getInstance().level;
+        if (level == null) return null;
+        var body = level.getEntities().get(uuid(AgentModels.text(AgentModels.object(agent, "body"), "entityUuid")));
+        if (body != null) return image(graphics, key, mob, "", Nbt.save(body));
+        // Kept apart, so the body's own look replaces it once the body is seen.
+        var rolled = IMAGES.get(key + " rolled");
+        if (rolled != null) return rolled;
+        var at = AgentModels.object(agent, "position");
+        if (!at.has("x")) return null;
+        var look = SpawnGhost.look(mob, AgentModels.text(agent, "id"),
+            BlockPos.containing(at.get("x").getAsDouble(), at.get("y").getAsDouble(), at.get("z").getAsDouble()));
+        return !look.isDone() || look.join().isEmpty() ? null : image(graphics, key + " rolled", mob, "", look.join());
+    }
+
+    private static UUID uuid(String text) {
+        try { return UUID.fromString(text); } catch (IllegalArgumentException none) { return new UUID(0, 0); }
+    }
+
+    /** The image stored under key: the mob with these variants, or wearing this look. */
+    private static Identifier image(GuiGraphicsExtractor graphics, String key, String mob, String variants, CompoundTag look) {
         var image = IMAGES.get(key);
         if (image != null) return image;
         // A model needs a level to be made in, so without one the placeholder stands in until there is.
@@ -77,7 +117,12 @@ final class AgentPortraits {
         Draw.flush(graphics);
         try {
             var model = model(mob);
-            if (model != null) toomanyagents.Variants.apply(model, variants);
+            if (model != null && look != null) {
+                SpawnGhost.wear(model, look);
+                // The body alone: no name over it, and nothing in its hands or on it but what its mod gave it.
+                model.setCustomName(null);
+                for (var slot : EquipmentSlot.values()) if (slot != EquipmentSlot.BODY) model.setItemSlot(slot, ItemStack.EMPTY);
+            } else if (model != null) toomanyagents.Variants.apply(model, variants);
             image = model == null ? placeholder() : register(capture(model));
         } catch (RuntimeException failure) {
             LogUtils.getLogger().warn("Could not create profile image for {}", mob, failure);

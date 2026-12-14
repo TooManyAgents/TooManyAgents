@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import java.util.concurrent.CompletableFuture;
+import net.minecraft.core.BlockPos;
 
 /** Client UI access to serialized agent state; implementations own all game-thread scheduling. */
 public interface AgentUiAccess {
@@ -50,6 +51,8 @@ public interface AgentUiAccess {
     /** A local terminal's starting folder, {@code cwd}. */
     CompletableFuture<JsonObject> terminalFolder(String terminalId);
     CompletableFuture<String> spawn(JsonObject settings);
+    /** How a new agent's body of this mob would look standing at a spot, as saved data; "" when unknown. */
+    CompletableFuture<String> look(String mob, String agentId, BlockPos at);
     /** Every agent, as of this client tick. Every caller shares the rows: read them, never change them. */
     JsonArray list();
     /** This world's embodied agents, as of this client tick, shared like {@link #list()}. */

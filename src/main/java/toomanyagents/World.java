@@ -52,6 +52,8 @@ interface World {
     CompletableFuture<JsonObject> inventory(Body ref, String expectedSession);
     CompletableFuture<Body> updateSettings(Body initialRef, String expectedSession, JsonObject settings);
     CompletableFuture<JsonArray> mobs();
+    /** How a new body of this mob for this agent would look standing at a spot, as saved data; "" when it can't be one. */
+    CompletableFuture<String> look(String entityType, String agentId, BlockPos at);
     CompletableFuture<Body> spawn(String name, String entityType, String agentId, BlockPos target, String expectedSession, long expiresAt,
                                   BiConsumer<Body, SpawnPoint> remember);
     CompletableFuture<Body> spawnNear(String name, String entityType, String agentId, Body parent, BlockPos target,
