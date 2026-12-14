@@ -120,6 +120,12 @@ async function bbDefaults(bb: BbPluginApi) {
   // It never sends usage telemetry (its supervisor sets BB_TELEMETRY=false), so its settings say so too.
   const { generalSettings } = await bb.sdk.system.config();
   if (generalSettings.telemetryEnabled) await bb.sdk.system.updateGeneralSettings({ ...generalSettings, telemetryEnabled: false });
+  // Few players want faster service tiers, so they start off. Only once, so they can be turned back on in BB.
+  if (!await bb.storage.kv.get<boolean>("fastTiersOff")) {
+    const { generalSettings } = await bb.sdk.system.config();
+    await bb.sdk.system.updateGeneralSettings({ ...generalSettings, allowFastServiceTier: false });
+    await bb.storage.kv.set("fastTiersOff", true);
+  }
   // The game shows what needs the player, so BB's desktop and phone notifications start off. Only once, so they can be turned back on in BB.
   if (await bb.storage.kv.get<boolean>("notificationsOff")) return;
   await bb.sdk.plugins.disable({ pluginId: "push-notifications" });
