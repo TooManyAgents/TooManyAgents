@@ -11,7 +11,7 @@
 
 Right-click your agent to chat. Sneak and right-click for a world agent's inventory or a project agent's message box. Hold the Agent key and scroll to select a face. A question mark means an agent wants attention. Open its chat to see whether it's finished, blocked or asking for approval.
 
-Hold **Z** while looking at the agent and release to speak. Otherwise it can pick a nearby agent. If typing works but voice fails, check the microphone and **Overview → Speech settings → Open in BB…**. In multiplayer, see [who hears what](workspaces.md#playing-with-friends).
+Hold **Z** while looking at the agent and release to speak. Otherwise it can pick a nearby agent. To speak to several, keep holding **Z** and look at each of them. In chat, type `@Hazel @Ivy` before the message to send it to both. If typing works but voice fails, check the microphone and **Overview → Speech settings → Open in BB…**. In multiplayer, see [who hears what](workspaces.md#playing-with-friends).
 
 **Steer** sends a correction during work. **Queue** waits for the turn to finish. Set **Interface → Messages to a working agent** to change the default. Speech and @mentions steer. **Stop** interrupts work but leaves completed actions in place. Private replies shown in game chat can be hidden under **Interface → Replies in chat**.
 

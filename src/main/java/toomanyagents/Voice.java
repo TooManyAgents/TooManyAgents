@@ -5,6 +5,8 @@ import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -30,6 +32,7 @@ import toomanyagents.ui.UiSound;
 /**
  * Talking to agents. Hold the key and let go to send, or tap it to start and tap again to send.
  * You speak to the agent you're looking at as you start, else the nearest one in earshot; with nobody in earshot the microphone stays shut.
+ * While you hold the key, every other agent you look at hears you too.
  * BB's chosen voice service turns the speech into text, which goes where a typed mention would. Any screen cancels.
  * A small waveform under the crosshair shows the microphone is open, and the same waveform shows on the nametag of whoever hears it.
  */
@@ -58,10 +61,10 @@ final class Voice {
     private Key state = Key.UP;
     private long pressedAt, blockedUntil;
     private Recording recording;
-    // Who hears this recording, and whose recording is being transcribed: an agent and its body, or for the ghost waiting
-    // to be spawned, a null agent and the placement that names it.
+    // Who hears this recording, and whose recording is being transcribed: agents and their bodies. The ghost waiting to be
+    // spawned listens alone: a null agent and the placement that names it.
     private record Listener(String agent, UUID body, long placement) {}
-    private Listener target, transcribing;
+    private List<Listener> targets = List.of(), transcribing = List.of();
     private CompletableFuture<?> delivered = CompletableFuture.completedFuture(null);
     // Recent voice levels, oldest at head, for the waveform.
     private final float[] levels = new float[BARS];
@@ -92,11 +95,13 @@ final class Voice {
             blockedUntil = 0;
         } else {
             // Talking cuts off whoever is reading aloud.
-            if (state == Key.UP && pressed) { pressedAt = now; target = null; state = Key.HELD; replies.hush(); }
+            if (state == Key.UP && pressed) { pressedAt = now; targets = List.of(); state = Key.HELD; replies.hush(); }
             if (state == Key.HELD) {
-                // Whoever you turned to as you started; looking around while you talk doesn't change it.
+                // Whoever you turned to as you started, and anyone you look at while you hold the key.
                 // Until someone is in earshot the microphone stays shut, and opens if they come into range.
-                if (recording == null && (target = target(client, agents)) != null) listen();
+                var heard = target(client, agents, recording == null);
+                if (recording != null) join(heard);
+                else if (heard != null) { targets = new ArrayList<>(List.of(heard)); listen(); }
                 if (!down) {
                     if (recording == null) { blockedUntil = now + BLOCKED_MS; state = Key.UP; }
                     // A quick tap keeps listening until the next press; a longer hold sends when let go.
@@ -110,8 +115,17 @@ final class Voice {
         if (recording != null && recording.size() >= MAX_BYTES) { send(agents); state = down ? Key.RELEASING : Key.UP; }
         levels[head] = recording != null ? recording.level : 0;
         head = (head + 1) % BARS;
-        var hearing = recording != null ? target : transcribing;
-        AgentNameTags.listening(hearing == null ? null : hearing.body, hearing == null ? null : hearing.agent, recording == null ? null : recent());
+        var hearing = recording != null ? targets : transcribing;
+        AgentNameTags.listening(hearing.stream().map(Listener::body).collect(java.util.stream.Collectors.toSet()),
+            hearing.stream().map(Listener::agent).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet()), recording == null ? null : recent());
+    }
+
+    /** Another agent hears you too; the ghost waiting to be spawned only ever hears you alone. */
+    private void join(Listener listener) {
+        if (listener == null || listener.agent == null || targets.getFirst().agent == null) return;
+        if (targets.stream().anyMatch(t -> listener.agent.equals(t.agent))) return;
+        targets.add(listener);
+        UiSound.click(1.8F);
     }
 
     /** The levels oldest first. */
@@ -131,7 +145,7 @@ final class Voice {
         var client = Minecraft.getInstance();
         long now = System.currentTimeMillis();
         boolean blocked = state == Key.HELD && recording == null || now < blockedUntil;
-        boolean waiting = recording == null && transcribing != null;
+        boolean waiting = recording == null && !transcribing.isEmpty();
         if (client.gui.hud.isHidden() || client.gui.screen() != null || recording == null && !blocked && !waiting) return;
         int x = (graphics.guiWidth() - BARS * 2 + 1) / 2, middle = graphics.guiHeight() / 2 + 13;
         // Transcribing: a light running along the flat line, like a working agent's border.
@@ -147,7 +161,7 @@ final class Voice {
         var clip = recording.stop();
         recording = null;
         UiSound.click(1.2F);
-        var to = target;
+        var to = targets;
         transcribing = to;
         // Encoded off the game thread, since minutes of speech are megabytes.
         var heard = clip.thenCompose(pcm -> {
@@ -159,14 +173,14 @@ final class Voice {
         // Delivered in the order spoken, however long each takes to transcribe.
         delivered = delivered.thenCompose(unused -> heard).handle((text, failure) -> {
             Minecraft.getInstance().execute(() -> {
-                if (transcribing == to) transcribing = null;
+                if (transcribing == to) transcribing = List.of();
                 if (failure != null) AgentMentions.error(toomanyagents.ui.Errors.sentence(failure));
                 else if (text == null) return;
                 else if (text.isBlank()) AgentMentions.error("Could not make out any words.");
-                else if (to.agent == null) spawn(agents, to.placement, text.trim());
+                else if (to.getFirst().agent == null) spawn(agents, to.getFirst().placement, text.trim());
                 else {
-                    replies.spokeTo(to.agent);
-                    mentions.say(to.agent, text.trim());
+                    to.forEach(listener -> replies.spokeTo(listener.agent));
+                    mentions.say(to.stream().map(Listener::agent).toList(), text.trim());
                 }
             });
             return null;
@@ -192,8 +206,8 @@ final class Voice {
         }));
     }
 
-    /** The agent you're looking at, else the nearest, within earshot; the ghost of an agent waiting to be spawned counts as one. */
-    private static Listener target(Minecraft client, AgentService agents) {
+    /** The agent you're looking at within earshot, or if none and orNearest, the nearest; the ghost of an agent waiting to be spawned counts as one. */
+    private static Listener target(Minecraft client, AgentService agents, boolean orNearest) {
         var player = client.player;
         var eye = player.getEyePosition();
         var look = player.getViewVector(1);
@@ -211,7 +225,7 @@ final class Voice {
             if (angle > bestAngle && player.hasLineOfSight(entity)) { bestAngle = angle; looked = listener; }
             if (distance < bestDistance) { bestDistance = distance; nearest = listener; }
         }
-        return looked != null ? looked : nearest;
+        return looked != null || !orNearest ? looked : nearest;
     }
 
     private static byte[] wav(byte[] pcm) {

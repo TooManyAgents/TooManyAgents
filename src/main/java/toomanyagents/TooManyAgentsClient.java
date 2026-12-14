@@ -493,8 +493,13 @@ public final class TooManyAgentsClient {
     private void chatReceived(ClientChatReceivedEvent event) {
         // Agents' lines come with their faces; this player can turn them off.
         if (!TooManyAgentsClientSettings.get().headsInChat()) event.setMessage(MobFaces.withoutFaces(event.getMessage()));
+        var message = event.getMessage();
+        //? if >=26.4 {
+        // From 26.4 a player's message comes without the sender's name, which is added after.
+        if (event.getBoundChatType() != null) message = event.getBoundChatType().decorate(message);
+        //?}
         synchronized (chat) {
-            chat.addLast(event.getMessage().getString());
+            chat.addLast(message.getString());
             while (chat.size() > 20) chat.removeFirst();
         }
     }

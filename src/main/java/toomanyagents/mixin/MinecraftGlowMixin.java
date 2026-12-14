@@ -9,12 +9,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import toomanyagents.ui.AgentNameTags;
 import toomanyagents.ui.BowCasting;
 
-/** Outlines an agent armed for archiving, by the summoning bow or the agent key, until a second hit archives it or the wait runs out, and the agent hearing your voice. */
+/** Outlines an agent armed for archiving, by the summoning bow or the agent key, until a second hit archives it or the wait runs out, and the agents hearing your voice. */
 @Mixin(Minecraft.class)
 abstract class MinecraftGlowMixin {
     @Inject(method = "shouldEntityAppearGlowing", at = @At("HEAD"), cancellable = true)
     private void armed(Entity entity, CallbackInfoReturnable<Boolean> info) {
         if (BowCasting.armed(entity)
-            || entity.getUUID().equals(AgentNameTags.listener())) info.setReturnValue(true);
+            || AgentNameTags.hears(entity.getUUID())) info.setReturnValue(true);
     }
 }

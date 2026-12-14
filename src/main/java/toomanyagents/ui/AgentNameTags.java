@@ -118,23 +118,23 @@ public final class AgentNameTags {
     private java.util.Set<UUID> known = java.util.Set.of();
     // The body the crosshair is on.
     private UUID aimed;
-    // Set by voice input: the agent hearing you and its body, and your voice's latest levels, oldest first; null levels while it transcribes.
-    private static UUID listening;
-    private static String listeningAgent;
+    // Set by voice input: the agents hearing you and their bodies, and your voice's latest levels, oldest first; null levels while it transcribes.
+    private static java.util.Set<UUID> listening = java.util.Set.of();
+    private static java.util.Set<String> listeningAgents = java.util.Set.of();
     private static float[] voice;
 
-    /** Shows your voice on this body's tag, in its slot, and on the agent's face; null for no one. */
-    public static void listening(UUID body, String agent, float[] levels) {
-        listening = body;
-        listeningAgent = agent;
+    /** Shows your voice on these bodies' tags, in their slot, and on the agents' faces; empty for no one. */
+    public static void listening(java.util.Set<UUID> bodies, java.util.Set<String> agents, float[] levels) {
+        listening = bodies;
+        listeningAgents = agents;
         voice = levels;
     }
-    /** The agent hearing you, or null. */
-    static String listeningAgent() { return listeningAgent; }
+    /** Whether this agent hears you. */
+    static boolean hears(String agent) { return listeningAgents.contains(agent); }
     /** Your voice's latest levels, oldest first; null while it transcribes. */
     static float[] voice() { return voice; }
-    /** The body hearing you, or null. */
-    public static UUID listener() { return listening; }
+    /** Whether this body hears you. */
+    public static boolean hears(UUID body) { return listening.contains(body); }
     // The body reading aloud, until about when it finishes.
     private static UUID speaking;
     private static long speakingUntil;
@@ -231,10 +231,10 @@ public final class AgentNameTags {
         var anchor = entity.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, entity.getViewYRot(partialTick));
         if (anchor == null) return null;
         boolean seeThrough = !entity.isDiscrete();
-        boolean hearing = entity.getUUID().equals(listening);
+        boolean hearing = listening.contains(entity.getUUID());
         boolean talking = !hearing && entity.getUUID().equals(speaking) && System.currentTimeMillis() < speakingUntil;
         float[] levels = hearing ? voice : talking ? chatter() : null;
-        // A voice or the archive box needs the slot even on a tag with nothing else to put there, so it is laid out afresh; it is only ever one tag.
+        // A voice or the archive box needs the slot even on a tag with nothing else to put there, so it is laid out afresh; it is only ever a few tags.
         boolean archive = BowCasting.archivable(entity);
         var layout = hearing || talking || archive ? Layout.of(agent, true) : byBody.get(entity.getUUID());
         // A tag with no kind of speech only repeats what the agent said before.

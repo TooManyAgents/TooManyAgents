@@ -30,7 +30,7 @@ import toomanyagents.ui.Keys;
 
 /**
  * Mentions: "@Hazel come here" typed in vanilla chat, or spoken. The line is ordinary chat, seen by everyone, and the
- * agent it names takes it as said to it.
+ * agent it names takes it as said to it. "@Hazel @Ivy come here" goes to both, each told who else heard it.
  */
 final class AgentMentions {
     // The world refuses longer messages to another player's agent.
@@ -45,7 +45,7 @@ final class AgentMentions {
     private String dismissedValue;
     private List<Candidate> matches = List.of();
     private int selected;
-    private int replaceEnd;
+    private int replaceStart, replaceEnd;
     // Our own chat line for spoken words, which were delivered already.
     private boolean speaking;
     // This tick's candidates, and the service they came from.
@@ -57,9 +57,9 @@ final class AgentMentions {
         String id() { return agent.get("id").getAsString(); }
     }
     /** qualifier: what follows # in a mention, an owner's name or the start of an id. */
-    private record Address(String name, String qualifier, int end) {}
-    /** A typed or spoken message and where it goes, or why it can't. */
-    private record Resolved(Candidate candidate, String body, String problem) {}
+    private record Address(int start, String name, String qualifier, int end) {}
+    /** A typed message and the agents it goes to, or why it can't. */
+    private record Resolved(List<Candidate> candidates, String body, String problem) {}
 
     AgentMentions(Supplier<AgentService> service) {
         this.service = service;
@@ -163,19 +163,34 @@ final class AgentMentions {
         queryValue = value;
         queryCursor = cursor;
         matches = List.of();
-        if (value.equals(dismissedValue) || cursor < 1 || !value.startsWith("@")) return;
-        Address address = address(value);
-        int end = address == null ? value.length() : address.end;
-        if (cursor > end) return;
-        String prefix = value.substring(1, cursor);
-        if (!prefix.startsWith("\"") && prefix.chars().anyMatch(Character::isWhitespace)) return;
+        if (value.equals(dismissedValue) || cursor < 1) return;
+        var at = typing(value, cursor);
+        if (at == null) return;
+        String prefix = value.substring(at.start + 1, cursor);
         String partial = prefix.startsWith("\"") ? prefix.substring(1) : prefix;
         String lowered = partial.toLowerCase(Locale.ROOT);
-        matches = candidates().stream().filter(c -> c.name.toLowerCase(Locale.ROOT).startsWith(lowered)
+        // An agent already named in the line isn't offered again.
+        var taken = addresses(value).stream().filter(a -> a.start != at.start).map(this::named)
+            .filter(named -> named.size() == 1).map(named -> named.getFirst().id()).toList();
+        matches = candidates().stream().filter(c -> !taken.contains(c.id()))
+            .filter(c -> c.name.toLowerCase(Locale.ROOT).startsWith(lowered)
             || c.token.substring(1).toLowerCase(Locale.ROOT).startsWith(prefix.toLowerCase(Locale.ROOT))).toList();
         // Candidates change every tick, so the kept selection can fall past a shorter list.
         selected = matches.isEmpty() ? 0 : Math.min(selected, matches.size() - 1);
-        replaceEnd = end;
+        replaceStart = at.start;
+        replaceEnd = at.end;
+    }
+
+    /** The mention the cursor is in: one the line opens with, or one started after them that may not parse yet ("@", or an open quote). */
+    private static Address typing(String value, int cursor) {
+        var run = addresses(value);
+        for (var address : run) if (cursor > address.start && cursor <= address.end) return address;
+        int start = run.isEmpty() ? 0 : nextWord(value, run.getLast().end);
+        if (cursor <= start || !value.startsWith("@", start)) return null;
+        // An open quote runs to the end of the line; otherwise the mention ends at the next space.
+        int end = value.startsWith("\"", start + 1) ? value.length() : start + 1;
+        while (end < value.length() && !Character.isWhitespace(value.charAt(end))) end++;
+        return cursor <= end ? new Address(start, "", "", end) : null;
     }
 
     private void key(ScreenEvent.KeyPressed.Pre event) {
@@ -195,8 +210,7 @@ final class AgentMentions {
         }
         if (matches.isEmpty()) {
             // An unknown @address must not turn into a vanilla player completion.
-            if (key == InputConstants.KEY_TAB && edit.getValue().startsWith("@")
-                && edit.getCursorPosition() <= mentionEnd(edit.getValue())) event.setCanceled(true);
+            if (key == InputConstants.KEY_TAB && typing(edit.getValue(), edit.getCursorPosition()) != null) event.setCanceled(true);
             return;
         }
         if (key == InputConstants.KEY_TAB) {
@@ -214,15 +228,16 @@ final class AgentMentions {
 
     private void complete(EditBox edit) {
         String value = edit.getValue();
+        String before = value.substring(0, Math.min(replaceStart, value.length()));
         String suffix = value.substring(Math.min(replaceEnd, value.length()));
         String token = matches.get(selected).token;
         if (!suffix.startsWith(" ")) suffix = " " + suffix;
-        edit.setValue(token + suffix);
-        edit.setCursorPosition(token.length() + 1);
+        edit.setValue(before + token + suffix);
+        edit.setCursorPosition(before.length() + token.length() + 1);
         edit.setHighlightPos(edit.getCursorPosition());
         completedValue = edit.getValue();
         completedCursor = edit.getCursorPosition();
-        replaceEnd = token.length();
+        replaceEnd = before.length() + token.length();
         Minecraft.getInstance().getNarrator()./*? if >=1.21.6 {*/saySystemNow/*?} else {*//*sayNow*//*?}*/(Component.literal(token));
     }
 
@@ -282,39 +297,48 @@ final class AgentMentions {
         event.setCanceled(true);
     }
 
-    private static int mentionEnd(String value) {
-        Address result = address(value);
-        return result == null ? value.length() : result.end;
+    /** The mentions a line opens with, "@Hazel @Ivy", up to the first that isn't one. */
+    private static List<Address> addresses(String value) {
+        List<Address> run = new ArrayList<>();
+        for (var address = address(value, 0); address != null; address = address(value, nextWord(value, address.end))) run.add(address);
+        return run;
     }
 
-    private static Address address(String value) {
-        if (!value.startsWith("@") || value.length() == 1) return null;
-        int end = 1;
+    /** Where the next word starts. */
+    private static int nextWord(String value, int at) {
+        while (at < value.length() && Character.isWhitespace(value.charAt(at))) at++;
+        return at;
+    }
+
+    private static Address address(String value, int start) {
+        if (!value.startsWith("@", start) || value.length() == start + 1) return null;
+        int end = start + 1;
         String name;
-        if (value.charAt(1) == '"') {
+        if (value.charAt(start + 1) == '"') {
             boolean escaped = false;
-            end = 2;
+            end = start + 2;
             for (; end < value.length(); end++) {
                 char c = value.charAt(end);
                 if (c == '"' && !escaped) break;
                 escaped = c == '\\' && !escaped;
             }
             if (end == value.length()) return null;
-            try { name = JsonParser.parseString(value.substring(1, ++end)).getAsString(); }
+            try { name = JsonParser.parseString(value.substring(start + 1, ++end)).getAsString(); }
             catch (RuntimeException invalid) { return null; }
         } else {
             while (end < value.length() && !Character.isWhitespace(value.charAt(end)) && value.charAt(end) != '#') end++;
-            name = value.substring(1, end);
+            name = value.substring(start + 1, end);
+            if (name.isEmpty()) return null;
         }
         String qualifier = "";
         if (end < value.length() && value.charAt(end) == '#') {
-            int start = ++end;
+            int from = ++end;
             while (end < value.length() && !Character.isWhitespace(value.charAt(end))) end++;
-            qualifier = value.substring(start, end);
+            qualifier = value.substring(from, end);
             if (qualifier.isEmpty()) return null;
         }
         if (end < value.length() && !Character.isWhitespace(value.charAt(end))) return null;
-        return new Address(name, qualifier, end);
+        return new Address(start, name, qualifier, end);
     }
 
     private void send(ClientChatEvent event) {
@@ -327,71 +351,107 @@ final class AgentMentions {
         if (resolved.problem != null) {
             event.setCanceled(true);
             error(resolved.problem, event.getMessage());
-        } else deliver(openedService, resolved.candidate, resolved.body);
+        } else deliver(openedService, resolved.candidates, resolved.body);
     }
 
-    /** A mention in anyone's chat line takes its agent's colour. */
+    /** The mentions in anyone's chat line take their agents' colours. */
     private void received(ClientChatReceivedEvent.Player event) {
         var current = service.get();
         var connection = Minecraft.getInstance().getConnection();
         String text = event.getPlayerChatMessage().signedContent();
-        Address address = address(text);
         var sender = connection == null ? null : connection.getPlayerInfo(event.getSender());
-        if (current == null || address == null || sender == null) return;
-        String mention = text.substring(0, address.end);
-        var named = candidates(current).stream().filter(c -> c.name.equalsIgnoreCase(address.name)).toList();
-        // A plain name is the speaker's own agent before anyone else's.
-        var meant = named.stream().filter(c -> address.qualifier.isEmpty()
-            ? c.owner.equalsIgnoreCase(sender.getProfile()./*? if >=1.21.9 {*/name/*?} else {*//*getName*//*?}*/()) : c.token.equalsIgnoreCase(mention)).findFirst()
-            .orElse(named.size() == 1 ? named.getFirst() : null);
-        if (meant != null) event.setMessage(event.getBoundChatType().decorate(
-            // Side by side, since text appended to the mention would take its colour too.
-            Component.empty().append(ProjectColor.tint(mention, JsonState.text(meant.agent, "projectColor"))).append(text.substring(address.end))));
+        if (current == null || sender == null) return;
+        // Side by side, since text appended to a mention would take its colour too.
+        var line = Component.empty();
+        int done = 0;
+        for (var address : addresses(text)) {
+            String mention = text.substring(address.start, address.end);
+            var named = candidates(current).stream().filter(c -> c.name.equalsIgnoreCase(address.name)).toList();
+            // A plain name is the speaker's own agent before anyone else's.
+            var meant = named.stream().filter(c -> address.qualifier.isEmpty()
+                ? c.owner.equalsIgnoreCase(sender.getProfile()./*? if >=1.21.9 {*/name/*?} else {*//*getName*//*?}*/()) : c.token.equalsIgnoreCase(mention)).findFirst()
+                .orElse(named.size() == 1 ? named.getFirst() : null);
+            if (meant == null) break;
+            line.append(text.substring(done, address.start)).append(ProjectColor.tint(mention, JsonState.text(meant.agent, "projectColor")));
+            done = address.end;
+        }
+        line.append(text.substring(done));
+        // From 26.4 the event holds the message before the sender's name is added to it.
+        if (done > 0) event.setMessage(/*? if >=26.4 {*/line/*?} else {*//*event.getBoundChatType().decorate(line)*//*?}*/);
     }
 
-    /** Whether a line addresses a player by name and no agent has that name. */
     private boolean toPlayer(String message) {
+        var address = address(message, 0);
+        return address != null && player(address);
+    }
+
+    /** Whether a mention is of a player by name, and no agent has that name. */
+    private boolean player(Address address) {
         var connection = Minecraft.getInstance().getConnection();
-        var address = address(message);
-        return address != null && address.qualifier.isEmpty() && connection != null
+        return address.qualifier.isEmpty() && connection != null
             && candidates().stream().noneMatch(c -> c.name.equalsIgnoreCase(address.name))
             && connection.getOnlinePlayers().stream().anyMatch(p -> p.getProfile()./*? if >=1.21.9 {*/name/*?} else {*//*getName*//*?}*/().equalsIgnoreCase(address.name));
     }
 
     /** Where a typed message goes, or why it can't. */
     private Resolved resolve(String message) {
-        Address address = address(message);
-        if (address == null) return refused("Use Tab to complete an agent mention.");
+        List<Candidate> found = new ArrayList<>();
+        int end = 0;
+        for (var address : addresses(message)) {
+            var named = named(address);
+            // "@Hazel @Steve needs wood" tells Hazel about a player.
+            if (!found.isEmpty() && named.isEmpty() && player(address)) break;
+            if (named.size() != 1)
+                return refused(named.isEmpty() ? "No agent here is called " + address.name + "." : "Several agents are called " + address.name + ". Use Tab to choose one.");
+            if (found.stream().noneMatch(c -> c.id().equals(named.getFirst().id()))) found.add(named.getFirst());
+            end = address.end;
+        }
+        if (found.isEmpty()) return refused("Use Tab to complete an agent mention.");
+        String body = message.substring(end).trim();
+        if (body.isBlank()) return refused("Add a message after the agent mention.");
+        for (var candidate : found) {
+            String problem = problem(candidate, found, body);
+            if (problem != null) return refused(problem);
+        }
+        return new Resolved(found, body, null);
+    }
+
+    /** The agents a mention could mean. */
+    private List<Candidate> named(Address address) {
         var found = candidates().stream().filter(c -> c.name.equalsIgnoreCase(address.name)).toList();
         if (!address.qualifier.isEmpty()) {
             var owned = found.stream().filter(c -> c.owner.equalsIgnoreCase(address.qualifier)).toList();
-            found = !owned.isEmpty() ? owned : found.stream().filter(c -> c.id().startsWith(address.qualifier)).toList();
+            return !owned.isEmpty() ? owned : found.stream().filter(c -> c.id().startsWith(address.qualifier)).toList();
         }
         // A plain name means your own agent of that name before anyone else's.
-        if (address.qualifier.isEmpty() && found.size() > 1) {
-            var mine = found.stream().filter(c -> c.other == null).toList();
-            if (mine.size() == 1) found = mine;
-        }
-        if (found.size() != 1)
-            return refused(found.isEmpty() ? "No agent here is called " + address.name + "." : "Several agents are called " + address.name + ". Use Tab to choose one.");
-        String body = message.substring(address.end).trim();
-        if (body.isBlank()) return refused("Add a message after the agent mention.");
-        return checked(found.getFirst(), body);
+        var mine = found.stream().filter(c -> c.other == null).toList();
+        return found.size() > 1 && mine.size() == 1 ? mine : found;
     }
 
-    private static Resolved refused(String problem) { return new Resolved(null, "", problem); }
+    private static Resolved refused(String problem) { return new Resolved(List.of(), "", problem); }
 
-    /** Whether another player's agent will answer this; your own always do. */
-    private static Resolved checked(Candidate candidate, String body) {
+    /** What an agent is given: the message, and which other agents it went to. */
+    private static String given(Candidate to, List<Candidate> all, String body) {
+        var others = all.stream().filter(c -> !c.id().equals(to.id())).map(c -> c.name).toList();
+        if (others.isEmpty()) return body;
+        String names = others.size() == 1 ? "the agent " + others.getFirst()
+            : "the agents " + String.join(", ", others.subList(0, others.size() - 1)) + " and " + others.getLast();
+        return "To you and " + names + ": " + body;
+    }
+
+    /** Why another player's agent won't take this, or null; your own always do. */
+    private static String problem(Candidate candidate, List<Candidate> all, String body) {
         var other = candidate.other;
-        if (other == null) return new Resolved(candidate, body, null);
-        // As the world takes it: one line of plain text.
-        body = body.replaceAll("[\\p{Cntrl}\\s]+", " ").replace("§", "").strip();
-        String problem = !other.takesMessages() ? refusal(other, candidate.name)
-            : body.length() > OTHERS_LIMIT ? "Other players' agents take at most " + OTHERS_LIMIT + " characters."
-            : null;
-        return new Resolved(candidate, body, problem);
+        if (other == null) return null;
+        if (!other.takesMessages()) return refusal(other, candidate.name);
+        // Saying who else it went to takes some of the room.
+        String text = given(candidate, all, body);
+        int room = OTHERS_LIMIT - (text.length() - body.length());
+        return plain(text).length() > OTHERS_LIMIT ? "Other players' agents take at most " + room + " characters here." : null;
     }
+
+    /** As the world takes a message for another player's agent: one line of plain text. */
+    private static String plain(String text) { return text.replaceAll("[\\p{Cntrl}\\s]+", " ").replace("§", "").strip(); }
 
     /** Why another player's agent won't answer you. */
     private static String refusal(Other other, String name) {
@@ -405,31 +465,38 @@ final class AgentMentions {
         return refusal(tag == null ? candidate.other : Other.of(tag), candidate.name);
     }
 
-    /** Spoken words for an agent, said in chat as its mention. */
-    void say(String agentId, String body) {
+    /** Spoken words for your agents, said in chat as their mentions. */
+    void say(List<String> agentIds, String body) {
         var current = service.get();
         if (current == null) return;
-        var candidate = candidates(current).stream().filter(c -> c.id().equals(agentId)).findFirst().orElse(null);
-        if (candidate == null) { error("That agent is no longer in this world.", body); return; }
-        var resolved = checked(candidate, body);
+        var to = agentIds.stream().flatMap(id -> candidates(current).stream().filter(c -> c.id().equals(id)).limit(1)).toList();
+        if (to.isEmpty()) { error("That agent is no longer in this world.", body); return; }
+        if (to.size() < agentIds.size()) error(agentIds.size() - to.size() == 1 ? "One of the agents you spoke to is no longer in this world."
+            : "Some of the agents you spoke to are no longer in this world.");
+        deliver(current, to, body);
         var player = Minecraft.getInstance().player;
-        if (resolved.problem != null) { error(resolved.problem, candidate.token + " " + body); return; }
-        deliver(current, candidate, resolved.body);
         if (player == null) return;
         speaking = true;
-        try { player.connection.sendChat(StringUtil.trimChatMessage(candidate.token + " " + resolved.body.replaceAll("[\\p{Cntrl}\\s]+", " "))); }
+        try { player.connection.sendChat(StringUtil.trimChatMessage(mentions(to) + plain(body))); }
         finally { speaking = false; }
     }
 
-    /** Gives the agent what was said to it; the chat line itself goes out as any other. */
-    private static void deliver(AgentService current, Candidate candidate, String body) {
+    private static String mentions(List<Candidate> to) {
+        return to.stream().map(c -> c.token + " ").collect(java.util.stream.Collectors.joining());
+    }
+
+    /** Gives each agent what was said to it; the chat line itself goes out as any other. */
+    private static void deliver(AgentService current, List<Candidate> to, String body) {
         var client = Minecraft.getInstance();
-        if (candidate.other == null) AgentReplies.mentioned(candidate.id());
-        var sent = candidate.other == null ? current.sendMention(candidate.id(), body).thenApply(done -> true) : current.tell(candidate.id(), body);
-        sent.whenComplete((taken, failure) -> client.execute(() -> {
-            if (failure != null) error(candidate.name + " didn't get it: " + toomanyagents.ui.Errors.sentence(failure));
-            else if (!taken) error(refused(current, candidate));
-        }));
+        for (var candidate : to) {
+            String text = given(candidate, to, body);
+            if (candidate.other == null) AgentReplies.mentioned(candidate.id());
+            var sent = candidate.other == null ? current.sendMention(candidate.id(), text).thenApply(done -> true) : current.tell(candidate.id(), plain(text));
+            sent.whenComplete((taken, failure) -> client.execute(() -> {
+                if (failure != null) error(candidate.name + " didn't get it: " + toomanyagents.ui.Errors.sentence(failure));
+                else if (!taken) error(refused(current, candidate));
+            }));
+        }
     }
 
     /** A line in your own chat only, as if you had said it. */

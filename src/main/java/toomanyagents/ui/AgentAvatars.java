@@ -163,7 +163,7 @@ public final class AgentAvatars {
                 graphics.fill(EDGE - 2, y - 1, EDGE - 1, y + CELL + 1, 0xFFFFFFFF);
                 graphics.fill(EDGE + CELL + 1, y - 1, EDGE + CELL + 2, y + CELL + 1, 0xFFFFFFFF);
             }
-            if (face.id.equals(AgentNameTags.listeningAgent())) voice(graphics, EDGE + CELL + 5, y + CELL / 2, AgentNameTags.voice(), now);
+            if (AgentNameTags.hears(face.id)) voice(graphics, EDGE + CELL + 5, y + CELL / 2, AgentNameTags.voice(), now);
             else if (!face.id.equals(located)) mark(graphics, face.wanting, face.unread, EDGE + CELL + 4, y + CELL / 2);
             int number = numberedIds.indexOf(face.id) + 1;
             if (numbered && number > 0 && number <= 9) KeyBadge.drawCorner(graphics, String.valueOf(number), EDGE + CELL - 1, y + CELL - 1);
