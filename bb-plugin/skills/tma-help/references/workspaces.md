@@ -8,7 +8,7 @@ A project agent can work without a station. To give one a desk, place a **Statio
 
 - A station holds one project agent. A world project can't be assigned. If the project is locked, check for an occupant. Archiving frees the station. Restoring an agent doesn't reclaim it.
 - The station supplies instructions before the first task. Blank execution choices inherit defaults. Changing the model, instructions or mob affects future spawns. Area and behavior changes affect the current occupant.
-- Use **Show area** on a station or **Show areas** on a project block. Esc hides outlines. The occupant stays in its area except while following. Set separate behaviors for working, idle and wanting attention.
+- Use **Show area** on a station or **Show areas** on a project block. Esc hides outlines. The occupant stays in its area except while following. Set separate behaviors for working, idle and wanting attention. A new station starts with your **Mod settings → Project agents** behaviors.
 - Moving a station by breaking it releases its occupant. The owner's dropped station keeps its settings. The agent can continue working.
 
 ## Screens

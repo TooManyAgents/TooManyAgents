@@ -56,7 +56,8 @@ public final class TooManyAgentsClientSettings {
     private String readAloud = "off";
     // Whether you answered the request to support the mod, so it isn't made again.
     private boolean supportAnswered;
-    private JsonObject behaviors = new JsonObject();
+    // Project agents stand while working, follow you when they want you, and wander when idle.
+    private JsonObject behaviors = JsonState.object("idle", JsonState.object("type", "wander"), "wants_you", JsonState.object("type", "follow"));
     // Mobs a new agent is given one of when nothing else chooses one. A missing list keeps its starting choice.
     private boolean mobsByProvider;
     // Whether spawns may choose only from those mobs.
@@ -72,7 +73,7 @@ public final class TooManyAgentsClientSettings {
     private JsonObject projectsUsed = new JsonObject();
     // The summoning bow's slots per provider, a model and effort each.
     private JsonObject bowSlots = new JsonObject();
-    private String worldBehavior = "stand", worldMode = "world";
+    private String worldBehavior = "wander", worldMode = "world";
     private String error = "";
 
     public static TooManyAgentsClientSettings get() {

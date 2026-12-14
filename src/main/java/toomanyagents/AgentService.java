@@ -782,7 +782,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         settings.remove("name");
         // An idle script lives in its agent's own working folder.
         settings.remove("idleScript");
-        if(stationId.isBlank()) TooManyAgentsClientSettings.get().addSpawnDefaults(settings);
+        // A stationed agent's own behaviors fill the states its station leaves unset.
+        TooManyAgentsClientSettings.get().addSpawnDefaults(settings);
         for(var entry:BodySettings.copy(obj(request,"settings")).entrySet()) settings.add(entry.getKey(),entry.getValue());
         // Only world agents have a game mode; project agents keep their behaviors alone.
         BodySettings.forProject(settings,world);

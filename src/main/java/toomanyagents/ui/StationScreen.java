@@ -38,7 +38,14 @@ public final class StationScreen extends SettingsFormScreen {
         super(Component.literal("Station settings"), back);
         this.access = access; this.dimension = AgentModels.text(station, "dimension"); this.id = AgentModels.text(station, "id");
         var p = station.getAsJsonArray("pos"); pos = new BlockPos(p.get(0).getAsInt(), p.get(1).getAsInt(), p.get(2).getAsInt());
-        draft = station.deepCopy(); saved = fields();
+        draft = station.deepCopy();
+        // A state the station leaves unset is the agent's own, from Mod settings, so it shows as yours.
+        var defaults = toomanyagents.TooManyAgentsClientSettings.get().behaviors();
+        var behaviors = AgentModels.object(draft, "behaviors").deepCopy();
+        var stand = new JsonObject(); stand.addProperty("type", "stand");
+        for (String[] state : STATES) if (!behaviors.has(state[0])) behaviors.add(state[0], defaults.has(state[0]) ? defaults.get(state[0]) : stand);
+        draft.add("behaviors", behaviors);
+        saved = fields();
     }
     public static JsonObject find(AgentUiAccess access, String id) {
         for (var item : AgentModels.array(AgentModels.object(access.projects(), "world"), "stations")) {
@@ -67,13 +74,14 @@ public final class StationScreen extends SettingsFormScreen {
         if (draft.has("projectMissing") && draft.get("projectMissing").getAsBoolean() && AgentModels.bbConnected(access))
             note("Project unavailable. Choose a project at this station to reconnect it.");
 
+        for (String[] state : STATES)
+            row(state[1], "What agents at this station do when " + state[2] + ".",
+                dropdown(behaviorType(state[0]), BEHAVIORS, v -> { setBehavior(state[0], v); rebuildForm(); }, enabled), null);
+
         var mobs = new ArrayList<String>();
         for (var mob : AgentModels.array(catalog, "mobs")) mobs.add(mob.getAsString());
         row("Mob", "The mob it spawns as. Mod default draws one from the Mod settings' default mobs.",
             mobDropdown(text("mob"), "Mod default", mobs, value -> { change("mob", value); rebuildForm(); }, choices, this::changeMobList), null);
-        for (String[] state : STATES)
-            row(state[1], "What agents at this station do when " + state[2] + ".",
-                dropdown(behaviorType(state[0]), BEHAVIORS, v -> { setBehavior(state[0], v); rebuildForm(); }, enabled), null);
 
         if (!occupant().isBlank()) note("These are for the next agent here. The one here now keeps its own.");
         executionRows(choices);
@@ -98,8 +106,7 @@ public final class StationScreen extends SettingsFormScreen {
         new Choice("jump", "Jump"), new Choice("spin", "Spin"), new Choice("look", "Look at me"));
 
     private String behaviorType(String state) {
-        String kind = AgentModels.object(draft, "behaviors").get(state) instanceof JsonObject b ? AgentModels.text(b, "type") : "";
-        return kind.isBlank() ? "stand" : kind;
+        return AgentModels.object(draft, "behaviors").get(state) instanceof JsonObject b ? AgentModels.text(b, "type") : "";
     }
 
     private void setBehavior(String state, String type) {

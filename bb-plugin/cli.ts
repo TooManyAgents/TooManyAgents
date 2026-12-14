@@ -158,8 +158,8 @@ export function registerTmaCli(
     return shown ? all.filter((agent) => kind(agent) === shown) : all;
   }
   const state = (agent: Agent) => agent.conversation === "archived" ? `${agent.bodyState}, archived` : agent.bodyState;
-  const behaviorText = (behaviors: unknown) => ["working", "wants_you", "idle"]
-    .map((status) => `${status} ${String(object(object(behaviors ?? {})[status] ?? {}).type ?? "stand")}`).join(", ");
+  const behaviorText = (behaviors: unknown, unset = "stand") => ["working", "wants_you", "idle"]
+    .map((status) => `${status} ${String(object(object(behaviors ?? {})[status] ?? {}).type ?? unset)}`).join(", ");
   async function agentText(live: Session, agent: Agent) {
     const [project, { stations }] = await Promise.all([projectNames(), metadata(live)]);
     const station = stations.find((row) => row.id === agent.stationId);
@@ -179,7 +179,7 @@ export function registerTmaCli(
           ...(settings.idleScript ? [`  Idle script: ${String(settings.idleScript)}${idle ? ` (${idle.status})` : ""}`,
             ...(idle?.logs.length ? ["  Its last logs:", ...idle.logs.map((line) => `    ${line}`)] : [])] : []),
           `  Game mode: ${String(settings.mode ?? "survival")}`]
-        : [`  Behaviors: ${station ? `${behaviorText(station.behaviors)} (from its station)` : behaviorText(settings.behaviors)}`]),
+        : [`  Behaviors: ${station ? behaviorText({ ...object(settings.behaviors ?? {}), ...object(station.behaviors ?? {}) }) : behaviorText(settings.behaviors)}`]),
     ].join("\n");
   }
   async function stationText(live: Session, station: ObjectValue, links: ObjectValue[]) {
@@ -209,7 +209,7 @@ export function registerTmaCli(
       `  Service tier: ${pinned(station.serviceTier)}`,
       `  Permission mode: ${pinned(station.permissionMode)}`,
       `  Mob: ${station.mob ? String(station.mob) : "default"}`,
-      `  Behaviors: ${behaviorText(station.behaviors)}`,
+      `  Behaviors: ${behaviorText(station.behaviors, "mod default")}`,
       `  Area: radius ${String(station.radius)}, up ${String(station.up)}, down ${String(station.down)}`,
       `  Screens: ${screens.length ? screens.join(", ") : "none"}`,
       `  Instructions:${station.instructions ? `\n${String(station.instructions).replace(/^/gm, "    ")}` : " none"}`,
@@ -571,7 +571,7 @@ export function registerTmaCli(
         }),
         "agents set": cliCommand({
           summary: "Change an agent's name, mob or behavior.",
-          description: "Game mode is chosen at spawn and can't change. World agents take --behavior; project agents take --behaviors, unless they follow a station's.\n\n"
+          description: "Game mode is chosen at spawn and can't change. World agents take --behavior; project agents take --behaviors, unless they are at a station, whose behaviors win and whose unset ones are the agent's own, from its owner's Mod settings at spawn.\n\n"
             + shape("{agentId, name, threadId, projectId, minecraftAccess, stationId, settings, bodyState, conversation, ...}"),
           positionals: [{ name: "agent", description: "Agent ID, BB thread ID or name." }],
           options: {

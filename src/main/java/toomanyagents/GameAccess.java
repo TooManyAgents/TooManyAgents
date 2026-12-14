@@ -2454,8 +2454,11 @@ final class GameAccess {
                 if (controller.hover(true)) return;
                 stopFollowingMotion(mob); rest(mob); travelFollowingBody(mob, null); return;
             }
+            // A state the station leaves unset is the agent's own.
+            String activity = agentState(mob).activity();
             JsonElement behavior = worldAgent ? JsonState.object("type",agentState(mob).behavior())
-                : (station != null ? station.station().behaviors() : agentState(mob).behaviors()).get(agentState(mob).activity());
+                : station != null && station.station().behaviors().has(activity) ? station.station().behaviors().get(activity)
+                : agentState(mob).behaviors().get(activity);
             String type = behavior instanceof JsonObject b && b.has("type") ? b.get("type").getAsString() : "stand";
             // A standing body keeps hovering; following or wandering lands it.
             if (controller.hover("stand".equals(type))) return;

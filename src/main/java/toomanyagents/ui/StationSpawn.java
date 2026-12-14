@@ -70,7 +70,6 @@ final class StationSpawn {
         settings.addProperty("projectId", AgentModels.text(row, "projectId"));
         for (String key : SETTINGS) if (!AgentModels.text(row, key).isBlank()) settings.addProperty(key, AgentModels.text(row, key));
         settings.addProperty("worktree", AgentModels.flag(row, "worktree"));
-        settings.add("behaviors", AgentModels.object(row, "behaviors").deepCopy());
         if (!AgentModels.object(row, "sessionOptions").isEmpty()) settings.add("sessionOptions", AgentModels.object(row, "sessionOptions").deepCopy());
         return settings;
     }

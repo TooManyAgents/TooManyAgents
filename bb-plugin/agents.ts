@@ -206,7 +206,7 @@ export function minecraftAgents(
   }
 
   /**
-   * A stationed agent takes the station's project, mob, behaviors, instructions and pinned BB choices; BB's project
+   * A stationed agent takes the station's project, mob, instructions and pinned BB choices; BB's project
    * defaults fill the rest. BB resolves other children's blank choices from their parent; independent spawns use
    * project defaults. Explicit choices win.
    */
@@ -279,7 +279,6 @@ export function minecraftAgents(
         if (!choices[key] && defaults[key] && inherited) choices[key] = defaults[key] as never;
       }
     }
-    if (atStation && settings.behaviors === undefined) settings.behaviors = atStation.behaviors;
     // Validate a child's explicit choices without filling its blanks.
     await validateExecution((inherits ? { ...choices } : choices) as Partial<SpawnOptions>, host.id, askedMode);
     const args = {
