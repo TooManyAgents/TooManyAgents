@@ -45,7 +45,8 @@ final class ScriptMetadata {
      * The values as [key, serializer name, value] triples, the value by its Java type, and the keys not at their
      * defaults. Numbers, text and flags as themselves (a long as a string), text components and NBT as typed NBT, stacks
      * as ScriptItems writes them, block states by id, enums by ordinal, registry entries as {id, name}, and the rest by
-     * their codec as typed NBT.
+     * their codec as typed NBT. Another mod's go by the name it registered, and only those scripts read as they are:
+     * flags, numbers, text, ids, enums and registry entries.
      */
     static void write(Entity entity, JsonObject result, ScriptItems items) {
         if (!(entity.level() instanceof ServerLevel level) || !level.getServer().isSameThread())
@@ -59,10 +60,16 @@ final class ScriptMetadata {
         for (var entry : entries) {
             if (entry == null) continue;
             var value = entry.value();
+            String type = NAMES.get(value.serializer());
+            if (type == null) {
+                var key = net.neoforged.neoforge.registries.NeoForgeRegistries.ENTITY_DATA_SERIALIZERS.getKey(value.serializer());
+                if (key == null || !plain(value.value())) continue;
+                type = key.toString();
+            }
             if (!entry.isSetToDefault()) nonDefaults.add(value.id());
             var triple = new JsonArray();
             triple.add(value.id());
-            triple.add(name(value.serializer()));
+            triple.add(type);
             var written = value(value.value(), level, ops, items);
             triple.add(written);
             values.add(triple);
@@ -130,9 +137,9 @@ final class ScriptMetadata {
             }
     }
 
-    private static String name(EntityDataSerializer<?> serializer) {
-        var name = NAMES.get(serializer);
-        if (name == null) throw new IllegalStateException("script_metadata_unknown_serializer");
-        return name;
+    /** Whether scripts read a value as written, whatever serializer it comes from; a long is written as text, so it isn't. */
+    private static boolean plain(Object value) {
+        return value instanceof Boolean || value instanceof Number && !(value instanceof Long) || value instanceof String
+            || value instanceof UUID || value instanceof Enum<?> || value instanceof Holder<?>;
     }
 }

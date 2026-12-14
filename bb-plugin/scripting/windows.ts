@@ -215,10 +215,9 @@ export function createWindowFactory () {
   windows['minecraft:cartography_table'] = { inventory: { start: 3, end: 38 }, slots: 39, craft: 2 }
   windows['minecraft:stonecutter'] = { inventory: { start: 2, end: 37 }, slots: 38, craft: 1 }
 
-  // A menu this table doesn't list, such as a mod's, is a container followed by the player inventory.
-  function createWindow(type: string, title: WindowAPI['title'], slotCount?: number) {
-    const winData = windows[type] ?? (slotCount === undefined ? undefined
-      : { inventory: { start: slotCount, end: slotCount + 35 }, slots: slotCount + 36, craft: -1 })
+  // A menu this table doesn't list, such as a mod's, by its size and where the player's inventory is in it.
+  function createWindow(type: string, title: WindowAPI['title'], layout?: { slots: number; inventory: { start: number; end: number } }) {
+    const winData = windows[type] ?? (layout && { ...layout, craft: -1 })
     if (!winData) return null
     return new Window(type, title, winData.slots, winData.inventory, winData.craft)
   }

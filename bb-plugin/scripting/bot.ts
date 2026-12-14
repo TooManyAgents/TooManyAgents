@@ -307,7 +307,8 @@ export function createBot(initial: InitialFrame) {
     Object.assign(entity, { yaw: (180 - yaw) * Math.PI / 180, pitch: -pitch * Math.PI / 180,
       // A kind this game data doesn't list, such as a mod's own creature, goes by its registry name.
       name: kind?.name ?? type.replace(/^.*:/, ''), displayName: kind?.displayName ?? name,
-      type: Object.hasOwn(source, 'experienceValue') ? 'orb' : kind?.type ?? (Object.hasOwn(source, 'health') ? 'mob' : 'other'),
+      // A kind the game couldn't make to inspect ('unknown') is told apart by its health, like one it doesn't list.
+      type: Object.hasOwn(source, 'experienceValue') ? 'orb' : kind && kind.type !== 'unknown' ? kind.type : Object.hasOwn(source, 'health') ? 'mob' : 'other',
       isValid: true });
     if (Object.hasOwn(source, 'experienceValue')) entity.count = source.experienceValue;
     if (kind?.name === 'player') entity.username = name;
@@ -450,7 +451,10 @@ export function createBot(initial: InitialFrame) {
     else {
       if (!previousWindow || previousWindow.type !== menu.type
           || windowKeys.get(previousWindow)?.generation !== menu.generation) {
-        const opened = createWindow(menu.type, menu.titleNbt ?? menu.title ?? '', menu.slots.length - 36);
+        // Where the player's 36 storage slots sit in the menu: a mod's may put more slots after them, or armor before.
+        const own = menu.slots.filter(entry => entry.role === 'inventory' && entry.inventorySlot! < 36).map(entry => entry.slot);
+        const opened = createWindow(menu.type, menu.titleNbt ?? menu.title ?? '', { slots: menu.slots.length,
+          inventory: own.length ? { start: own[0], end: own[own.length - 1] } : { start: menu.slots.length, end: menu.slots.length - 1 } });
         if (!opened) throw new Error(`Unknown native window type ${menu.type}`);
         bot.currentWindow = opened;
       }

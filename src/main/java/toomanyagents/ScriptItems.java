@@ -115,6 +115,8 @@ final class ScriptItems {
         var result = new ItemStack(BuiltInRegistries.ITEM.getOptional(Identifier.parse(stack.get("item").getAsString())).orElseThrow(), count);
         for (var entry : stack.getAsJsonObject("components").entrySet()) {
             DataComponentType<?> kind = BuiltInRegistries.DATA_COMPONENT_TYPE.getOptional(Identifier.parse(entry.getKey())).orElseThrow();
+            // One the game never saves, a mod's or its own, isn't set back either.
+            if (kind.codec() == null) continue;
             var type = (DataComponentType<Object>) kind;
             var value = entry.getValue();
             if (value.isJsonArray()) {

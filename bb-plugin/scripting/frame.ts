@@ -28,7 +28,7 @@ export interface EntityObservation extends Partial<Pick<Entity, 'width' | 'heigh
   // For a dropped item, the id of whoever threw it, when known.
   thrower?: number;
 }
-type Slotted = StackObservation & { slot: number };
+type Slotted = StackObservation & { slot: number; role?: string; inventorySlot?: number };
 type Located<T> = Omit<T, 'pos'> & { pos: [number, number, number] };
 type Menu = Parameters<ReturnType<typeof installInventory>['syncWindow']>[1];
 type Hands = ReturnType<Parameters<typeof installInventory>[1]['snapshot']>['hands'];

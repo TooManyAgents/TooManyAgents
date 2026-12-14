@@ -22,15 +22,18 @@ final class ScriptRecipes {
     static JsonArray snapshot(MinecraftServer server) {
         var result = new JsonArray();
         //? if >=1.21.2 {
+        var context = net.minecraft.world.item.crafting.display.SlotDisplayContext.fromLevel(server.overworld());
         for (var holder : server.getRecipeManager().recipeMap().byType(RecipeType.CRAFTING)) {
         //?} else
         //for (var holder : server.getRecipeManager().getAllRecipesFor(RecipeType.CRAFTING)) {
             var recipe = holder.value();
             if (recipe.isSpecial()) continue;
             //? if >=1.21.2 {
-            // Only shaped and shapeless recipes are kept, and theirs is a fixed result whatever the grid holds.
+            // Only shaped and shapeless recipes are kept, with the result the recipe book shows: assembling one makes it from
+            // a grid, which a mod's recipe may read.
             var made = recipe instanceof ShapedRecipe || recipe instanceof ShapelessRecipe
-                ? recipe.assemble(net.minecraft.world.item.crafting.CraftingInput.EMPTY) : ItemStack.EMPTY;
+                ? recipe.display().stream().findFirst().map(display -> display.result().resolveForFirstStack(context)).orElse(ItemStack.EMPTY)
+                : ItemStack.EMPTY;
             //?} else
             //var made = recipe.getResultItem(server.registryAccess());
             if (made.isEmpty()) continue;

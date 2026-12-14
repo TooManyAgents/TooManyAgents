@@ -1846,9 +1846,9 @@ public final class AgentHands extends FakePlayer {
         /*if (containerMenu instanceof StonecutterMenu cutter) for (var recipe : cutter.getRecipes()) {
             var made = recipe.value().getResultItem(registryAccess());
         *///?}
-            buttons.add(JsonState.object("name", BuiltInRegistries.ITEM.getKey(made.getItem()).getPath(), "count", made.getCount()));
+            buttons.add(JsonState.object("name", ScriptGameData.name(BuiltInRegistries.ITEM.getKey(made.getItem())), "count", made.getCount()));
         } else if (containerMenu instanceof net.minecraft.world.inventory.LoomMenu loom) for (var pattern : loom.getSelectablePatterns())
-            buttons.add(JsonState.object("name", pattern.unwrapKey().map(key -> key.identifier().getPath()).orElse("")));
+            buttons.add(JsonState.object("name", pattern.unwrapKey().map(key -> ScriptGameData.name(key.identifier())).orElse("")));
         result.add("buttons", buttons);
         result.addProperty("type", menuType());
         result.addProperty("valid", validMenu());

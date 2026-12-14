@@ -15,6 +15,7 @@ final class ScriptNbt {
     /** Shared by all block-entity projections in one local view or column refresh. */
     static final class Budget {
         private int nodes, bytes;
+        private boolean taken;
 
         Budget(int nodes, int bytes) {
             if (nodes < 1 || bytes < 1) throw new IllegalArgumentException("Invalid NBT budget");
@@ -23,13 +24,26 @@ final class ScriptNbt {
         }
 
         private void visit(int depth) {
-            if (depth > 64) throw new IllegalStateException("block_entity_nbt_depth_limit");
-            if (--nodes < 0) throw new IllegalStateException("block_entity_nbt_node_limit");
+            if (depth > 64 || --nodes < 0) throw new Spent();
         }
 
         private void charge(int count) {
-            if (count > bytes) throw new IllegalStateException("block_entity_nbt_byte_limit");
+            if (count > bytes) throw new Spent();
             bytes -= count;
+        }
+
+        /** Takes what the tag costs, or nothing and false when it doesn't fit what is left. */
+        boolean take(Tag tag) {
+            int nodesBefore = nodes, bytesBefore = bytes;
+            try { measure(tag, 1, true); return taken = true; }
+            catch (Spent spent) { nodes = nodesBefore; bytes = bytesBefore; return false; }
+        }
+
+        /** Whether nothing has been taken yet: a tag that doesn't fit now never will. */
+        boolean untouched() { return !taken; }
+
+        private static final class Spent extends RuntimeException {
+            Spent() { super(null, null, false, false); }
         }
 
         // Count compact UTF-8 JSON, allowing Gson's HTML-safe escaping too.
@@ -96,11 +110,11 @@ final class ScriptNbt {
         }
     }
 
-    static JsonObject typed(Tag tag, Budget budget) {
+    /** The tag as typed, or null when it doesn't fit what is left of the budget. */
+    static JsonObject typedWithin(Tag tag, Budget budget) {
         // Native tags stay on the owning server thread between preflight and projection.
         // No JSON descendant or expanded string/array is allocated until the tag fits.
-        budget.measure(tag, 1, true);
-        return typed(tag);
+        return budget.take(tag) ? typed(tag) : null;
     }
 
     static JsonObject typed(Tag tag) {

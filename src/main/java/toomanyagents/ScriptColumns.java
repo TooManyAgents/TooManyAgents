@@ -93,8 +93,11 @@ final class ScriptColumns {
             if (chunk == null || !chunk.isLightCorrect() || !level.getWorldBorder().isWithinBounds(pos)) continue;
             long key = Compat.key(pos);
             if (sent.contains(key)) { keep.add(key); continue; }
-            if (columns.size() >= NEW_COLUMNS_PER_FRAME) { more = true; continue; }
-            columns.add(x + "," + z, column(level, chunk, nbtBudget, sight));
+            if (more || columns.size() >= NEW_COLUMNS_PER_FRAME) { more = true; continue; }
+            var column = column(level, chunk, nbtBudget, sight);
+            // Its block entities didn't fit what earlier columns left: it comes whole in a later frame.
+            if (column == null) { more = true; continue; }
+            columns.add(x + "," + z, column);
             keep.add(key);
         }
         for (long key : sent) if (!keep.contains(key)) removed.add(ChunkPos.getX(key) + "," + ChunkPos.getZ(key));
@@ -102,16 +105,23 @@ final class ScriptColumns {
         // Changes in chunks sent before this frame; a new or removed chunk's changes are already in it, or moot.
         var changes = new JsonArray();
         var entities = new JsonArray();
+        var later = new ArrayList<BlockPos>();
         for (var pos : blocks) {
             long key = ChunkPos.pack(pos);
             if (!sent.contains(key) || !keep.contains(key)) continue;
             var state = level.getBlockState(pos);
             var shown = sight == null ? state : sight.shown(level.getChunkAt(pos), pos, state);
-            changes.add(pos.getX()); changes.add(pos.getY()); changes.add(pos.getZ()); changes.add(Block.getId(shown));
             var entity = shown == state && state.hasBlockEntity() ? level.getBlockEntity(pos) : null;
             var tag = entity == null ? null : entity.getUpdateTag(level.registryAccess());
-            entities.add(JsonState.object("x", pos.getX(), "y", pos.getY(), "z", pos.getZ(),
-                "nbt", tag == null || tag.isEmpty() ? null : ScriptNbt.typed(tag, nbtBudget)));
+            JsonObject nbt = null;
+            if (tag != null && !tag.isEmpty()) {
+                boolean untouched = nbtBudget.untouched();
+                nbt = ScriptNbt.typedWithin(tag, nbtBudget);
+                // A change whose data would fit a frame of its own waits for the next, rather than reading as none.
+                if (nbt == null && !untouched) { later.add(pos); continue; }
+            }
+            changes.add(pos.getX()); changes.add(pos.getY()); changes.add(pos.getZ()); changes.add(Block.getId(shown));
+            entities.add(JsonState.object("x", pos.getX(), "y", pos.getY(), "z", pos.getZ(), "nbt", nbt));
         }
         var lights = new JsonArray();
         for (var section : light) {
@@ -123,13 +133,17 @@ final class ScriptColumns {
                 "block", light(level, section.chunk(), section.y(), LightLayer.BLOCK)));
         }
         blocks.clear(); light.clear();
+        blocks.addAll(later);
+        if (!later.isEmpty()) more = true;
         sent.clear(); sent.addAll(keep);
         return JsonState.object("columns", columns, "removed", removed, "blocks", changes, "blockEntities", entities,
             "light", lights, "minY", level.getMinY(), "worldHeight", level.getHeight(),
             "dimension", level.dimension().identifier().toString(), "radius", radius, "more", more);
     }
 
+    /** The column, or null when its block entities don't fit what is left of a budget others have used. */
     private static JsonObject column(ServerLevel level, LevelChunk chunk, ScriptNbt.Budget nbtBudget, GroundSight sight) {
+        boolean first = nbtBudget.untouched();
         var sections = chunk.getSections().clone();
         if (sight != null) {
             var surface = GroundSight.surfaces(chunk);
@@ -158,18 +172,23 @@ final class ScriptColumns {
             block.add(light(level, pos, y, LightLayer.BLOCK));
         }
         row.add("skyLight", sky); row.add("blockLight", block);
+        // A block entity whose data could never fit is left out, as one with none: a dense base of another mod's machines
+        // can't fail the frame.
         var entities = new JsonArray();
         int bytes = 0;
         for (var entity : chunk.getBlockEntities().values()) {
+            if (entities.size() >= 4096) break;
             if (sight != null && sight.shown(chunk, entity.getBlockPos(), entity.getBlockState()) != entity.getBlockState()) continue;
             var tag = entity.getUpdateTag(level.registryAccess());
             if (tag.isEmpty()) continue;
-            if (entities.size() >= 4096) throw new IllegalStateException("column_block_entity_limit");
+            var nbt = ScriptNbt.typedWithin(tag, nbtBudget);
+            if (nbt == null && !first) return null;
+            if (nbt == null) continue;
             var p = entity.getBlockPos();
-            var record = JsonState.object("x", p.getX() & 15, "y", p.getY(), "z", p.getZ() & 15,
-                "nbt", ScriptNbt.typed(tag, nbtBudget));
-            bytes += record.toString().getBytes(StandardCharsets.UTF_8).length;
-            if (bytes > 1024 * 1024) throw new IllegalStateException("column_block_entity_bytes");
+            var record = JsonState.object("x", p.getX() & 15, "y", p.getY(), "z", p.getZ() & 15, "nbt", nbt);
+            int size = record.toString().getBytes(StandardCharsets.UTF_8).length;
+            if (bytes + size > 1024 * 1024) continue;
+            bytes += size;
             entities.add(record);
         }
         row.add("blockEntities", entities);

@@ -63,7 +63,7 @@ export function createBlockClass (registry: BlockRegistry) {
 
     for (const enchInfo of enchantments) {
       if (typeof enchInfo.name === 'string') {
-        if (enchInfo.name.includes(enchantmentName)) {
+        if (enchInfo.name.replace(/^minecraft:/, '') === enchantmentName) {
           return enchInfo.lvl
         }
       } else if (enchInfo.name === enchantmentDescriptor.name) {

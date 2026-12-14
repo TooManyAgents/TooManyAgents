@@ -110,10 +110,32 @@ final class ScriptGameData {
         try (var stream = Language.class.getResourceAsStream("/assets/minecraft/lang/en_us.json")) {
             if (stream != null) language = com.google.gson.JsonParser.parseReader(new java.io.InputStreamReader(stream, java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
         } catch (java.io.IOException | RuntimeException ignored) {}
+        modEnglish(level.getServer(), language);
         result.add("language", language);
         result.add("blockLoot", loot(level, BuiltInRegistries.BLOCK, Block::getLootTable, "blocks/"));
         result.add("entityLoot", loot(level, BuiltInRegistries.ENTITY_TYPE, EntityType::getDefaultLootTable, "entities/"));
         return result;
+    }
+
+    /** Other mods' English, as their files have it, for keys vanilla's doesn't have, so their messages read as text. */
+    private static void modEnglish(net.minecraft.server.MinecraftServer server, JsonObject language) {
+        // Language files are client resources, which the server's own resource manager doesn't read; closing this one
+        // would close the server's packs.
+        var resources = new net.minecraft.server.packs.resources.MultiPackResourceManager(net.minecraft.server.packs.PackType.CLIENT_RESOURCES,
+            server.getServerResources().resourceManager().listPacks().toList());
+        var mods = new HashMap<String, String>();
+        for (var namespace : resources.getNamespaces()) {
+            if (namespace.equals("minecraft")) continue;
+            // Lowest pack first, so a pack above a mod has the last word, as in the game.
+            for (var file : resources.getResourceStack(Identifier.fromNamespaceAndPath(namespace, "lang/en_us.json"))) {
+                // A file that can't be read leaves its mod's keys out, not the rest.
+                try (var reader = file.openAsReader()) {
+                    for (var entry : com.google.gson.JsonParser.parseReader(reader).getAsJsonObject().entrySet())
+                        if (entry.getValue().isJsonPrimitive() && entry.getValue().getAsJsonPrimitive().isString()) mods.put(entry.getKey(), entry.getValue().getAsString());
+                } catch (java.io.IOException | com.google.gson.JsonParseException | IllegalStateException unreadable) {}
+            }
+        }
+        mods.forEach((key, text) -> { if (!language.has(key)) language.addProperty(key, text); });
     }
 
     // Vanilla's names in English, whatever language the player has chosen; other mods' as the game has them.
@@ -140,7 +162,7 @@ final class ScriptGameData {
     }
 
     /** minecraft names go by their path, as in minecraft-data; other mods' by their full id. */
-    private static String name(Identifier id) { return id.getNamespace().equals("minecraft") ? id.getPath() : id.toString(); }
+    static String name(Identifier id) { return id.getNamespace().equals("minecraft") ? id.getPath() : id.toString(); }
 
     private static <T> JsonArray named(Registry<T> registry) {
         var result = new JsonArray();
@@ -440,9 +462,12 @@ final class ScriptGameData {
     private static JsonArray effects(Map<String, String> en) {
         var result = new JsonArray();
         for (MobEffect effect : BuiltInRegistries.MOB_EFFECT) {
-            var words = BuiltInRegistries.MOB_EFFECT.getKey(effect).getPath().split("_");
+            var key = BuiltInRegistries.MOB_EFFECT.getKey(effect);
+            // Vanilla's as Mineflayer names them, Haste; another mod's by its id, so it can't take a vanilla name.
             var name = new StringBuilder();
-            for (var word : words) name.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
+            if (key.getNamespace().equals("minecraft")) {
+                for (var word : key.getPath().split("_")) if (!word.isEmpty()) name.append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
+            } else name.append(key);
             result.add(JsonState.object("id", BuiltInRegistries.MOB_EFFECT.getId(effect), "name", name.toString(),
                 "displayName", translate(en, effect.getDescriptionId()), "type", effect.isBeneficial() ? "good" : "bad"));
         }
