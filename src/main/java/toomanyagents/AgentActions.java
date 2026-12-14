@@ -646,6 +646,7 @@ final class AgentActions {
             if (!mob.isAlive()) return;
             // Explicit pickup must collect and report its own target before it disappears.
             if (minecraftAccess) hands.pickupNearby();
+            Doorways.shut(mob);
             if (!busy()) return;
             if (++ticks > 1200) {
                 // A dig starts over, so running it again can't finish it.
@@ -1908,10 +1909,10 @@ final class AgentActions {
             nearest, plan(nearest, 0)));
     }
 
-    // Ground the body can stand on; the pathfinder marks ground beside water, lava, fire or cacti apart from other ground.
+    // Ground the body can stand on; the pathfinder marks ground beside water, lava, fire or cacti, and rails, apart from other ground.
     private static boolean standable(net.minecraft.world.level.pathfinder.PathType type) {
         return switch (type) {
-            case WALKABLE, WATER_BORDER, FIRE_IN_NEIGHBOR, DAMAGING_IN_NEIGHBOR -> true;
+            case WALKABLE, WATER_BORDER, FIRE_IN_NEIGHBOR, DAMAGING_IN_NEIGHBOR, RAIL -> true;
             default -> false;
         };
     }

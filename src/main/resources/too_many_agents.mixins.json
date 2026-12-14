@@ -45,6 +45,8 @@
     "AgentBumpsMixin",
     "AgentDropsMixin",
     "AgentClimbsMixin",
+    "AgentCrossesMixin",
+    "AgentReplansMixin",
     "AgentDoorsMixin",
     "AgentDropCostMixin",
     "AgentWalkLengthMixin",

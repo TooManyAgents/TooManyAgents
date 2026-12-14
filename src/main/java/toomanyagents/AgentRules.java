@@ -231,12 +231,16 @@ public final class AgentRules {
 
     /**
      * What a step costs an agent's walk being planned beyond its length: a drop that hurts costs four blocks of walking for
-     * each point of damage, so the walk climbs down or goes round when that is not far.
+     * each point of damage, so the walk climbs down or goes round when that is not far. A berry bush, which scratches and
+     * holds the body, costs as much again as the ground beside it, so the walk goes round one when it can.
      */
-    public static float dropCost(net.minecraft.world.level.pathfinder.Node from, net.minecraft.world.level.pathfinder.Node to) {
+    public static float stepCost(net.minecraft.world.level.pathfinder.Node from, net.minecraft.world.level.pathfinder.Node to) {
         var planner = AgentActions.planning;
+        if (planner == null) return 0;
+        if (to.type == net.minecraft.world.level.pathfinder.PathType.STICKY
+            && planner.mob.level().getBlockState(to.asBlockPos()).is(net.minecraft.world.level.block.Blocks.SWEET_BERRY_BUSH)) return 8;
         // Most steps down are a block or two, which never hurt.
-        if (planner == null || from.y - to.y <= planner.mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.SAFE_FALL_DISTANCE)
+        if (from.y - to.y <= planner.mob.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.SAFE_FALL_DISTANCE)
             || to.type == net.minecraft.world.level.pathfinder.PathType.WATER) return 0;
         var level = planner.mob.level();
         var landing = to.asBlockPos();

@@ -1,19 +1,29 @@
 package toomanyagents;
 
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * How a walking body gets through a doorway as a player does: it opens a wooden door on its path and shuts it once
- * through, and jumps up a step as high as a player, so a body as tall as the opening still fits under the lintel. An open
- * door's leaf doesn't block it (AgentDoorsMixin), so a body up to a block wide fits beside it. Server thread only.
+ * How a walking body gets through a doorway as a player does: it opens a wooden door or fence gate on its path, or a
+ * trapdoor it climbs through, and shuts it once through, and jumps up a step as high as a player, so a body as
+ * tall as the opening still fits under the lintel. An open door's leaf doesn't block it (AgentDoorsMixin), so a body
+ * up to a block wide fits beside it. Server thread only.
  */
 final class Doorways {
     private Doorways() {}
@@ -21,7 +31,7 @@ final class Doorways {
     // A player's jump, tick by tick. A body's own falls short, held 2% lower each tick by its drag.
     static final double[] JUMP = {0.42, 0.333, 0.248, 0.165, 0.083};
 
-    private static final class Walker { BlockPos opened; boolean grounded; int tick, hop = -1; }
+    private static final class Walker { final Set<BlockPos> opened = new HashSet<>(); boolean grounded; int tick, hop = -1; }
     private static final Map<Mob, Walker> WALKERS = new WeakHashMap<>();
 
     /** One tick of a walk along the body's path, once its controls have steered. */
@@ -29,7 +39,7 @@ final class Doorways {
         var walker = WALKERS.computeIfAbsent(mob, body -> new Walker());
         var path = mob.getNavigation().getPath();
         var next = path == null || path.isDone() ? null : path.getNextNodePos();
-        useDoors(mob, walker, next);
+        if (next != null) open(mob, walker, path);
         // A body that left the ground last tick, jumping up to the next cell of its path, rises the rest of the way as a
         // player does. Its drag takes 2% before it moves (AgentDragMixin, or 1.21.1's for every mob without AI).
         boolean steady = walker.tick == mob.tickCount - 1;
@@ -45,24 +55,70 @@ final class Doorways {
         mob.setDeltaMovement(motion.x, Math.max(motion.y, JUMP[walker.hop++] / 0.98), motion.z);
     }
 
-    private static void useDoors(Mob mob, Walker walker, BlockPos next) {
+    // Opens a door or gate on the path within reach, or a hatch the path climbs up through or drops straight down through.
+    private static void open(Mob mob, Walker walker, Path path) {
         var level = (ServerLevel) mob.level();
-        if (walker.opened != null && mob.position().distanceToSqr(Vec3.atBottomCenterOf(walker.opened)) > 2.25 && !walker.opened.equals(next)) {
-            var state = level.getBlockState(walker.opened);
-            if (state.getBlock() instanceof DoorBlock door && door.isOpen(state)) door.setOpen(mob, level, state, walker.opened, false);
-            walker.opened = null;
+        var feet = mob.blockPosition();
+        for (var cell : List.of(path.getNextNodePos(), feet)) {
+            var block = level.getBlockState(cell).getBlock();
+            if ((block instanceof DoorBlock || block instanceof FenceGateBlock) && mob.position().distanceToSqr(Vec3.atBottomCenterOf(cell)) <= 2.25) {
+                open(mob, walker, level, cell);
+                return;
+            }
         }
-        if (next == null) return;
-        for (var cell : List.of(next, mob.blockPosition())) {
+        for (int i = path.getNextNodeIndex(); i < Math.min(path.getNodeCount(), path.getNextNodeIndex() + 3); i++) {
+            var node = path.getNodePos(i);
+            if (node.getX() != feet.getX() || node.getZ() != feet.getZ()) return;
+            if (node.getY() == feet.getY()) continue;
+            // Going down, the hatch may be what the body stands on.
+            var cell = node.getY() < feet.getY() && level.getBlockState(feet).getBlock() instanceof TrapDoorBlock ? feet : node;
+            if (level.getBlockState(cell).getBlock() instanceof TrapDoorBlock) { open(mob, walker, level, cell); return; }
+        }
+    }
+
+    private static void open(Mob mob, Walker walker, ServerLevel level, BlockPos cell) {
+        var state = level.getBlockState(cell);
+        var hands = AgentHands.of(mob);
+        if (hands == null || state.getValue(BlockStateProperties.OPEN) || !level.mayInteract(hands, cell) || toomanyagents.wards.Wards.locked(level, cell)) return;
+        if (use(mob, hands, level, cell)) walker.opened.add(cell.immutable());
+    }
+
+    /**
+     * Shuts what the body's walk opened once it is past it, or once the walk is over and the body is clear of it, as a player
+     * does. Every tick of an agent's body.
+     */
+    static void shut(Mob mob) {
+        var walker = WALKERS.get(mob);
+        var hands = AgentHands.of(mob);
+        if (walker == null || walker.opened.isEmpty() || hands == null) return;
+        var level = (ServerLevel) mob.level();
+        // A walk over for half a second; a finished one can leave its path in place.
+        boolean walking = walker.tick >= mob.tickCount - 10;
+        var path = mob.getNavigation().getPath();
+        var next = path == null || path.isDone() ? null : path.getNextNodePos();
+        walker.opened.removeIf(cell -> {
             var state = level.getBlockState(cell);
-            if (!(state.getBlock() instanceof DoorBlock door) || mob.position().distanceToSqr(Vec3.atBottomCenterOf(cell)) > 2.25) continue;
-            var hands = AgentHands.of(mob);
-            if (door.isOpen(state) || !DoorBlock.isWoodenDoor(state) || hands == null || !level.mayInteract(hands, cell)
-                || toomanyagents.wards.Wards.locked(level, cell)) return;
-            Compat.swing(mob, InteractionHand.MAIN_HAND);
-            door.setOpen(mob, level, state, cell, true);
-            if (walker.opened == null) walker.opened = cell.immutable();
-            return;
-        }
+            if (!opens(state) || !state.getValue(BlockStateProperties.OPEN)) return true;
+            // A hatch, opened from two blocks below, is shut once the body is as far past it.
+            double past = state.getBlock() instanceof TrapDoorBlock ? 6.25 : 2.25;
+            boolean clear = !cell.equals(next) && mob.position().distanceToSqr(Vec3.atBottomCenterOf(cell)) > past
+                || !walking && state.setValue(BlockStateProperties.OPEN, false).getCollisionShape(level, cell)
+                    .move(cell.getX(), cell.getY(), cell.getZ()).toAabbs().stream().noneMatch(mob.getBoundingBox()::intersects);
+            if (clear) use(mob, hands, level, cell);
+            return clear;
+        });
+    }
+
+    private static boolean opens(BlockState state) {
+        return state.getBlock() instanceof DoorBlock || state.getBlock() instanceof FenceGateBlock || state.getBlock() instanceof TrapDoorBlock;
+    }
+
+    // Uses a door, gate or trapdoor as a player's hand does, which an iron one ignores; says whether it moved.
+    private static boolean use(Mob mob, AgentHands hands, ServerLevel level, BlockPos cell) {
+        var before = level.getBlockState(cell);
+        before.useWithoutItem(level, hands, new BlockHitResult(Vec3.atCenterOf(cell), Direction.UP, cell, false));
+        if (level.getBlockState(cell) == before) return false;
+        Compat.swing(mob, InteractionHand.MAIN_HAND);
+        return true;
     }
 }

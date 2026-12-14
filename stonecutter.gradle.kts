@@ -115,6 +115,7 @@ stonecutter parameters {
         // Reads only: 26.2 hides the GUI with a toggle, not by setting the field.
         swap("26.2", "$minecraft\\.options\\.hideGui\\b(?!\\s*=[^=])", "$1.options.hideGui", "$minecraft\\.gui\\.hud\\.isHidden\\(\\)", "$1.gui.hud.isHidden()")
         renamed("26.3", "EnderMan", "Enderman")
+        renamed("26.4", "STICKY_HONEY", "STICKY")
         renamed("26.3", "RedStoneWireBlock", "RedstoneWireBlock")
         renamed("26.3", "invulnerableTime", "damageCooldownTime")
         swap("26.3", "\\bInputConstants\\.Type\\.KEYSYM\\b", "InputConstants.Type.KEYSYM", "\\bInputConstants\\.Type\\.KEYBOARD\\b", "InputConstants.Type.KEYBOARD")

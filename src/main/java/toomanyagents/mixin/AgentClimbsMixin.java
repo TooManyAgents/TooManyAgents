@@ -3,7 +3,9 @@ package toomanyagents.mixin;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.PowderSnowBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.NodeEvaluator;
 import net.minecraft.world.level.pathfinder.PathType;
@@ -90,5 +92,14 @@ abstract class AgentClimbsMixin extends NodeEvaluator {
             result.setReturnValue((double) pos.getY());
     }
 
-    private boolean climbable(int x, int y, int z) { return currentContext.getBlockState(new BlockPos(x, y, z)).is(BlockTags.CLIMBABLE); }
+    // A trapdoor hinged as the ladder under it is part of it, as vanilla has it: open, it climbs as a ladder, and the walk
+    // opens it to climb through (Doorways) unless it is iron.
+    private boolean climbable(int x, int y, int z) {
+        var pos = new BlockPos(x, y, z);
+        var state = currentContext.getBlockState(pos);
+        if (state.is(BlockTags.CLIMBABLE)) return true;
+        if (!(state.getBlock() instanceof TrapDoorBlock) || !state.getValue(TrapDoorBlock.OPEN) && state.is(Blocks.IRON_TRAPDOOR)) return false;
+        var below = currentContext.getBlockState(pos.below());
+        return below.is(Blocks.LADDER) && below.getValue(LadderBlock.FACING) == state.getValue(TrapDoorBlock.FACING);
+    }
 }
