@@ -198,8 +198,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         this::draft, () -> dockParent instanceof AgentWorkspaceScreen, this::relayout,
         () -> hasMinecraftInventory() ? carried : null,
         () -> inReach() ? "" : "Get closer to trade with " + nameOr("the agent") + ".",
-        () -> { if (openInventory != null) openInventory.run(); },
-        () -> showSettings(TooManyAgentsSettingsScreen.WORLD_AGENTS));
+        () -> { if (openInventory != null) openInventory.run(); });
     private JsonObject catalog = new JsonObject(), turnDetails = new JsonObject();
     /** Rows older than the live page, oldest first, and the cursor before them; a null cursor means the live page's. */
     private JsonArray earlier = new JsonArray();
@@ -1021,6 +1020,11 @@ public final class AgentChatScreen extends PlainInputScreen {
             .shown(() -> !models.efforts().isEmpty()).label(() -> Composer.capitalize(models.effort))
             .options(() -> models.efforts().stream().map(effort -> new Composer.Option(effort, Composer.capitalize(effort), 0, false, effort.equals(models.effort))).toList(),
                 effort -> { executionEdited = true; models.effort = effort; });
+        // The player's own setting, shared by all their world agents. Once the agent exists the full chat shows it in the details instead.
+        var client = toomanyagents.TooManyAgentsClientSettings.get();
+        var keepGoing = new Composer.Control("Keep going").label(() -> "Keep going").shown(() -> worldAgent() && (draft() || composerOnly()))
+            .tip(() -> "Gives automatic nudges to finish what they are doing")
+            .toggle(client::keepGoing, () -> client.setKeepGoing(!client.keepGoing()));
         var fast = new Composer.Control("Fast").label(() -> "Fast").tip(models::fastTip).shown(models::hasSpeedChoices).locked(() -> !editable())
             .toggle(() -> !models.serviceTier.isBlank() && !models.serviceTier.equals("default"), () -> { executionEdited = true; models.toggleFast(); });
         // Changing the body's name, mob or game mode waits for its action to end.
@@ -1029,7 +1033,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             .mark(Composer.Mark.MOB, this::mob).label(() -> Composer.mobLabel(mob()))
             .options(() -> mobs.stream().map(id -> new Composer.Option(id, Composer.mobLabel(id), 0, false, id.equals(mob()))).toList(), this::setMob)
             .footer(MobPicker.EDIT_LIST, () -> showSettings(TooManyAgentsSettingsScreen.AGENTS));
-        var result = new Composer(composer, List.of(provider, model, reasoning, fast, agentOptions, approvals), List.of(project, worktree, ownFolder), face,
+        var result = new Composer(composer, List.of(provider, model, reasoning, fast, agentOptions, approvals), List.of(project, worktree, ownFolder, keepGoing), face,
             this::agentName, this::rename, this::behaviors, this::behaviorsChanged);
         result.name.locked(this::actionWorking).tip(busy);
         result.mode.locked(this::actionWorking).tip(busy);

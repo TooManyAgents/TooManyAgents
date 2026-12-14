@@ -16,7 +16,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
-import toomanyagents.BodySettings;
 import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
 
@@ -60,7 +59,7 @@ final class ChatDetails {
     private final Runnable relayout;
     private final Supplier<Carried> carried;
     private final Supplier<String> tradeBlocked;
-    private final Runnable openInventory, openKeepGoing;
+    private final Runnable openInventory;
     // A row's tooltip under the pointer, drawn once the column's clipping ends.
     private String tip = "";
     // The item under the pointer, whose tooltip draws once the column's clipping ends.
@@ -105,12 +104,11 @@ final class ChatDetails {
 
     /**
      * relayout re-fits the chat to the width the column leaves it; fullHeight runs its edge the screen's height. carried is
-     * null for an agent without an inventory; tradeBlocked says why openInventory can't open it, or is blank. openKeepGoing
-     * opens the setting that wakes world agents until they're done.
+     * null for an agent without an inventory; tradeBlocked says why openInventory can't open it, or is blank.
      */
     ChatDetails(Supplier<Composer> composer, Supplier<JsonObject> state, Supplier<JsonObject> transcript,
                 Supplier<String> projectName, Supplier<String> projectColor, BooleanSupplier draft, BooleanSupplier fullHeight, Runnable relayout,
-                Supplier<Carried> carried, Supplier<String> tradeBlocked, Runnable openInventory, Runnable openKeepGoing) {
+                Supplier<Carried> carried, Supplier<String> tradeBlocked, Runnable openInventory) {
         this.composer = composer;
         this.state = state;
         this.transcript = transcript;
@@ -122,7 +120,6 @@ final class ChatDetails {
         this.carried = carried;
         this.tradeBlocked = tradeBlocked;
         this.openInventory = openInventory;
-        this.openKeepGoing = openKeepGoing;
     }
 
     /** Places the column at x0..x1, outside the chat; returns whether that changed the chat's room. */
@@ -349,23 +346,22 @@ final class ChatDetails {
     }
 
     /**
-     * Whether Keep agents going wakes this world agent when it stops, for its game mode. One with an idle script runs that
-     * instead, so the row stays hidden. Clicking opens the setting.
+     * Whether Keep going mode wakes this world agent when it stops. One with an idle script runs that instead, so the
+     * row stays hidden. Clicking turns the setting on or off for every world agent.
      */
     private int keptGoing(GuiGraphicsExtractor g, int x, int y, int x1, int at, int mouseX, int mouseY) {
         if (!worldAgent()) return y;
         var settings = AgentModels.settings(state.get());
         if (!AgentModels.text(settings, "idleScript").isBlank()) return y;
-        String upTo = TooManyAgentsClientSettings.get().keepAgentsGoing();
-        boolean kept = !upTo.equals("off") && !BodySettings.mode(settings).above(BodySettings.mode(upTo));
+        var client = TooManyAgentsClientSettings.get();
+        boolean kept = client.keepGoing();
         String label = kept ? "Kept going" : "Not kept going";
         boolean over = Composer.within(mouseX, mouseY, x - 3, y - 2, x1 + 3, y + 10) && mouseY >= viewTop && mouseY < viewBottom;
         if (over) {
             g.fill(x - 3, y - 2, x1 + 3, y + 10, 0x0CFFFFFF);
-            tip = kept ? "Makes sure the agent finishes by waking it until it says it's actually done. Click to change."
-                : "The agent may stop without fully finishing. Click to enable a setting that keeps it going.";
+            tip = "Gives automatic nudges to finish what they are doing. Click to turn " + (kept ? "off." : "on.");
         }
-        rowHit(x - 3, y - 2, x1 + 3, y + 10, openKeepGoing);
+        rowHit(x - 3, y - 2, x1 + 3, y + 10, () -> client.setKeepGoing(!kept));
         int ink = over ? WHITE : kept ? SOFT : PAST;
         Draw.pattern(g, KEPT_GOING, x, y, 1, ink);
         text(g, label, at, y, ink);

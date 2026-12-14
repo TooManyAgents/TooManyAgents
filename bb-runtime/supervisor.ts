@@ -28,6 +28,7 @@ import { promisify } from "node:util";
 
 const RUNTIME = dirname(fileURLToPath(import.meta.url));
 const BB_APP = join(RUNTIME, "node_modules", "bb-app", "dist", "bb-app.js");
+const CLI = join(RUNTIME, "node_modules", "bb-app", "dist", "bb.js");
 const HOST = "127.0.0.1";
 // The player's BB asks for these first, so its address is the same on every computer. BB's own default is
 // 38886; staying off it keeps the BB desktop app from adopting this server as its own.
@@ -228,7 +229,6 @@ function bbEnvironment() {
  * runtime and the ports can change.
  */
 async function writeCommand(home: string, url: string, daemon: number): Promise<void> {
-  const cli = join(RUNTIME, "node_modules", "bb-app", "dist", "bb.js");
   await mkdir(join(home, "bin"), { recursive: true });
   // A caller inside some BB thread carries that BB's context, which must not reach this one.
   if (process.platform === "win32") {
@@ -243,7 +243,7 @@ async function writeCommand(home: string, url: string, daemon: number): Promise<
       'set "NODE_OPTIONS="', 'set "NODE_PATH="', 'set "ELECTRON_RUN_AS_NODE="',
       "for /f \"delims==\" %%v in ('set BB_ 2^>nul') do set \"%%v=\"",
       `set "BB_SERVER_URL=${url}"`, `set "BB_HOST_DAEMON_PORT=${daemon}"`, `set "BB_DATA_DIR=${local(join(home, "bb-data"))}"`,
-      `"${local(process.execPath)}" "${local(cli)}" %*`, ""].join("\r\n"));
+      `"${local(process.execPath)}" "${local(CLI)}" %*`, ""].join("\r\n"));
     return;
   }
   const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
@@ -252,7 +252,7 @@ async function writeCommand(home: string, url: string, daemon: number): Promise<
     "unset NODE_OPTIONS NODE_PATH ELECTRON_RUN_AS_NODE",
     "for name in $(env | sed -n 's/^\\(BB_[A-Za-z0-9_]*\\)=.*/\\1/p'); do unset \"$name\"; done",
     `export BB_SERVER_URL=${quote(url)} BB_HOST_DAEMON_PORT=${daemon} BB_DATA_DIR=${quote(join(home, "bb-data"))}`,
-    `exec ${quote(process.execPath)} ${quote(cli)} "$@"`, ""].join("\n"));
+    `exec ${quote(process.execPath)} ${quote(CLI)} "$@"`, ""].join("\n"));
   await chmod(file, 0o755);
 }
 
@@ -367,6 +367,11 @@ async function run(home: string): Promise<void> {
       await sleep(250);
     }
     await writeCommand(home, state.url, ports.daemon).catch((failure) => say(`Could not write ${join(home, "bin", "bb")}: ${failure.message}`));
+    // A new BB starts with faster service tiers off. Few players want them, and BB's own settings turn them back on.
+    if (!opened) await promisify(execFile)(process.execPath, [CLI, "settings", "general", "allowFastServiceTier", "false"], {
+      env: { ...bbEnvironment(), BB_SERVER_URL: state.url, BB_HOST_DAEMON_PORT: String(ports.daemon), BB_DATA_DIR: data },
+      timeout: 15_000, windowsHide: true,
+    }).catch((failure) => say(`Could not turn off faster service tiers: ${failure.message}`));
     state.ready = true;
     say("BB is ready");
 

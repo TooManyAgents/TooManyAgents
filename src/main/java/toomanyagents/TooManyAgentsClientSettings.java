@@ -62,8 +62,8 @@ public final class TooManyAgentsClientSettings {
     private boolean mobsByProvider;
     // Whether spawns may choose only from those mobs.
     private boolean onlySelectedMobs = true;
-    // "off", or the highest game mode whose agents are woken to carry on when their turn ends. The plugin reads it.
-    private String keepAgentsGoing = "survival_invulnerable";
+    // Whether world agents are woken to carry on when their turn ends. The plugin reads it.
+    private boolean keepGoing;
     // Whether you spawn each kind of agent. At least one stays on.
     private boolean spawnWorldAgents = true, spawnProjectAgents = true;
     private JsonArray defaultMobs;
@@ -126,7 +126,7 @@ public final class TooManyAgentsClientSettings {
             if (json.get("bowSlots") instanceof JsonObject saved) bowSlots = saved;
             if (json.has("mobsByProvider")) mobsByProvider = json.get("mobsByProvider").getAsBoolean();
             if (json.has("onlySelectedMobs")) onlySelectedMobs = json.get("onlySelectedMobs").getAsBoolean();
-            if (json.has("keepAgentsGoing")) keepAgentsGoing = json.get("keepAgentsGoing").getAsString();
+            if (json.has("keepGoing")) keepGoing = json.get("keepGoing").getAsBoolean();
             if (json.has("spawnWorldAgents")) spawnWorldAgents = json.get("spawnWorldAgents").getAsBoolean();
             if (json.has("spawnProjectAgents")) spawnProjectAgents = json.get("spawnProjectAgents").getAsBoolean();
             if (!spawnWorldAgents && !spawnProjectAgents) spawnWorldAgents = spawnProjectAgents = true;
@@ -243,8 +243,8 @@ public final class TooManyAgentsClientSettings {
     public void setMobsByProvider(boolean byProvider) { mobsByProvider = byProvider; save(); }
     public boolean onlySelectedMobs() { return onlySelectedMobs; }
     public void setOnlySelectedMobs(boolean only) { onlySelectedMobs = only; save(); }
-    public String keepAgentsGoing() { return keepAgentsGoing; }
-    public void setKeepAgentsGoing(String upTo) { keepAgentsGoing = upTo; save(); }
+    public boolean keepGoing() { return keepGoing; }
+    public void setKeepGoing(boolean on) { keepGoing = on; save(); }
     /** Whether you spawn world agents, or else project agents. */
     public boolean spawns(boolean world) { return world ? spawnWorldAgents : spawnProjectAgents; }
     public void setSpawns(boolean world, boolean on) {
@@ -350,7 +350,7 @@ public final class TooManyAgentsClientSettings {
             json.add("bowSlots", bowSlots);
             json.addProperty("mobsByProvider", mobsByProvider);
             json.addProperty("onlySelectedMobs", onlySelectedMobs);
-            json.addProperty("keepAgentsGoing", keepAgentsGoing);
+            json.addProperty("keepGoing", keepGoing);
             json.addProperty("spawnWorldAgents", spawnWorldAgents);
             json.addProperty("spawnProjectAgents", spawnProjectAgents);
             if (defaultMobs != null) json.add("defaultMobs", defaultMobs);

@@ -29,4 +29,4 @@ Check **Game mode** on the agent. **World agents → Game mode** sets the defaul
 
 A **Guardian Ward** blocks agents' edits inside its area, including Creative edits. Right-click the ward and use **Show area** to check the boundary. Players can still build there. Don't disable a ward to get around a refusal.
 
-A world agent's idle behavior (stand, wander or follow) pauses while it acts. An idle script can run between turns without a model call. **Keep agents going** can start more model turns for unfinished tasks up to the selected mode, using the player's plan.
+A world agent's idle behavior (stand, wander or follow) pauses while it acts. An idle script can run between turns without a model call. **Keep going mode** (off by default; in Mod settings as "Keep going mode on by default", the composer, or the row under the project in a world agent's chat) wakes world agents when they stop, until they say they're done, using the player's plan. An agent can instead leave an idle script to carry on and wake it later.

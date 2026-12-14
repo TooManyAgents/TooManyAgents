@@ -158,12 +158,9 @@ public final class ModSettings {
                 modes.add(new Option(mode.id, mode.label, !mode.above(cap), mode.above(cap) ? BodySettings.aboveOwnMode(cap) : ""));
         all.add(choice("worldMode", Section.WORLD_AGENTS, "Game mode", "Gamemasters can create and load resource and data packs.", modes, true,
             TooManyAgentsClientSettings::worldMode, TooManyAgentsClientSettings::setWorldMode));
-        var keepGoing = new ArrayList<Option>();
-        keepGoing.add(new Option("off", "Off"));
-        for (var mode : BodySettings.Mode.values()) keepGoing.add(new Option(mode.id, mode.label));
-        all.add(choice("keepAgentsGoing", Section.WORLD_AGENTS, "Keep agents going",
-            "Agents with this mode or a lower one get woken when they stop, until they are actually done. Helps with long objectives.",
-            keepGoing, true, TooManyAgentsClientSettings::keepAgentsGoing, TooManyAgentsClientSettings::setKeepAgentsGoing));
+        all.add(setting("keepGoing", Section.WORLD_AGENTS, "Keep going mode on by default",
+            "Keep going mode gives automatic nudges to finish what agents are doing. Helps with lazy models but uses more tokens.",
+            new Toggle(), true, s -> new JsonPrimitive(s.keepGoing()), (s, v) -> s.setKeepGoing(v.getAsBoolean())));
     }
 
     private static void projectAgents(List<Setting> all) {

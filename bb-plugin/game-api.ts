@@ -212,8 +212,12 @@ export function registerGameApi(
                 option.value = value as never;
             }
         }
+        const config = await bb.sdk.system.config();
+        // While BB's faster service tiers are off it runs every turn at the default tier, so there is no choice to offer.
+        if (!config.generalSettings.allowFastServiceTier)
+          for (const model of [...catalog.models, ...catalog.selectedOnlyModels]) model.supportedServiceTiers = [];
         if (data.environmentId) return catalog;
-        const hostId = typeof data.hostId === "string" && data.hostId ? data.hostId : (await bb.sdk.system.config()).primaryHostId;
+        const hostId = typeof data.hostId === "string" && data.hostId ? data.hostId : config.primaryHostId;
         // Its spawn asks who is signed in, which takes BB a second: ask now, while the player writes.
         if (hostId) void projects.providerStates(hostId).catch(() => undefined);
         const installed = hostId ? await projects.installedProviders(hostId).catch(() => null) : null;
