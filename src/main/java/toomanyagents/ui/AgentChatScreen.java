@@ -1163,7 +1163,8 @@ public final class AgentChatScreen extends PlainInputScreen {
     private void toggleKeepGoing() {
         boolean on = !keepGoing();
         if (draft()) { creationSettings.addProperty("keepGoing", on); return; }
-        var changes = BodySettings.copy(AgentModels.settings(state));
+        // Only this setting, so nothing else the screen last saw is written back.
+        var changes = new JsonObject();
         changes.addProperty("keepGoing", on);
         saveIdentity(changes);
     }
