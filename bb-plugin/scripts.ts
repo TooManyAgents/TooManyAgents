@@ -1170,7 +1170,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       }
       if (working((await bb.sdk.threads.get({ threadId: run.agent.threadId })).status) || !unread()) return;
       runs.delete(key);
-      await agents.notice(run.agent, [run.report.said], 'queue-if-active');
+      // The game can end a stopped turn's script before the stop reaches here, so the turn's own ending tells too.
+      if (await lastTurn(run.agent.threadId) === 'interrupted') await agents.quietNotice(run.agent, [run.report.said]);
+      else await agents.notice(run.agent, [run.report.said], 'queue-if-active');
     } catch (error) { bb.log.warn(`Could not tell agent ${run.agent.agentId} its script ended: ${describe(error)}`); }
   }
 
