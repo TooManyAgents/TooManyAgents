@@ -1936,6 +1936,9 @@ public final class AgentChatScreen extends PlainInputScreen {
 
     private void disclosure(String label,Runnable action) { disclosure(label,action,0); }
 
+    /** Lit while pointed at, or focused from the keyboard: a row clicked keeps focus but not its hover look, on every version. */
+    private boolean lit(AbstractWidget widget) { return widget.isHovered() || widget.isFocused() && minecraft.getLastInputType().isKeyboard(); }
+
     private void disclosure(String label,Runnable action,int inset) {
         int line=lines.size();
         int labelWidth=Math.min(font.width(label),contentWidth-24-inset);
@@ -1946,7 +1949,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             @Override protected void extractContents(GuiGraphicsExtractor graphics/*? if <26.4 {*//*,int mouseX,int mouseY,float partialTick*//*?}*/) {
             //?} else
             //@Override protected void renderWidget(GuiGraphicsExtractor graphics,int mouseX,int mouseY,float partialTick) {
-                int color=isHighlighted()?0xFFEEEEEE:0xFF999999;
+                int color=lit(this)?0xFFEEEEEE:0xFF999999;
                 graphics.text(font,font.plainSubstrByWidth(getMessage().getString(),getWidth()),getX(),getY(),color, ChatFont.shadow(font));
             }
         });
@@ -2433,7 +2436,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             @Override protected void extractContents(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {
             //?} else
             //@Override protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-                boolean hot = isHighlighted();
+                boolean hot = lit(this);
                 int tint = hot ? TIMELINE_HOVER : color;
                 var text = titleText(fitted, tint, true).append(Component.literal(open ? " ▾" : hot ? " ▸" : "").withStyle(style -> style.withColor(tint)));
                 if (!shimmer || !working() || fitted.verb().isEmpty()) { graphics.text(font, text, getX(), getY(), Draw.ink(tint), ChatFont.shadow(font)); return; }
