@@ -365,11 +365,14 @@ final class Building {
         }
 
         // A flyer sets a block from above, its feet at most half a block under the block's top, so it rises with the build
-        // and never roofs itself in. Furnishings, and blocks that hang from the one above, go in from beside or below.
+        // and never roofs itself in. Furnishings, blocks that hang from the one above, and cells with a block already over
+        // them within a body's height, as under a ceiling or a roof built earlier, go in from beside or below.
         private boolean fromAbove(Vec3 eye, BlockPos pos, BlockState want) {
             return !creative || furnishing(want) || eye.y - hands.visibleBody().getEyeHeight() >= pos.getY() + 0.5
-                || against(pos, want).equals(List.of(Direction.UP));
+                || against(pos, want).equals(List.of(Direction.UP)) || overhead(pos.above()) || overhead(pos.above(2));
         }
+
+        private boolean overhead(BlockPos pos) { return !level.getBlockState(pos).getCollisionShape(level, pos).isEmpty(); }
 
         /** The cells the plan covers in the world. */
         net.minecraft.world.level.levelgen.structure.BoundingBox bounds() {
