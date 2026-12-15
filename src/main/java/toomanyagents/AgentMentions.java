@@ -401,8 +401,9 @@ final class AgentMentions {
     /** Where a typed message goes, or why it can't. */
     private Resolved resolve(String message) {
         var run = addresses(message, candidates());
-        // "@everyone hello" names no agent, so it's ordinary chat.
-        if (run.stream().noneMatch(a -> candidates().stream().anyMatch(c -> c.name.equalsIgnoreCase(a.name)))) return new Resolved(List.of(), message, null);
+        // "@everyone hello" names no agent, so it's ordinary chat; "@Big Al hi" starts an agent's name, so it isn't.
+        if (run.stream().noneMatch(a -> candidates().stream().anyMatch(c -> c.name.equalsIgnoreCase(a.name)) || longer(a) != null && !player(a)))
+            return new Resolved(List.of(), message, null);
         List<Candidate> found = new ArrayList<>();
         int end = 0;
         for (var address : run) {
@@ -413,7 +414,7 @@ final class AgentMentions {
                 return refused("Mention the agents first, then " + address.name + ".");
             }
             if (named.size() != 1)
-                return refused(named.isEmpty() ? "No agent here is called " + address.name + "." : "Several agents are called " + address.name + ". Use Tab to choose one.");
+                return refused(named.isEmpty() ? "No agent here is called " + address.name + "." + hint(address) : "Several agents are called " + address.name + ". Use Tab to choose one.");
             if (found.stream().noneMatch(c -> c.id().equals(named.getFirst().id()))) found.add(named.getFirst());
             end = nextWord(message, address.end);
         }
@@ -424,6 +425,19 @@ final class AgentMentions {
             if (problem != null) return refused(problem);
         }
         return new Resolved(found, body, null);
+    }
+
+    /** An agent whose name has more words and starts with the mention's, as "Big Al" does "@Big", or null. */
+    private Candidate longer(Address address) {
+        if (!address.qualifier.isEmpty()) return null;
+        String start = address.name.toLowerCase(Locale.ROOT) + " ";
+        return candidates().stream().filter(c -> c.name.toLowerCase(Locale.ROOT).startsWith(start)).findFirst().orElse(null);
+    }
+
+    /** How to reach that agent instead, or blank. */
+    private String hint(Address address) {
+        var longer = longer(address);
+        return longer == null ? "" : " For " + longer.name + ", type " + longer.token + ".";
     }
 
     /** The agents a mention could mean. */
