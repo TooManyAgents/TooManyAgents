@@ -26,7 +26,9 @@ import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
 import net.minecraft.client.input.MouseButtonEvent;
 //?}
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RenderHudLayerEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
+import net.neoforged.neoforge.client.gui.VanillaHudLayers;
 import net.neoforged.neoforge.common.NeoForge;
 //? if <26.3
 //import org.lwjgl.glfw.GLFW;
@@ -91,6 +93,10 @@ public final class InventoryAgents {
         toomanyagents.Contained.listen(ScreenEvent.CharacterTyped.Pre.class, this::character);
         toomanyagents.Contained.listen(ScreenEvent.RenderInventoryMobEffects.class, this::effects);
         toomanyagents.Contained.listen(ScreenEvent.Closing.class, event -> showCursor());
+        // The game's chat lines would run through the composer over the world, so they wait until it closes.
+        toomanyagents.Contained.listen(RenderHudLayerEvent.Pre.class, event -> {
+            if (event.getName().equals(VanillaHudLayers.CHAT) && Minecraft.getInstance().gui.screen() instanceof AgentComposerScreen) event.setCanceled(true);
+        });
         // The smooth chat font takes a moment to load: load it behind the world's loading screen, at the panels' scale.
         toomanyagents.Contained.listen(net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent.LoggingIn.class, event -> ChatFont.warm(
             panelGuiScale((int) Minecraft.getInstance().getWindow().getGuiScale(), TooManyAgentsClientSettings.get().panelScaleStep())));
