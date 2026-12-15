@@ -9,6 +9,8 @@ import net.minecraft.world.level.saveddata.SavedData;
 import com.mojang.logging.LogUtils;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.resources.Identifier;
@@ -23,8 +25,11 @@ import org.slf4j.Logger;
 
 /** A world's record kept as one compound tag in the world's data folder, written the same on every version. */
 public abstract class SavedTag extends SavedData {
-    //? if >=26.1
+    //? if >=26.1 {
     private static final Logger LOG = LogUtils.getLogger();
+    /** Each record's type, made once: a world's data storage knows a record by its type's name alone. */
+    private static final Map<String, SavedDataType<?>> TYPES = new ConcurrentHashMap<>();
+    //?}
 
     /** Writes this record into tag and returns it, or returns another tag to save instead. */
     protected abstract CompoundTag write(CompoundTag tag);
@@ -39,10 +44,14 @@ public abstract class SavedTag extends SavedData {
      */
     public static <T extends SavedTag> T get(MinecraftServer server, String name, Supplier<T> create, Function<CompoundTag, T> load) {
         //? if >=26.1 {
-        var type = new SavedDataType<T>(Identifier.fromNamespaceAndPath("too_many_agents", name),
-            () -> legacy(server, name) instanceof CompoundTag tag ? load.apply(tag) : create.get(),
-            CompoundTag.CODEC.xmap(load, data -> data.write(new CompoundTag())));
-        return server.getDataStorage().computeIfAbsent(type);
+        @SuppressWarnings("unchecked")
+        var type = (SavedDataType<T>) TYPES.computeIfAbsent(name, ignored -> new SavedDataType<T>(Identifier.fromNamespaceAndPath("too_many_agents", name),
+            create, CompoundTag.CODEC.xmap(load, data -> data.write(new CompoundTag()))));
+        // As computeIfAbsent does, but a new record is made from this server's 1.21.1 file when it has one.
+        var storage = server.getDataStorage();
+        T data = storage.get(type);
+        if (data == null) storage.set(type, data = legacy(server, name) instanceof CompoundTag tag ? load.apply(tag) : create.get());
+        return data;
         //?} else
         //return server.overworld().getDataStorage().computeIfAbsent(new Factory<>(create, (tag, registries) -> load.apply(tag)), "too_many_agents_" + name);
     }
