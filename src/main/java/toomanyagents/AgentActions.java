@@ -1617,9 +1617,10 @@ final class AgentActions {
                 buildTarget = null;
             }
         } catch (RuntimeException unreachable) {
+            var why = Objects.requireNonNullElse(unreachable.getMessage(), "no way there").replaceFirst("^unreachable: ", "");
             // Too high to reach from the ground: tower up beside it instead.
-            if (!survival || pace != null || !startTower(buildTarget, range))
-                buildJob.unreachable(buildTarget, Objects.requireNonNullElse(unreachable.getMessage(), "no way there").replaceFirst("^unreachable: ", ""));
+            if (survival && pace == null) why = startTower(buildTarget, range, why);
+            if (why != null) buildJob.unreachable(buildTarget, why);
             buildTarget = null;
             resetMovement();
         }
@@ -1627,22 +1628,9 @@ final class AgentActions {
 
     private static final int TOWER_MAX = 6;
 
-    // Picks where to tower up for a cell and the spare block to do it with; false if there is no spare block or spot.
-    private boolean startTower(BlockPos cell, double range) {
+    // Picks where to tower up for a cell and the spare blocks to do it with: null once it has, else why the cell stays out of reach.
+    private String startTower(BlockPos cell, double range, String why) {
         var level = (ServerLevel) mob.level();
-        BlockState filler = null;
-        float fastest = 0;
-        for (var stack : hands.getInventory()./*? if >=1.21.5 {*/ getNonEquipmentItems() /*?} else {*/ /*items*//*?}*/) {
-            if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem item)) continue;
-            var state = item.getBlock().defaultBlockState();
-            // A full, solid block the plan can spare, which the body can dig back up and keep.
-            if (!state.isCollisionShapeFullBlock(level, BlockPos.ZERO) || state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
-                || state.hasBlockEntity() || !hands.hasCorrectToolForDrops(state)) continue;
-            if (hands.getInventory().countItem(item) <= buildJob.needs(item) + TOWER_MAX) continue;
-            float speed = state.getDestroyProgress(hands, level, BlockPos.ZERO);
-            if (speed > fastest) { fastest = speed; filler = state; }
-        }
-        if (filler == null) return false;
         double eye = mob.getEyeHeight();
         var shape = mob.getDimensions(mob.getPose());
         int[] height = new int[1];
@@ -1662,13 +1650,27 @@ final class AgentActions {
         BlockPos base;
         // Search around a point below the cell so the ground under a tall tower is in range.
         try { base = standingSpot(cell.below(TOWER_MAX / 2), works, "below " + at(cell)); }
-        catch (RuntimeException none) { return false; }
+        catch (RuntimeException none) { return why; }
         works.test(Vec3.atBottomCenterOf(base));
+        BlockState filler = null;
+        float fastest = 0;
+        for (var stack : hands.getInventory()./*? if >=1.21.5 {*/ getNonEquipmentItems() /*?} else {*/ /*items*//*?}*/) {
+            if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem item)) continue;
+            var state = item.getBlock().defaultBlockState();
+            // A full, solid block the plan can spare, which the body can dig back up and keep.
+            if (!state.isCollisionShapeFullBlock(level, BlockPos.ZERO) || state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
+                || state.hasBlockEntity() || !hands.hasCorrectToolForDrops(state)) continue;
+            if (hands.getInventory().countItem(item) - buildJob.needs(item) < height[0]) continue;
+            float speed = state.getDestroyProgress(hands, level, BlockPos.ZERO);
+            if (speed > fastest) { fastest = speed; filler = state; }
+        }
+        if (filler == null) return "out of reach from the ground, so carry " + height[0] + " spare full block" + (height[0] == 1 ? "" : "s")
+            + " the plan doesn't use (dirt is best) for the build to pillar up on and dig back, or place steps up beside it, and build again";
         towerBase = base;
         towerFor = cell;
         towerTop = base.getY() + height[0];
         towerBlock = filler;
-        return true;
+        return null;
     }
 
     // Walks to the tower's spot, then pillars up with the spare block until the feet reach the top.

@@ -185,8 +185,9 @@ final class Building {
         private final Map<BlockPos, net.minecraft.nbt.CompoundTag> data = new HashMap<>();
         // Cells given up this run, with why.
         private final Map<BlockPos, String> unreachable = new HashMap<>();
-        // The lowest layer with a cell ready to place, from next(); placing stays within it and the one above,
-        // so a floor is finished before walls close it in.
+        // The lowest layer with a cell ready to place, from next(). Placing stays within it, so a floor is finished before
+        // walls close it in and a walker's eyes, level with the layer above, never look through it; a flyer, which can look
+        // down, places the layer above too.
         private int layer = Integer.MIN_VALUE;
         // Set by next() once no structure is ready: then furnishings go in, as a player furnishes a room last.
         private boolean furnishing;
@@ -259,10 +260,9 @@ final class Building {
 
         /**
          * The cell ready to place next within reach and view of the eyes, or null. Up a tower, any layer goes. It builds as a
-         * player does, by these rules in turn: a cell still to fill is left a way in; the lowest goes first; then the
-         * farthest, a block at a time, so a near block never hides one beyond it; the block in hand stays in use; and it
-         * carries on beside the cell set last. A block that would shut a cell in waits until that cell is filled: when
-         * it can't be seen from here, next() moves the body to it first.
+         * player does, by these rules in turn: each column goes up from the bottom, so a cell still to fill keeps its top
+         * open to be placed from above; the lowest goes first; then the farthest, a block at a time, so a near block never
+         * hides one beyond it; the block in hand stays in use; and it carries on beside the cell set last.
          */
         BlockPos inReach(Vec3 eye, double range, boolean anyLayer) {
             int r = (int) Math.ceil(range);
@@ -271,11 +271,11 @@ final class Building {
             var ready = new ArrayList<Candidate>();
             for (var cell : BlockPos.betweenClosed(centre.offset(-r, -r, -r), centre.offset(r, r, r))) {
                 var want = pending.get(cell);
-                if (want == null || !anyLayer && cell.getY() > layer + 1 || !furnishing && furnishing(want)) continue;
+                if (want == null || !anyLayer && cell.getY() > layer + (creative ? 1 : 0) || !furnishing && furnishing(want)) continue;
                 double distance = new AABB(cell).distanceToSqr(eye);
                 if (distance >= range * range) continue;
                 var pos = cell.immutable();
-                if (ready(pos, want, null, counted) != null || shutsIn(pos, want, counted)) continue;
+                if (ready(pos, want, null, counted) != null || onOpenCell(pos, want, counted)) continue;
                 ready.add(new Candidate(pos, -(int) Math.sqrt(distance), takesAnother(want), last == null ? 0 : last.distSqr(pos)));
             }
             ready.sort(Comparator.<Candidate>comparingInt(candidate -> candidate.pos().getY())
@@ -289,21 +289,13 @@ final class Building {
         // Whether setting this state takes an item other than the one in hand.
         private boolean takesAnother(BlockState want) { return !want.isAir() && held != null && item(want) != held; }
 
-        // Whether placing want here would close the last open side of a cell still to fill that could be placed now.
-        private boolean shutsIn(BlockPos pos, BlockState want, Map<Item, Integer> counted) {
-            if (!want.isCollisionShapeFullBlock(level, pos)) return false;
-            for (var side : Direction.values()) {
-                var cell = pos.relative(side);
-                var other = pending.get(cell);
-                if (other == null || other.isAir() || unreachable.containsKey(cell)) continue;
-                boolean open = false;
-                for (var around : Direction.values()) {
-                    var beside = cell.relative(around);
-                    if (!beside.equals(pos) && !level.getBlockState(beside).isCollisionShapeFullBlock(level, beside)) { open = true; break; }
-                }
-                if (!open && ready(cell, other, hands.visibleBody(), counted) == null) return true;
-            }
-            return false;
+        // Whether placing want here would cover a cell below still to fill that could be placed now. Furnishings go in last,
+        // and a cell that can't be placed yet, such as one hanging from this one, doesn't hold it up.
+        private boolean onOpenCell(BlockPos pos, BlockState want, Map<Item, Integer> counted) {
+            var below = pos.below();
+            var other = pending.get(below);
+            return !want.isAir() && other != null && !other.isAir() && !furnishing(other) && !unreachable.containsKey(below)
+                && ready(below, other, hands.visibleBody(), counted) == null;
         }
 
         /** Where a player would click to set this cell: the middle of a face it is placed against, in view, or the cell itself. */
@@ -325,10 +317,8 @@ final class Building {
                 var pos = entry.getKey();
                 if (unreachable.containsKey(pos)) continue;
                 double order = (furnishing(entry.getValue()) ? 1e12 : 0) + pos.getY() * 100_000.0 + pos.distSqr(from);
-                if (order >= bestOrder || ready(pos, entry.getValue(), hands.visibleBody(), counted) != null) continue;
-                // A block that would shut another cell in goes last, once that cell is filled or given up.
-                if (shutsIn(pos, entry.getValue(), counted)) order += 1e13;
-                if (order < bestOrder) { best = pos; bestOrder = order; }
+                if (order >= bestOrder || ready(pos, entry.getValue(), hands.visibleBody(), counted) != null || onOpenCell(pos, entry.getValue(), counted)) continue;
+                best = pos; bestOrder = order;
             }
             if (best != null) { layer = best.getY(); furnishing = furnishing(pending.get(best)); }
             return best;
@@ -363,10 +353,13 @@ final class Building {
 
         void unreachable(BlockPos pos, String why) { unreachable.put(pos, why); }
 
-        /** Whether the body's box at these feet would sit in a cell still to be filled. */
+        /**
+         * Whether the body's box at these feet would sit in a cell still to be filled. A flyer may hover in the layers above
+         * those it places, to see straight down into a column still to fill.
+         */
         boolean inTheWay(AABB box) {
             for (var cell : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ), BlockPos.containing(box.maxX - 1e-6, box.maxY - 1e-6, box.maxZ - 1e-6)))
-                if (pending.containsKey(cell) && !pending.get(cell).isAir()) return true;
+                if (pending.containsKey(cell) && !pending.get(cell).isAir() && (!creative || cell.getY() <= layer + 1)) return true;
             return false;
         }
 
@@ -531,6 +524,8 @@ final class Building {
             result.addProperty("remaining", pending.size());
             var counts = new JsonObject();
             var examples = new JsonObject();
+            // Cells out of reach for the same reason say it once.
+            var said = new HashSet<String>();
             reasons.forEach((reason, cells) -> {
                 counts.addProperty(reason, cells.size());
                 var rows = new JsonArray();
@@ -540,7 +535,7 @@ final class Building {
                     var have = level.getBlockState(pos);
                     if (!have.isAir()) row.addProperty("has", text(have));
                     row.addProperty("wants", text(pending.get(pos)));
-                    if (reason.equals("unreachable")) row.addProperty("why", unreachable.get(pos));
+                    if (reason.equals("unreachable") && said.add(unreachable.get(pos))) row.addProperty("why", unreachable.get(pos));
                     if (reason.equals("covered")) row.addProperty("why", "full blocks on all six sides hide every face to place it against, so dig one of them away and build again");
                     // Bodies in a crowd are often each other's obstacle; say whose.
                     var occupant = reason.equals("occupied") ? occupant(pos, pending.get(pos), hands.visibleBody()) : null;

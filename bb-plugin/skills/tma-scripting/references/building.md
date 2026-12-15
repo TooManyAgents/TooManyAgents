@@ -83,7 +83,7 @@ type BuildResult = {
   stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'covered' | 'unreachable' | 'occupied' | 'unsupported' | 'unanchored';   // done; time (it ran out of action time: build again to carry on); or what is waiting on you
   placed: number; remaining: number;   // cells set this run, cleared ones included, and cells left
   waiting: Record<string, number>;   // cells left, by why they wait: materials, blocked (another block there), protected (a ward), covered (shut in by blocks on every side, so you can't see it: dig one away), unreachable (nowhere to stand with it in reach and in view), occupied (an entity), unsupported (nothing to place against yet), unanchored (nothing in the world or the rest of this plan can ever hold them: they wait on another build, or the plan must change)
-  examples: Record<string, { at: Vec3; has?: string; wants: string; why?: string; by?: string }[]>;   // a few cells per reason; why: what stopped you reaching an unreachable cell, or what shuts in a covered one; by: who is in an occupied cell
+  examples: Record<string, { at: Vec3; has?: string; wants: string; why?: string; by?: string }[]>;   // a few cells per reason; why: what stopped you reaching an unreachable cell, once for cells that share it, or what shuts in a covered one; by: who is in an occupied cell
   need?: Record<string, { need: number; have: number }>;   // items to fetch for the cells waiting on materials
 };
 ```
