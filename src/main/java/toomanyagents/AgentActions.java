@@ -693,7 +693,14 @@ final class AgentActions {
                         if (!hands.canReach(entity)) throw error(hands.unreachable(entity));
                         if (!ignoreLook()) face(entity.getEyePosition());
                         Vec3 hit = args.has("entityAt") ? point(args.getAsJsonObject("entityAt")) : null;
-                        finish("completed", "interacted", hands.interact(entity, hit));
+                        var result = hands.interact(entity, hit);
+                        // A mount the game turned away, as from a sunk boat or a full vehicle, says so.
+                        if (booleanOption(args, "mount") && mob.getVehicle() != entity) throw error("not_mounted: the "
+                            + net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getPath()
+                            + (entity instanceof /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/ && entity.isUnderWater()
+                                ? " is under water, where no one can get in it, so use a boat floating on the surface"
+                                : " didn't let you on, as it may be full or not something you can ride"));
+                        finish("completed", "interacted", result);
                     } else {
                         var pos = checkedBlockTarget();
                         if (!mob.level().getBlockState(pos).equals(original)) throw error("target_changed");
