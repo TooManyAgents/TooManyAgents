@@ -47,7 +47,7 @@ import toomanyagents.TooManyAgentsClientSettings;
  * right-click would put the next agent on, as the server would choose it: near the block you look at, or at your station. A new agent placed in
  * the world, by that right-click, a summoning bow's cast or a station, waits there as a ghost for its first message: talk to it, or
  * right-click it to type in its composer. Punching it, placing another, or walking out of earshot lets it go, with its draft.
- * A ghost with no room to stand is never placed.
+ * A ghost with no room to stand where you can see it is never placed, and its composer won't spawn it.
  * The ghost is a body only this client sees, so it has an agent's nametag and glow, and it stays until the real body replaces it.
  * A draft started from the agent sidebar instead has its body drawn beside the player while its composer shows.
  * Either wears the look its agent's body will have: each draft chooses its agent's id, which seeds how the server dresses
@@ -383,6 +383,16 @@ public final class SpawnGhost {
             else roomAt = client.level.getGameTime() + 20;
         }
         if (standing != null) face(standing);
+    }
+
+    /** Whether this draft's agent has room where its ghost stands, or would stand beside you: its body appears only there. */
+    static boolean room(JsonObject draft) {
+        // A placed ghost looks for room as it stands, so once dressed and not standing it has none.
+        if (draft.has("spawnAt")) return body == null || standing != null;
+        // At a station, which may be in another dimension, the server says when its area is full.
+        if (!AgentModels.text(draft, "stationId").isBlank()) return true;
+        var client = Minecraft.getInstance();
+        return !(newEntity(AgentModels.text(draft, "mob")) instanceof Mob mob) || SpawnSpot.find(client.level, client.player, lookedAt(), mob);
     }
 
     /** Whether the agent it became has its body in this level yet. */

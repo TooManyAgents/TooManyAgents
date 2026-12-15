@@ -32,8 +32,8 @@ public final class SpawnSpot {
 
     private static int ring(int[] offset) { return offset[0] * offset[0] + offset[1] * offset[1]; }
 
-    /** For the client's ghost: a new body near the player, outside any station. */
-    public static boolean find(Level level, Entity anchor, BlockPos target, Mob mob) { return find(level, anchor, target, mob, null); }
+    /** For the client's ghost: a new body near the player, outside any station, only where they can see it stand. */
+    public static boolean find(Level level, Entity anchor, BlockPos target, Mob mob) { return find(level, anchor, target, mob, null) && sees(level, anchor, mob); }
 
     /** For the client's ghost at a station: the spot the server would choose inside the area of this station row. */
     public static boolean find(Level level, BlockPos target, Mob mob, com.google.gson.JsonObject station) {
@@ -92,6 +92,8 @@ public final class SpawnSpot {
         if (feet == null || confined != null && !confined.holds(feet)) return false;
         mob.snapTo(feet.x, feet.y, feet.z, anchor == null ? 0 : anchor.getYRot(), 0);
         var box = mob.getBoundingBox();
+        // Never so near the player it stands beside that its head reaches into their eyes.
+        if (anchor instanceof Player && box.inflate(1).contains(anchor.getEyePosition())) return false;
         if (box.minY < level.getMinY() || box.maxY > level.getMinY() + level.getHeight()) return false;
         if (!level.hasChunksAt(BlockPos.containing(box.minX, box.minY, box.minZ), BlockPos.containing(box.maxX, box.maxY, box.maxZ))
             || !level.getWorldBorder().isWithinBounds(box)) return false;

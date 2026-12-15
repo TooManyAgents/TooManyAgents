@@ -1595,6 +1595,11 @@ public final class AgentChatScreen extends PlainInputScreen {
             if (draft() && AgentModels.text(creationSettings, "projectId").isBlank() && hasDraft()) fail("Choose a project first.");
             return;
         }
+        if (draft() && !SpawnGhost.room(creationSettings)) {
+            String mob = Composer.mobLabel(mob()).toLowerCase(java.util.Locale.ROOT);
+            fail("There's no room here for " + ("aeiou".indexOf(mob.charAt(0)) < 0 ? "a " : "an ") + mob + ".");
+            return;
+        }
         String message = draft;
         var attachments = List.copyOf(images());
         String model = models.model, effort = models.effort, tier = models.serviceTier;
