@@ -1141,21 +1141,21 @@ public final class AgentChatScreen extends PlainInputScreen {
 
     private void rename(String name) {
         if (draft()) { creationSettings.addProperty("name", name); return; }
-        var changes = BodySettings.copy(AgentModels.settings(state));
+        var changes = new JsonObject();
         changes.addProperty("name", name);
         saveIdentity(changes);
     }
 
     private void setMob(String mob) {
         if (draft()) { creationSettings.addProperty("mob", mob); autoMobProvider = null; return; }
-        var changes = BodySettings.copy(AgentModels.settings(state));
+        var changes = new JsonObject();
         changes.addProperty("mob", mob);
         saveIdentity(changes);
     }
 
     private void behaviorsChanged() {
         if (draft()) { behaviors.write(creationSettings); return; }
-        var changes = BodySettings.copy(AgentModels.settings(state));
+        var changes = new JsonObject();
         behaviors.write(changes);
         saveIdentity(changes);
     }
@@ -1169,12 +1169,12 @@ public final class AgentChatScreen extends PlainInputScreen {
     private void toggleKeepGoing() {
         boolean on = !keepGoing();
         if (draft()) { creationSettings.addProperty("keepGoing", on); return; }
-        // Only this setting, so nothing else the screen last saw is written back.
         var changes = new JsonObject();
         changes.addProperty("keepGoing", on);
         saveIdentity(changes);
     }
 
+    // Saves only what changed, so two saves close together, as a name kept by clicking another setting, don't undo each other.
     private void saveIdentity(JsonObject changes) {
         BodySettings.forProject(changes, worldAgent());
         savingIdentity++;
