@@ -2238,10 +2238,13 @@ public final class AgentChatScreen extends PlainInputScreen {
     private Set<String> doneReplies(JsonArray rows) {
         var asked=new java.util.HashSet<String>();
         String cut="";
+        // An agent's first message has no turn of its own: the turn that follows it is the one it asked for.
+        boolean first=false;
         for(var value:rows) {
             var row=value.getAsJsonObject();
             String turn=AgentModels.text(row,"turnId");
-            if(ChatTimeline.kind(row).equals("conversation") && AgentModels.text(row,"role").equals("user"))asked.add(turn);
+            if(ChatTimeline.kind(row).equals("conversation") && AgentModels.text(row,"role").equals("user")) { asked.add(turn); first=turn.isEmpty(); }
+            else if(first && !turn.isEmpty()) { asked.add(turn); first=false; }
             if(cut.isEmpty() && !olderCursor().isEmpty())cut=turn;
         }
         var result=new java.util.HashSet<String>();
