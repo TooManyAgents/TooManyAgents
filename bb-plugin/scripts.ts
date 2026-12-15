@@ -965,7 +965,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     if (typeof input.code === 'string') {
       file = `idle-${agent.name.replace(/[^\w-]/g, '_')}.js`;
       const own = await ownIdleFile(bb, threadId, file);
-      await bb.sdk.files.write({ ...own, content: input.code, contentEncoding: 'utf8', createParents: true, expectedSha256: null });
+      // Replaces the code it saved before.
+      await bb.sdk.files.write({ ...own, content: input.code, contentEncoding: 'utf8', createParents: true });
       saved = own.path;
     } else if (typeof input.file === 'string') {
       file = input.file;
