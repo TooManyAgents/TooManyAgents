@@ -139,7 +139,7 @@ public final class AgentEdits {
         var kept = history.get(agentId);
         var latest = kept == null ? null : kept.pollLast();
         if (latest == null) throw new IllegalStateException("Nothing to undo.");
-        int undone = 0, left = 0;
+        int undone = 0, back = 0, left = 0;
         var unloaded = new ArrayDeque<Change>();
         var restored = new ArrayList<Change>();
         for (int i = latest.changes().size() - 1; i >= 0; i--) {
@@ -150,7 +150,7 @@ public final class AgentEdits {
             if (!level.hasChunkAt(change.pos())) { unloaded.addFirst(change); continue; }
             var now = level.getBlockState(change.pos());
             // Already back, as when a player broke a block the agent placed.
-            if (now.getBlock() == change.before().getBlock()) continue;
+            if (now.getBlock() == change.before().getBlock()) { back++; continue; }
             // Changed since, or inside a ward placed since: a ward keeps agents' changes out, undoing included.
             if (now.getBlock() != change.after().getBlock() || Wards.locked(level, change.pos())) { left++; continue; }
             // Without telling the neighbors yet, so taking one half of a door away doesn't pop the other half as an item before its own turn.
@@ -180,7 +180,7 @@ public final class AgentEdits {
         if (!unloaded.isEmpty()) kept.addLast(new Turn(latest.number(), new ArrayList<>(unloaded)));
         if (kept.isEmpty()) history.remove(agentId);
         publish();
-        return JsonState.object("undone", undone, "left", left, "waiting", unloaded.size());
+        return JsonState.object("undone", undone, "back", back, "left", left, "waiting", unloaded.size());
     }
 
     /** Any thread: how many changes the agent's latest turn made, if it can be undone. */
