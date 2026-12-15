@@ -135,17 +135,19 @@ public final class Draw {
         //g.flush();
     }
 
-    /** A pixel icon from rows of '#', each pixel scale units square. */
+    /** A pixel icon from rows of '#', each pixel scale units square. Each run of pixels across a row is one rectangle. */
     static void pattern(GuiGraphicsExtractor graphics, String[] rows, float x, float y, float scale, int color) {
         managed(graphics, () -> {
+            graphics.pose().pushMatrix();
+            translate(graphics, x, y);
+            scale(graphics, scale);
             for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++) {
                 if (rows[row].charAt(col) != '#') continue;
-                graphics.pose().pushMatrix();
-                translate(graphics, x + col * scale, y + row * scale);
-                scale(graphics, scale);
-                graphics.fill(0, 0, 1, 1, color);
-                graphics.pose().popMatrix();
+                int start = col;
+                while (col + 1 < rows[row].length() && rows[row].charAt(col + 1) == '#') col++;
+                graphics.fill(start, row, col + 1, row + 1, color);
             }
+            graphics.pose().popMatrix();
         });
     }
 
