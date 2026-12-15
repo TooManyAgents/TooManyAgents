@@ -1589,7 +1589,7 @@ final class AgentActions {
         boolean survival = !hands.mode().creative;
         tower.removeIf(cell -> mob.level().getBlockState(cell) != towerBlock);
         // Stop before the action's time limit; running it again carries on. A body on a tower climbs down first.
-        if (ticks > 1100 && tower.isEmpty() || ticks > 1190) { finish("completed", "built", buildJob.result("time")); return; }
+        if (ticks > 1100 && tower.isEmpty() || ticks > 1190) { finish("completed", "built", built("time")); return; }
         var pace = flightPace();
         double range = hands.blockInteractionRange();
         hands.syncBody();
@@ -1600,7 +1600,7 @@ final class AgentActions {
             if (place) { buildJob.place(ready); Compat.swing(mob, InteractionHand.MAIN_HAND); }
             buildTarget = null;
             resetMovement();
-            if (buildJob.finished() && tower.isEmpty()) finish("completed", "built", buildJob.result(null));
+            if (buildJob.finished() && tower.isEmpty()) finish("completed", "built", built(null));
             return;
         }
         if (towerBase != null) { climbTower(); return; }
@@ -1612,7 +1612,7 @@ final class AgentActions {
             // jumps, or one up out of a hole would rise and fall back in.
             if (survival && !settled()) return;
             buildTarget = buildJob.next(mob.blockPosition());
-            if (buildTarget == null) { finish("completed", "built", buildJob.result(null)); return; }
+            if (buildTarget == null) { finish("completed", "built", built(null)); return; }
             resetMovement();
         }
         try {
@@ -1624,12 +1624,35 @@ final class AgentActions {
         } catch (RuntimeException unreachable) {
             var why = Objects.requireNonNullElse(unreachable.getMessage(), "no way there").replaceFirst("^unreachable: ", "");
             // Too high to reach from the ground: tower up beside it instead.
-            if (survival && pace == null) why = buildJob.closedIn(mob.blockPosition()) ? "the build closed you in, so dig your way out and build again"
-                : startTower(buildTarget, range, why);
+            if (survival && pace == null) why = shutIn() ? "the build closed you in, so dig your way out and build again" : startTower(buildTarget, range, why);
             if (why != null) buildJob.unreachable(buildTarget, why);
             buildTarget = null;
             resetMovement();
         }
+    }
+
+    // The build's result, saying so when it is done with a body on foot shut inside it.
+    private JsonObject built(String stopped) {
+        var result = buildJob.result(stopped);
+        if (result.get("stopped").getAsString().equals("done") && !hands.mode().creative && flightPace() == null && shutIn())
+            result.addProperty("note", "the build is done and you are shut inside it, so dig your way out");
+        return result;
+    }
+
+    // Whether a body on foot inside the plan's bounds can walk to none of the nearest spots just outside them.
+    private boolean shutIn() {
+        var box = buildJob.bounds();
+        var at = mob.blockPosition();
+        if (!box.isInside(at)) return false;
+        var outside = new ArrayList<BlockPos>();
+        for (var cell : BlockPos.betweenClosed(box.minX() - 1, box.minY() - 1, box.minZ() - 1, box.maxX() + 1, box.maxY() + 1, box.maxZ() + 1))
+            if (!box.isInside(cell) && standable(net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, cell))) outside.add(cell.immutable());
+        outside.sort(java.util.Comparator.comparingDouble(cell -> cell.distSqr(at)));
+        for (var cell : outside.subList(0, Math.min(8, outside.size()))) {
+            var path = plan(cell, 0);
+            if (path != null && path.canReach()) return false;
+        }
+        return !outside.isEmpty();
     }
 
     private static final int TOWER_MAX = 6;

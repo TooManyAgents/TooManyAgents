@@ -60,6 +60,8 @@ export type BuildResult = {
   examples: Record<string, { at: Vec3; has?: string; wants: string; why?: string; by?: string }[]>;
   /** items to fetch for the cells waiting on materials */
   need?: Record<string, { need: number; have: number }>;
+  /** said when a build done on foot leaves you shut inside it */
+  note?: string;
 };
 
 export interface BuildingAPI {

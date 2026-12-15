@@ -349,25 +349,10 @@ final class Building {
                 || against(pos, want).equals(List.of(Direction.UP));
         }
 
-        /** Whether the plan's blocks and the world shut this cell in, so no open way leads from it out of the plan's bounds. */
-        boolean closedIn(BlockPos start) {
+        /** The cells the plan covers in the world. */
+        net.minecraft.world.level.levelgen.structure.BoundingBox bounds() {
             var min = placement.origin();
-            var max = min.offset(placement.size(plan)).offset(-1, -1, -1);
-            var seen = new HashSet<BlockPos>(List.of(start));
-            var queue = new ArrayDeque<BlockPos>(List.of(start));
-            while (!queue.isEmpty()) {
-                var pos = queue.poll();
-                if (pos.getX() < min.getX() || pos.getY() < min.getY() || pos.getZ() < min.getZ()
-                    || pos.getX() > max.getX() || pos.getY() > max.getY() || pos.getZ() > max.getZ()) return false;
-                for (var side : Direction.values()) {
-                    var next = pos.relative(side);
-                    var state = level.getBlockState(next);
-                    // Doors, gates and hatches open.
-                    if (seen.add(next) && (state.getCollisionShape(level, next).isEmpty() || state.is(net.minecraft.tags.BlockTags.DOORS)
-                        || state.is(net.minecraft.tags.BlockTags.FENCE_GATES) || state.is(net.minecraft.tags.BlockTags.TRAPDOORS))) queue.add(next);
-                }
-            }
-            return true;
+            return net.minecraft.world.level.levelgen.structure.BoundingBox.fromCorners(min, min.offset(placement.size(plan)).offset(-1, -1, -1));
         }
 
         // The sides of the cell a player can place want against: solid blocks, or the water below for a lily pad or frogspawn.
