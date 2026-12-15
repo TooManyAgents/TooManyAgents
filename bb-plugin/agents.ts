@@ -384,12 +384,13 @@ export function minecraftAgents(
   /**
    * News from the game, never worth a turn of its own: a working agent hears it now, or after its turn where its
    * provider can't take a message mid-turn without stopping it; an idle one with whatever next starts its turn from
-   * the game, its player's message or a notice, after any news that waited before it.
+   * the game, its player's message or a notice, after any news that waited before it. One whose turn is being stopped
+   * (stopping) isn't told now either, since that would start the turn its player just stopped.
    */
-  async function quietNotice(agent: Agent, texts: string[]) {
+  async function quietNotice(agent: Agent, texts: string[], stopping = false) {
     if (!agent.threadId || !texts.length) return;
     const status = (await bb.sdk.threads.get({ threadId: agent.threadId })).status;
-    if (working(status)) return notice(agent, texts, "steer-if-supported");
+    if (working(status) && !stopping) return notice(agent, texts, "steer-if-supported");
     const key = `notice:${agent.threadId}`;
     return inOrder(agent, async () => {
       const waiting = await bb.storage.kv.get<string>(key);
