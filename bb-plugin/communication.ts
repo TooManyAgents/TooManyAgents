@@ -23,6 +23,8 @@ function markdown(input: Input) {
 /** Display delivered agent messages. BB remains the only sender and queue owner. */
 export function communicationNotices(bb: BbPluginApi, worlds: MinecraftWorlds) {
   const pending = new Map<string, Promise<void>>();
+  // Each thread's last seen event, as saved: only this plugin writes it, one run per thread at a time.
+  const sequences = new Map<string, number>();
   const openedAt = Date.now();
   let disposed = false;
 
@@ -36,7 +38,8 @@ export function communicationNotices(bb: BbPluginApi, worlds: MinecraftWorlds) {
       return;
     }
     const key = `communication:${threadId}`;
-    let sequence = (await bb.storage.kv.get<number>(key)) ?? 0;
+    let sequence = sequences.get(threadId) ?? (await bb.storage.kv.get<number>(key)) ?? 0;
+    sequences.set(threadId, sequence);
     while (!disposed) {
       const events = await bb.sdk.threads.events.list({
         threadId,
@@ -50,6 +53,7 @@ export function communicationNotices(bb: BbPluginApi, worlds: MinecraftWorlds) {
         sequence = event.seq;
         // Save before the callback: an unknown outcome must not repeat a notice.
         await bb.storage.kv.set(key, sequence);
+        sequences.set(threadId, sequence);
         if (event.type !== "client/turn/requested" || event.createdAt < openedAt) continue;
         const message = event.data;
         if (
@@ -89,6 +93,7 @@ export function communicationNotices(bb: BbPluginApi, worlds: MinecraftWorlds) {
   bb.events.on("thread.deleted", async ({ thread }) => {
     await pending.get(thread.id);
     await bb.storage.kv.delete(`communication:${thread.id}`);
+    sequences.delete(thread.id);
   });
   bb.onDispose(() => {
     disposed = true;
