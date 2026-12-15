@@ -2814,7 +2814,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         return null;
     }
 
-    private int maxImageHeight() { return Math.max(120,transcriptBottom-transcriptTop-24); }
+    // From the screen's height rather than the transcript's, which changes as the queue, approvals and message grow, so images keep their size meanwhile.
+    private int maxImageHeight() { return Math.max(120,height-61-transcriptTop-24); }
 
     /** Media inside a panel scroll sideways with it. */
     private int mediaX(RichMedia entry) {
