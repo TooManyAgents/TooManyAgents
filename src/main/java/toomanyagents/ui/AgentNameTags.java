@@ -187,7 +187,9 @@ public final class AgentNameTags {
             } else if (last == null || !last.kind().equals(tag.speechKind()) || !last.text().equals(tag.speechText())) {
                 // News is from after you came in; when its time isn't known, it is what a body you had already seen starts to say.
                 boolean news = tag.speechAt() == 0 ? known.contains(id) : tag.speechAt() >= entered;
-                said.put(id, new Said(tag.speechKind(), tag.speechText(), !tag.interaction().isEmpty(), news ? time : 0));
+                // It shows from when it was said, so an old reply on a body back from the archive or a new mob isn't news again.
+                long since = !news ? 0 : tag.speechAt() == 0 ? time : Math.min(time, tag.speechAt());
+                said.put(id, new Said(tag.speechKind(), tag.speechText(), !tag.interaction().isEmpty(), since));
             }
         });
         known = java.util.Set.copyOf(agents.keySet());
