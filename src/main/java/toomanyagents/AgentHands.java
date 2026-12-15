@@ -529,6 +529,9 @@ public final class AgentHands extends FakePlayer {
         if (state.getBlock() instanceof LiquidBlock) throw error("mine_target_is_fluid");
         if (!isCreative() && state.getDestroySpeed(level(), pos) < 0) throw error("block_is_unbreakable");
         if (blockActionRestricted(level(), pos, gameMode.getGameModeForPlayer())) throw error("block_action_restricted");
+        // A ward, on or off, is never an agent's to break.
+        if (state.getBlock() instanceof toomanyagents.wards.GuardianWardBlock)
+            throw error("ward_is_players_only: agents can't break a ward, on or off; only a player can remove one");
         requireUnwarded(pos);
         var event = CommonHooks.onLeftClickBlock(this, pos, hit.getDirection(), ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
         if (event.isCanceled() || event.getUseItem().isFalse()) throw error("mining_denied_by_event");
