@@ -842,6 +842,12 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         .catch(error => bb.log.warn(`Could not tell agent ${agent.agentId} the world is back: ${describe(error)}`));
     }
   }
+  // How the thread's last finished turn ended, as 'completed' or 'interrupted'.
+  async function lastTurn(threadId: string) {
+    const [ended] = await bb.sdk.threads.events.list({ threadId, types: ['turn/completed'], order: 'desc', limit: '1' });
+    return ended?.type === 'turn/completed' ? ended.data.status : undefined;
+  }
+
   async function keepPlaying(threadId: string) {
     if (!acted.delete(threadId)) return;
     const identity = await worlds.identify(threadId);
@@ -855,8 +861,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     // A script still running in the background wakes its agent itself.
     for (const run of runs.values()) if (run.agent.threadId === threadId && !run.report) return;
     // A turn the player stopped, or one that failed, isn't woken.
-    const [ended] = await bb.sdk.threads.events.list({ threadId, types: ['turn/completed'], order: 'desc', limit: '1' });
-    if (ended?.type !== 'turn/completed' || ended.data.status !== 'completed') return;
+    if (await lastTurn(threadId) !== 'completed') return;
     if ((await bb.sdk.threads.interactions.list({ threadId })).some(interaction => interaction.status === 'pending')) return;
     await agents.notice(agent, [KEEP_PLAYING], 'queue-if-active');
   }
@@ -946,8 +951,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       ...(logs.length ? [`Its last logs:\n${logs.join('\n')}`] : []),
     ];
     // An agent its player stopped stays stopped: it hears this with whatever next starts its turn.
-    await bb.sdk.threads.events.list({ threadId: agent.threadId, types: ['turn/completed'], order: 'desc', limit: '1' }).then(([ended]) =>
-      ended?.type === 'turn/completed' && ended.data.status === 'interrupted' ? agents.quietNotice(agent, texts) : agents.notice(agent, texts, 'queue-if-active')
+    await lastTurn(agent.threadId).then(status =>
+      status === 'interrupted' ? agents.quietNotice(agent, texts) : agents.notice(agent, texts, 'queue-if-active')
     ).catch(error => {
       bb.log.warn(`Could not tell agent ${agent.agentId} its idle script stopped: ${describe(error)}`);
       // Nothing will end the turn it is waiting for.
