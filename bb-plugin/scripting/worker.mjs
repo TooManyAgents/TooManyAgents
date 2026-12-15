@@ -163,6 +163,12 @@ function guestError(handle) {
     const what = loadingState ? `an event listener ran ${stateSliceMs} ms` : `code ran ${cpuSliceMs} ms`;
     return `CpuLimit: ${what} without awaiting. Do less work between awaits, e.g. a smaller findBlocks maxDistance or await bot.waitForTicks(1) inside long loops${scriptLocation(value.stack)}`;
   }
+  // A syntax error past the agent's last line is at the brackets wrapped around its code: its own code ended too soon.
+  const at = /run-\d+\.js:(\d+):/.exec(String(value.stack));
+  if (value.name === 'SyntaxError' && at && Number(at[1]) - sourceStart >= sourceLines.length) {
+    const last = Math.max(sourceLines.findLastIndex(line => line.trim()), 0);
+    return `SyntaxError: the script ends before an expression or block in it is complete (at line ${last + 1}: ${sourceLines[last].trim().slice(0, 160)})`;
+  }
   return `${value.name ?? 'Error'}: ${value.message ?? 'Script failed'}${scriptLocation(value.stack)}`;
 }
 
