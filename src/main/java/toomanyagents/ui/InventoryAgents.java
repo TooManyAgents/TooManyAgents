@@ -5,6 +5,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -46,7 +47,8 @@ public final class InventoryAgents {
     private final Map<String, AgentChatScreen> chats = new HashMap<>();
     private final Map<String, AgentChatScreen> drafts = new HashMap<>();
     private static final String PLACED = "placed:";
-    private Object world;
+    // The world session the chats and drafts belong to; a new dimension or a respawn keeps it.
+    private String world;
     private Screen parent;
     private InventoryAgentSidebar sidebar;
     private AgentChatScreen chat;
@@ -200,9 +202,10 @@ public final class InventoryAgents {
     private boolean prepare(Screen screen) {
         var client = Minecraft.getInstance();
         if (screen != client.gui.screen() || !supports(screen)) return false;
-        if (world != client.level) {
+        String session = toomanyagents.TooManyAgentsClient.currentSession();
+        if (!Objects.equals(world, session)) {
             chats.values().forEach(AgentChatScreen::removed);drafts.values().forEach(AgentChatScreen::removed);
-            world = client.level;
+            world = session;
             chats.clear(); drafts.clear(); selected = null; chat = null; parent = null;
         }
         // A new screen, or a change between faces alone and the full sidebar, as from the settings beside them.
@@ -410,10 +413,10 @@ public final class InventoryAgents {
 
     /** Leaves the open screen for next: a container closes first, and a form saves first, staying open if it can't. */
     private void leaveFor(Screen next) {
-        Object requestWorld = world;
+        String requestWorld = world;
         Screen requestParent = parent;
         Runnable show = () -> {
-            if (world != requestWorld || Minecraft.getInstance().level == null) return;
+            if (!Objects.equals(world, requestWorld) || Minecraft.getInstance().level == null) return;
             if (requestParent instanceof AbstractContainerScreen<?>) leaveContainer();
             Minecraft.getInstance().gui.setScreen(next);
         };
@@ -526,7 +529,7 @@ public final class InventoryAgents {
         var client = Minecraft.getInstance();
         // A blank project, with none loaded, leaves the choice to the draft.
         String draftProject = AgentModels.text(settings, "projectId");
-        var requestWorld = client.level;
+        var requestWorld = world;
         var requestScreen = parent;
         var requestAccess = access.get();
         long request = ++newAgentRequest;
@@ -535,8 +538,8 @@ public final class InventoryAgents {
             result.add("draftDefaults", defaults);
             return result;
         }).whenComplete((config, failure) -> client.execute(() -> {
-            if (request != newAgentRequest || client.level != requestWorld || client.gui.screen() != requestScreen
-                    || world != requestWorld || parent != requestScreen || access.get() != requestAccess) return;
+            if (request != newAgentRequest || client.gui.screen() != requestScreen
+                    || !Objects.equals(world, requestWorld) || parent != requestScreen || access.get() != requestAccess) return;
             if (failure != null) {
                 Toasts.show("Could not start a new chat", Errors.sentence(failure));
                 if (overlay()) parent.onClose();
@@ -568,13 +571,13 @@ public final class InventoryAgents {
     private void openDraft(String key, JsonObject settings, AgentUiAccess draftAccess) {
         if (chat != null) chat.removed();
         chat = drafts.computeIfAbsent(key, unused -> {
-            Object draftWorld = world;
+            String draftWorld = world;
             long ghost = SpawnGhost.placement();
             // A placed ghost's composer spawns through the ghost, so its voice can't spawn it too.
             Function<JsonObject, java.util.concurrent.CompletableFuture<String>> spawn = key.startsWith(PLACED)
                 ? creation -> SpawnGhost.spawnFromComposer(ghost, () -> draftAccess.spawn(creation)) : draftAccess::spawn;
             return new AgentChatScreen(draftAccess, settings, spawn, id -> {
-                if (world != draftWorld) return;
+                if (!Objects.equals(world, draftWorld)) return;
                 var created = drafts.remove(key);
                 if (created == null) return;
                 if (key.startsWith(PLACED)) SpawnGhost.became(ghost, id);

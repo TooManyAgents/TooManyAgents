@@ -69,7 +69,7 @@ public final class TooManyAgentsClient {
     private static String joined() { return hostedSession() == null ? remote.session() : null; }
 
     /** The world session this client's agents live in, hosted or joined. */
-    private static String currentSession() {
+    public static String currentSession() {
         var hosted = hostedSession();
         return hosted != null ? hosted : remote.session();
     }
