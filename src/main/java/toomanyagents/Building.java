@@ -261,7 +261,8 @@ final class Building {
          * The cell ready to place next within reach and view of the eyes, or null. Up a tower, any layer goes. It builds as a
          * player does, by these rules in turn: a cell still to fill is left a way in; the lowest goes first; then the
          * farthest, a block at a time, so a near block never hides one beyond it; the block in hand stays in use; and it
-         * carries on beside the cell set last.
+         * carries on beside the cell set last. A block that would shut a cell in waits until that cell is filled: when
+         * it can't be seen from here, next() moves the body to it first.
          */
         BlockPos inReach(Vec3 eye, double range, boolean anyLayer) {
             int r = (int) Math.ceil(range);
@@ -274,33 +275,33 @@ final class Building {
                 double distance = new AABB(cell).distanceToSqr(eye);
                 if (distance >= range * range) continue;
                 var pos = cell.immutable();
-                if (ready(pos, want, null, counted) != null) continue;
-                ready.add(new Candidate(pos, shutsIn(pos, want), -(int) Math.sqrt(distance), takesAnother(want), last == null ? 0 : last.distSqr(pos)));
+                if (ready(pos, want, null, counted) != null || shutsIn(pos, want, counted)) continue;
+                ready.add(new Candidate(pos, -(int) Math.sqrt(distance), takesAnother(want), last == null ? 0 : last.distSqr(pos)));
             }
-            ready.sort(Comparator.comparing(Candidate::shutsIn).thenComparingInt(candidate -> candidate.pos().getY())
+            ready.sort(Comparator.<Candidate>comparingInt(candidate -> candidate.pos().getY())
                 .thenComparingInt(Candidate::nearness).thenComparing(Candidate::takesAnother).thenComparingDouble(Candidate::fromLast));
             for (var candidate : ready) if (inView(eye, candidate.pos(), range)) return candidate.pos();
             return null;
         }
 
-        private record Candidate(BlockPos pos, boolean shutsIn, int nearness, boolean takesAnother, double fromLast) {}
+        private record Candidate(BlockPos pos, int nearness, boolean takesAnother, double fromLast) {}
 
         // Whether setting this state takes an item other than the one in hand.
         private boolean takesAnother(BlockState want) { return !want.isAir() && held != null && item(want) != held; }
 
-        // Whether placing want here would close the last open side of a cell still to fill.
-        private boolean shutsIn(BlockPos pos, BlockState want) {
+        // Whether placing want here would close the last open side of a cell still to fill that could be placed now.
+        private boolean shutsIn(BlockPos pos, BlockState want, Map<Item, Integer> counted) {
             if (!want.isCollisionShapeFullBlock(level, pos)) return false;
             for (var side : Direction.values()) {
                 var cell = pos.relative(side);
                 var other = pending.get(cell);
-                if (other == null || other.isAir()) continue;
+                if (other == null || other.isAir() || unreachable.containsKey(cell)) continue;
                 boolean open = false;
                 for (var around : Direction.values()) {
                     var beside = cell.relative(around);
                     if (!beside.equals(pos) && !level.getBlockState(beside).isCollisionShapeFullBlock(level, beside)) { open = true; break; }
                 }
-                if (!open) return true;
+                if (!open && ready(cell, other, hands.visibleBody(), counted) == null) return true;
             }
             return false;
         }
@@ -324,7 +325,10 @@ final class Building {
                 var pos = entry.getKey();
                 if (unreachable.containsKey(pos)) continue;
                 double order = (furnishing(entry.getValue()) ? 1e12 : 0) + pos.getY() * 100_000.0 + pos.distSqr(from);
-                if (order < bestOrder && ready(pos, entry.getValue(), hands.visibleBody(), counted) == null) { best = pos; bestOrder = order; }
+                if (order >= bestOrder || ready(pos, entry.getValue(), hands.visibleBody(), counted) != null) continue;
+                // A block that would shut another cell in goes last, once that cell is filled or given up.
+                if (shutsIn(pos, entry.getValue(), counted)) order += 1e13;
+                if (order < bestOrder) { best = pos; bestOrder = order; }
             }
             if (best != null) { layer = best.getY(); furnishing = furnishing(pending.get(best)); }
             return best;
@@ -537,6 +541,7 @@ final class Building {
                     if (!have.isAir()) row.addProperty("has", text(have));
                     row.addProperty("wants", text(pending.get(pos)));
                     if (reason.equals("unreachable")) row.addProperty("why", unreachable.get(pos));
+                    if (reason.equals("covered")) row.addProperty("why", "full blocks on all six sides hide every face to place it against, so dig one of them away and build again");
                     // Bodies in a crowd are often each other's obstacle; say whose.
                     var occupant = reason.equals("occupied") ? occupant(pos, pending.get(pos), hands.visibleBody()) : null;
                     if (occupant != null) row.addProperty("by", occupant.getName().getString());
