@@ -55,6 +55,8 @@ final class AgentPortraits {
     private static final int SIZE = 96;
     // Kept for the whole game: one per mob and variant, and one per modded agent shown, about 37 KB each.
     private static final Map<String, Identifier> IMAGES = new HashMap<>();
+    // Modded agents with no portrait of their own yet, and when to look for one again.
+    private static final Map<String, Long> UNKNOWN = new HashMap<>();
     private static Identifier placeholder;
     //? if >=26.3 {
     // The backdrop behind every mob, as RGBA from 0 to 1.
@@ -92,19 +94,26 @@ final class AgentPortraits {
         String key = mob + " " + AgentModels.text(agent, "id");
         var image = IMAGES.get(key);
         if (image != null) return image;
+        // Kept apart, so the body's own look replaces it once the body is seen.
+        var rolled = IMAGES.get(key + " rolled");
+        // Without either, looked for again each second rather than every frame.
+        if (rolled == null && System.currentTimeMillis() < UNKNOWN.getOrDefault(key, 0L)) return null;
         var level = Minecraft.getInstance().level;
         if (level == null) return null;
         var body = level.getEntities().get(uuid(AgentModels.text(AgentModels.object(agent, "body"), "entityUuid")));
         if (body != null) return image(graphics, key, mob, "", () -> look(body));
-        // Kept apart, so the body's own look replaces it once the body is seen.
-        var rolled = IMAGES.get(key + " rolled");
         if (rolled != null) return rolled;
         // Only a loaded body has a height, and the server rolls it in your dimension.
         var at = AgentModels.object(agent, "position");
-        if (!at.has("x") || !at.has("y") || !at.has("z") || !AgentModels.text(at, "dimension").equals(level.dimension().identifier().toString())) return null;
-        var look = SpawnGhost.look(mob, AgentModels.text(agent, "id"),
+        boolean askable = at.has("x") && at.has("y") && at.has("z") && AgentModels.text(at, "dimension").equals(level.dimension().identifier().toString());
+        var look = !askable ? null : SpawnGhost.look(mob, AgentModels.text(agent, "id"),
             BlockPos.containing(at.get("x").getAsDouble(), at.get("y").getAsDouble(), at.get("z").getAsDouble()));
-        return !look.isDone() || look.join().isEmpty() ? null : image(graphics, key + " rolled", mob, "", look::join);
+        if (look != null && !look.isDone()) return null;
+        if (look != null && !look.join().isEmpty()) return image(graphics, key + " rolled", mob, "", look::join);
+        // The server can't roll it where it isn't loaded, so it's asked again next time.
+        if (look != null) SpawnGhost.forget(look);
+        UNKNOWN.put(key, System.currentTimeMillis() + 1_000);
+        return null;
     }
 
     /** The body's look, without its being hurt, dying or on fire, which its portrait would keep for good. */

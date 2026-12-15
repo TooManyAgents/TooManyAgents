@@ -581,6 +581,9 @@ public final class SpawnGhost {
             key -> access.look(mob, agentId, spot).thenApply(Nbt::parse).exceptionally(failure -> new CompoundTag()));
     }
 
+    /** Forgets a look the server couldn't tell, so the next ask for it goes to the server again. */
+    static void forget(CompletableFuture<CompoundTag> look) { LOOKS.values().remove(look); }
+
     /** Puts a look on a body where it stands. A mod's data this client can't read leaves the body as the mod draws it. */
     static void wear(Entity body, CompoundTag look) {
         if (look.isEmpty()) return;
