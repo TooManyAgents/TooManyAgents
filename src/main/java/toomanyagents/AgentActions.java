@@ -494,7 +494,7 @@ final class AgentActions {
     }
 
     JsonObject startScriptAction(JsonObject request) {
-        if (busy()) throw ScriptRequestRejection.beforeStart("action_already_running_cancel_or_wait");
+        if (busy()) throw ScriptRequestRejection.beforeStart("action_already_running_cancel_or_wait: your " + kind + " is still running, so await it or cancel it before starting another");
         String type = text(request, "type");
         if (!TYPES.contains(type)) throw ScriptRequestRejection.beforeStart("unknown_action_type");
         if (hands.mode() == BodySettings.Mode.ADVENTURE && NOT_IN_ADVENTURE.contains(type))
