@@ -19,6 +19,9 @@ import { flattenLoot } from './scripting/loot.mjs';
 const HEARTBEAT_LAPSED = 'Minecraft heard nothing from this script for 10 s and ended it, freeing your character. The game or its connection to BB was overloaded, '
   + 'often by many scripts running at once. Blocks placed before this remain; check what landed before running again.';
 
+// The world stopped telling the script what happens, as when a host closes the world a guest's agent is in.
+const STREAM_CLOSED = 'The connection to the world closed while this script was running, so look at the world before doing again what it may or may not have done.';
+
 // Here the plugin gave up waiting on Minecraft rather than the game ending the script.
 const HEARTBEAT_UNANSWERED = 'Minecraft didn\'t answer this script\'s heartbeat for 10 s, so the script was stopped. The game or its connection to BB was overloaded, '
   + 'often by many scripts running at once. Blocks placed before this remain; check what landed before running again.';
@@ -765,7 +768,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
             await worlds.toolCallback(live, { threadId, signal: streamSignal }, 'script', {
               agentId, arguments: { operation: 'stream', scriptId },
             }, async value => { await send(changes(prepareSnapshot(object(value)))); framed?.(); });
-            if (!streamSignal.aborted) throw new Error('Minecraft state stream closed while the script was running');
+            if (!streamSignal.aborted) throw new Error(STREAM_CLOSED);
           } catch (error) {
             gone ??= goneCode(error);
             throw error instanceof ApiError && error.nativeCode === 'script_heartbeat_lapsed' ? new Error(HEARTBEAT_LAPSED) : error;
