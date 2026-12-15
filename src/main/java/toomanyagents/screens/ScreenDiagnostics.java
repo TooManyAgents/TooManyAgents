@@ -19,7 +19,8 @@ public final class ScreenDiagnostics {
     public static JsonObject status() {
         var result = new JsonObject();
         result.addProperty("chromium", Chromium.phase().name());
-        result.addProperty("progress", Chromium.progress());
+        // As the settings show it: Running once started, rather than the last step of starting.
+        result.addProperty("progress", Screens.browser().state());
         result.addProperty("browsers", Chromium.browsers());
         result.addProperty("scale", Chromium.scale());
         result.addProperty("volume", toomanyagents.TooManyAgentsClientSettings.get().screenVolume());
