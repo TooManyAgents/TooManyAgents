@@ -1926,10 +1926,12 @@ final class AgentActions {
         if (!(mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation)) return text;
         // What a walk can't get past, which a player's eye on the terrain otherwise has to guess.
         int drop = dropAllowance();
-        return text + String.format(" (a walk steps up at most %d, climbs ladders, vines and scaffolding, %s and needs %d blocks of headroom)",
+        // The pathfinder lays a body out on whole blocks, so one over a block wide needs a way wider than itself.
+        int tall = net.minecraft.util.Mth.ceil(mob.getBbHeight()), wide = net.minecraft.util.Mth.floor(mob.getBbWidth() + 1);
+        return text + String.format(" (a walk steps up at most %d, climbs ladders, vines and scaffolding, %s and needs %d block%s of headroom%s)",
             net.minecraft.util.Mth.floor(Math.max(1, mob.maxUpStep())),
             drop >= mob.level().getHeight() ? "drops from any height" : "drops at most " + drop + (hands.mortal.getAsBoolean() ? " at your health, more onto slime, hay or honey or into water" : ""),
-            net.minecraft.util.Mth.ceil(mob.getBbHeight()));
+            tall, tall == 1 ? "" : "s", wide > 1 ? " and a way " + wide + " blocks wide" : "");
     }
 
     /** The controller planning a walk right now, whose body takes the drops it can afford. */
