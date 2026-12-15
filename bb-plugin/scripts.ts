@@ -936,12 +936,16 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   async function tellIdleStopped(agent: Agent, state: IdleScript, what: string) {
     state.stopped = what;
     const logs = state.logs.slice(-10);
-    await agents.notice(agent, [
+    const texts = [
       `Your idle script ${state.file} ${what}.`
         + (!state.off ? ' It starts again from the top when this turn ends, and stops the same way at once if nothing has changed.'
           : (state.quickStops >= QUICK_STOPS ? ` That's ${QUICK_STOPS} quick stops in a row, so it` : ' It') + ` won't start again until you set your idle script again.`),
       ...(logs.length ? [`Its last logs:\n${logs.join('\n')}`] : []),
-    ], 'queue-if-active').catch(error => {
+    ];
+    // An agent its player stopped stays stopped: it hears this with whatever next starts its turn.
+    await bb.sdk.threads.events.list({ threadId: agent.threadId, types: ['turn/completed'], order: 'desc', limit: '1' }).then(([ended]) =>
+      ended?.type === 'turn/completed' && ended.data.status === 'interrupted' ? agents.quietNotice(agent, texts) : agents.notice(agent, texts, 'queue-if-active')
+    ).catch(error => {
       bb.log.warn(`Could not tell agent ${agent.agentId} its idle script stopped: ${describe(error)}`);
       // Nothing will end the turn it is waiting for.
       if (!state.off) state.stopped = undefined;
