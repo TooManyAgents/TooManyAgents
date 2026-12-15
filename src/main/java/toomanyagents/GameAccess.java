@@ -3202,11 +3202,12 @@ final class GameAccess {
             respawn == null ? null : respawn./*? if >=1.21.2 {*/position()/*?} else {*//*pos()*//*?}*/, where, told));
         // An agent that killed another, which looks like any mob of its kind, is told whom it killed; its script's hits and shots come from its hands.
         Entity credit = mob.getKillCredit() instanceof AgentHands its ? its.body() : mob.getKillCredit();
-        if (credit instanceof Mob killer && AgentRules.isAgent(killer) && owner(killer) instanceof Owner whose) {
-            var kind = mob.getType().getDescription().getString().toLowerCase(java.util.Locale.ROOT);
-            whose.told.accept(Nbt.string(killer.getPersistentData(), "too_many_agents_agent"), null, "You killed " + mob.getName().getString() + ", which is another agent in a "
-                + kind + "'s body, not a " + kind + ", so it drops no " + kind + " loot; an entity with entity.agent set is an agent.");
-        }
+        if (credit instanceof Mob killer && killer != mob && AgentRules.isAgent(killer) && owner(killer) instanceof Owner whose)
+            whose.told.accept(Nbt.string(killer.getPersistentData(), "too_many_agents_agent"), null, "You killed " + mob.getName().getString() + ", another agent's character"
+                // The mod's own character looks like no creature.
+                + (BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getNamespace().equals("too_many_agents") ? ""
+                    : " that looks like any other " + mob.getType().getDescription().getString().toLowerCase(java.util.Locale.ROOT))
+                + ", so it drops no creature loot. An entity with entity.agent set is an agent.");
         // A script of the turn's own hears of it as it ends.
         if (!(byMob.get(mob) instanceof AgentActions controller && controller.turnScripted()) && "working".equals(agentState(mob).activity()))
             unheard.put(mob.getUUID(), new Unheard(told, System.currentTimeMillis()));
