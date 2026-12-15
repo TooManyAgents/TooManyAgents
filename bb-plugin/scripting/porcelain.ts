@@ -417,12 +417,13 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     collect: async targets => {
       const queue = [targets].flat();
       if (!queue.length) return { collected: [], missed: [] };
-      const before = counts(), missed = [];
+      const before = counts(), missed = [], dug = new Set<string>();
       let failures = 0, firstError;
       // Only what the block drops is gathered, not whatever else lies about.
       const digAndGather = async (block: Block) => {
         const lying = new Set(Object.values(bot.entities).filter(isDrop));
         await bot.dig(block);
+        dug.add(block.position.toString());
         await bot.waitForTicks(5);   // let the drops land
         missed.push(...(await collect(Object.values(bot.entities).filter(entity =>
           isDrop(entity) && !lying.has(entity) && entity.position.distanceTo(block.position) <= 6))).missed);
@@ -433,21 +434,25 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
         queue.splice(queue.indexOf(target), 1);
         try {
           if (hasDroppedItem(target)) { missed.push(...(await collect(target)).missed); continue; }
-          let block = bot.blockAt(target.position);
-          if (!block || block.type !== target.type) continue;   // already gone or changed
-          await bot.tool.equipForBlock(block, { requireHarvest: true });
           // Ground not yet reached reads as rock, and shows what it is a few ticks after it is reached; that may not be what was asked for.
           const rock = ['stone', 'deepslate', 'netherrack', 'end_stone'].includes(target.name);
+          // A block that isn't what was asked for any more is missed, saying what it is now, unless this call dug it on the way.
+          const changed = () => {
+            const now = bot.blockAt(target.position);
+            if (now?.type === target.type) return false;
+            if (!dug.has(target.position.toString())) missed.push({ name: target.name, position: target.position.clone(),
+              reason: !now ? 'it is out of sight now' : /^(cave_|void_)?air$/.test(now.name) ? 'it was gone when you got there'
+                : `it is ${now.name} now` + (rock ? `: ground you haven't reached reads as ${target.name}` : '') });
+            return true;
+          };
+          if (changed()) continue;
+          const block = bot.blockAt(target.position)!;
+          await bot.tool.equipForBlock(block, { requireHarvest: true });
           const buried = rock && SIDES.every(([x, y, z]) => bot.blockAt(target.position.offset(x, y, z))?.boundingBox === 'block');
           await reachBuried(block, digAndGather);
           if (buried) await bot.waitForTicks(6);
-          block = bot.blockAt(target.position);
-          if (!block || block.type !== target.type) {
-            missed.push({ name: target.name, position: target.position.clone(),
-              reason: `it is ${block?.name ?? 'out of sight'} now` + (rock ? `: ground you haven't reached reads as ${target.name}` : '') });
-            continue;
-          }
-          await digAndGather(block);
+          if (changed()) continue;
+          await digAndGather(bot.blockAt(target.position)!);
         } catch (error) {
           if (!(error as { code?: string }).code || attacked(error)) throw error;
           failures++; firstError ??= error;
@@ -459,8 +464,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       const collected = [];
       for (const [name, count] of counts()) if (count > (before.get(name) ?? 0)) collected.push({ name, count: count - (before.get(name) ?? 0) });
       // A block missed and then dug on the way to another isn't missed: what it dropped is under collected, or missed as a drop.
-      const dug = (miss: { position: Vec3 }) => !missedDrops.has(miss) && /^(cave_|void_)?air$/.test(bot.blockAt(miss.position)?.name ?? '');
-      return { collected, missed: missed.filter(miss => stillMissed(miss) && !dug(miss)) };
+      return { collected, missed: missed.filter(miss => stillMissed(miss) && (missedDrops.has(miss) || !dug.has(miss.position.toString()))) };
     },
   };
   const methods = { collect, pillarUp, placeAt, store, take, give, fight, slice, craft: wrappedCraft, collectBlock } satisfies Pick<Bot, 'collect' | 'pillarUp' | 'placeAt' | 'store' | 'take' | 'give' | 'fight' | 'slice' | 'craft' | 'collectBlock'>;
