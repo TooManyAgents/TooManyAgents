@@ -37,6 +37,7 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
   const speech = agentSpeech(bb);
   const gitApi = git(bb);
   const pending = new Map<string, Promise<void>>();
+  const waiting = new Map<string, { live: Session; agentId: string; next: Promise<void> }>();
   let disposed = false;
   const statuses = new Map<string, { until: number; value: ReturnType<typeof gitApi.status> }>();
 
@@ -114,10 +115,14 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
   }
 
   function sync(live: Session, agentId: string, threadId: string): Promise<void> {
+    // A sync that hasn't started yet reads everything once it does, so later requests for the same body join it.
+    const queued = waiting.get(threadId);
+    if (queued?.live === live && queued.agentId === agentId) return queued.next;
     const previous = pending.get(threadId) ?? Promise.resolve();
     const next = previous
       .catch(() => undefined)
       .then(async () => {
+        if (waiting.get(threadId)?.next === next) waiting.delete(threadId);
         if (disposed) return;
         let update;
         let thread: Thread | undefined;
@@ -144,6 +149,7 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
         }
         if (!disposed) await worlds.callback(live, "body.sync", { agentId, threadId, ...update });
       });
+    waiting.set(threadId, { live, agentId, next });
     pending.set(threadId, next);
     void next
       .finally(() => {
