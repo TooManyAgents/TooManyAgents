@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -59,6 +60,15 @@ public final class RemoteChunks {
     /** Idle bodies that found no room, and when they may next try. */
     private final Map<String, Long> idleRefused = new HashMap<>();
     private final Set<Chunk> tickets = new LinkedHashSet<>();
+    /**
+     * Every need's chunks, in order, and the sets they came from. A need's set never changes once made, so this is built
+     * again only when the needs hold other sets.
+     */
+    private final Set<Chunk> wanted = new LinkedHashSet<>();
+    private List<Set<Chunk>> wantedFrom;
+    /** The levels tickets are in, in ticket order, worked out again after tickets change. */
+    private List<ServerLevel> ticketLevels = List.of();
+    private boolean ticketsChanged;
     private final ArrayList<Preparation> preparations = new ArrayList<>();
 
     private RemoteChunks() {}
@@ -204,27 +214,50 @@ public final class RemoteChunks {
         });
         needs.values().removeIf(need -> now >= need.until);
         idleRefused.values().removeIf(until -> now >= until);
-        var wanted = new LinkedHashSet<Chunk>();
-        needs.values().forEach(need -> wanted.addAll(need.chunks));
-        tickets.removeIf(chunk -> {
-            if (wanted.contains(chunk)) return false;
-            removeTicket(chunk);
-            return true;
-        });
-        int loading = (int) tickets.stream().filter(chunk -> !chunk.ready()).count(), started = 0;
-        for (var chunk : wanted) {
-            if (tickets.contains(chunk)) continue;
-            if (!chunk.ready() && (loading >= MAX_LOADING || started >= STARTS_PER_TICK)) continue;
-            //? if >=1.21.5 {
-            chunk.level.getChunkSource().addTicketWithRadius(TICKET.get(), chunk.pos, 2);
-            //?} else
-            //chunk.level.getChunkSource().addRegionTicket(TICKET, chunk.pos, 2, chunk.pos, true);
-            tickets.add(chunk);
-            if (!chunk.ready()) { loading++; started++; }
+        // Tickets end each tick within wanted, so only a changed wanted has tickets to let go.
+        if (!wantedFromNeeds()) {
+            wantedFrom = null;
+            wanted.clear();
+            var from = new ArrayList<Set<Chunk>>();
+            for (var need : needs.values()) { wanted.addAll(need.chunks); from.add(need.chunks); }
+            tickets.removeIf(chunk -> {
+                if (wanted.contains(chunk)) return false;
+                ticketsChanged = true;
+                removeTicket(chunk);
+                return true;
+            });
+            wantedFrom = from;
+        }
+        // Only when some wanted chunk has no ticket yet.
+        if (tickets.size() < wanted.size()) {
+            int loading = (int) tickets.stream().filter(chunk -> !chunk.ready()).count(), started = 0;
+            for (var chunk : wanted) {
+                if (tickets.contains(chunk)) continue;
+                if (!chunk.ready() && (loading >= MAX_LOADING || started >= STARTS_PER_TICK)) continue;
+                //? if >=1.21.5 {
+                chunk.level.getChunkSource().addTicketWithRadius(TICKET.get(), chunk.pos, 2);
+                //?} else
+                //chunk.level.getChunkSource().addRegionTicket(TICKET, chunk.pos, 2, chunk.pos, true);
+                ticketsChanged = true;
+                tickets.add(chunk);
+                if (!chunk.ready()) { loading++; started++; }
+            }
+        }
+        if (ticketsChanged) {
+            ticketLevels = tickets.stream().map(Chunk::level).distinct().toList();
+            ticketsChanged = false;
         }
         // A dimension with no human players must not put its ticketed entities to sleep after 300 ticks.
-        tickets.stream().map(Chunk::level).distinct().forEach(ServerLevel::resetEmptyTime);
+        ticketLevels.forEach(ServerLevel::resetEmptyTime);
         finished.forEach(Runnable::run);
+    }
+
+    /** Whether wanted was built from the sets the needs hold now, in their order. */
+    private boolean wantedFromNeeds() {
+        if (wantedFrom == null || wantedFrom.size() != needs.size()) return false;
+        int i = 0;
+        for (var need : needs.values()) if (need.chunks != wantedFrom.get(i++)) return false;
+        return true;
     }
 
     public JsonObject snapshot() {
@@ -247,7 +280,10 @@ public final class RemoteChunks {
     private void close() {
         tickets.forEach(RemoteChunks::removeTicket);
         tickets.clear();
+        ticketLevels = List.of();
         needs.clear();
+        wanted.clear();
+        wantedFrom = null;
         idleRefused.clear();
         var waiting = new ArrayList<>(preparations);
         preparations.clear();
