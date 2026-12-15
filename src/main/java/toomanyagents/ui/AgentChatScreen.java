@@ -1172,11 +1172,11 @@ public final class AgentChatScreen extends PlainInputScreen {
     private void saveIdentity(JsonObject changes) {
         BodySettings.forProject(changes, worldAgent());
         savingIdentity++;
-        access.updateSettings(agentId, changes).whenComplete((unused, failure) -> executeUi(() -> {
+        // A save that works clears an earlier one's failure.
+        finish("save", access.updateSettings(agentId, changes), () -> {
             savingIdentity--;
-            if (failure != null) fail(Errors.couldNot("save", failure));
             if (savingIdentity == 0 && !controls.behaviorsOpen) behaviors = null;
-        }));
+        });
     }
 
     private List<String> images() { return draftImages; }
