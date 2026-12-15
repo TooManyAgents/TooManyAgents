@@ -5,8 +5,10 @@ import com.google.gson.JsonObject;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.MultiLineEditBox;
 import net.minecraft.core.BlockPos;
@@ -30,6 +32,8 @@ public final class StationScreen extends SettingsFormScreen {
     private final Map<String, String> terminalFolders = new HashMap<>();
     // Kept across rebuilds, so what is being typed stays.
     private MultiLineEditBox instructions;
+    // States the station leaves unset, shown as yours but never saved unless chosen here.
+    private final Set<String> unset = new HashSet<>();
     private static final String[][] STATES = {{"working", "When working", "working"}, {"wants_you", "When wanting you", "wanting you"}, {"idle", "When idle", "idle"}};
     private static final String[] FIELDS = {"providerId", "model", "reasoningLevel", "serviceTier", "permissionMode", "sessionOptions", "instructions", "behaviors", "mob"};
 
@@ -38,14 +42,15 @@ public final class StationScreen extends SettingsFormScreen {
         super(Component.literal("Station settings"), back);
         this.access = access; this.dimension = AgentModels.text(station, "dimension"); this.id = AgentModels.text(station, "id");
         var p = station.getAsJsonArray("pos"); pos = new BlockPos(p.get(0).getAsInt(), p.get(1).getAsInt(), p.get(2).getAsInt());
-        draft = station.deepCopy();
-        // A state the station leaves unset is the agent's own, from Mod settings, so it shows as yours.
+        draft = station.deepCopy(); showUnset(); saved = fields();
+    }
+    /** A state the station leaves unset is the agent's own, from Mod settings, so it shows as yours. */
+    private void showUnset() {
         var defaults = toomanyagents.TooManyAgentsClientSettings.get().behaviors();
         var behaviors = AgentModels.object(draft, "behaviors").deepCopy();
         var stand = new JsonObject(); stand.addProperty("type", "stand");
-        for (String[] state : STATES) if (!behaviors.has(state[0])) behaviors.add(state[0], defaults.has(state[0]) ? defaults.get(state[0]) : stand);
+        for (String[] state : STATES) if (!behaviors.has(state[0])) { unset.add(state[0]); behaviors.add(state[0], defaults.has(state[0]) ? defaults.get(state[0]) : stand); }
         draft.add("behaviors", behaviors);
-        saved = fields();
     }
     public static JsonObject find(AgentUiAccess access, String id) {
         for (var item : AgentModels.array(AgentModels.object(access.projects(), "world"), "stations")) {
@@ -56,7 +61,11 @@ public final class StationScreen extends SettingsFormScreen {
     }
     @Override protected String heading() { return text("name").isBlank() ? "Station" : text("name"); }
     private String text(String key) { return AgentModels.text(draft, key); }
-    private JsonObject fields() { var fields = new JsonObject(); for (String key : FIELDS) if (draft.has(key)) fields.add(key, draft.get(key).deepCopy()); return fields; }
+    private JsonObject fields() {
+        var fields = new JsonObject(); for (String key : FIELDS) if (draft.has(key)) fields.add(key, draft.get(key).deepCopy());
+        if (fields.get("behaviors") instanceof JsonObject behaviors) for (String state : unset) behaviors.remove(state);
+        return fields;
+    }
     private void change(String key, String value) { draft.addProperty(key, value); }
     private String occupant() {
         for (var item : AgentModels.array(AgentModels.object(access.projects(), "world"), "stations"))
@@ -110,6 +119,9 @@ public final class StationScreen extends SettingsFormScreen {
     }
 
     private void setBehavior(String state, String type) {
+        // Choosing what an unset state already shows keeps it unset.
+        if (type.equals(behaviorType(state))) return;
+        unset.remove(state);
         var behavior = new JsonObject();
         behavior.addProperty("type", type);
         if (type.equals("look")) behavior.addProperty("target", "player");
@@ -278,7 +290,7 @@ public final class StationScreen extends SettingsFormScreen {
         request.add("fields", fields);
         access.blockAction(request).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
             busy = false; feedback = error == null ? "" : Errors.couldNot("save", error);
-            if (error == null) { for (String key : FIELDS) if (result.has(key)) draft.add(key, result.get(key).deepCopy()); saved = fields(); done.run(); }
+            if (error == null) { for (String key : FIELDS) if (result.has(key)) draft.add(key, result.get(key).deepCopy()); showUnset(); saved = fields(); done.run(); }
             else cancelClose();
             if (minecraft.gui.screen() == this) rebuildForm();
         }));
