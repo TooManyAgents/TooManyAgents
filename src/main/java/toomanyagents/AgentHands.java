@@ -528,7 +528,7 @@ public final class AgentHands extends FakePlayer {
         // A player can't target a fluid; mining one would only run until the action times out.
         if (state.getBlock() instanceof LiquidBlock) throw error("mine_target_is_fluid");
         if (!isCreative() && state.getDestroySpeed(level(), pos) < 0) throw error("block_is_unbreakable");
-        if (blockActionRestricted(level(), pos, gameMode.getGameModeForPlayer())) throw error("block_action_restricted");
+        if (blockActionRestricted(level(), pos, gameMode.getGameModeForPlayer())) throw error("block_action_restricted: Adventure mode doesn't let you break this block, so ask your player to change your mode if you need it gone");
         // A ward, on or off, is never an agent's to break.
         if (state.getBlock() instanceof toomanyagents.wards.GuardianWardBlock)
             throw error("ward_is_players_only: agents can't break a ward, on or off; only a player can remove one");
@@ -728,7 +728,7 @@ public final class AgentHands extends FakePlayer {
             checkBlockAccess(placement.getClickedPos());
             // Vanilla Adventure passes on the use; say why instead.
             if (!getAbilities().mayBuild && !getItemInHand(hand).canPlaceOnBlockInAdventureMode(new net.minecraft.world.level.block.state.pattern.BlockInWorld(level(), hit.getBlockPos(), false)))
-                throw error("block_action_restricted");
+                throw error("block_action_restricted: Adventure mode doesn't let you place blocks here, so ask your player to change your mode if you need to build");
             requireUnwarded(placement.getClickedPos());
             // Against a block a placed one replaces, such as air, water or grass, it goes in that block's own cell.
             if (expectedDestination != null && !placement.getClickedPos().equals(expectedDestination))

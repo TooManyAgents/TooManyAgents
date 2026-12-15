@@ -1865,7 +1865,8 @@ final class GameAccess {
 
     /** Explicit block commands have bounded coordinates. Selectors and execute redirects retain vanilla semantics. */
     private CompletableFuture<Void> prepareCommand(MinecraftServer current, Mob mob, String command, BooleanSupplier valid) {
-        if (!agentState(mob).mode().commands) throw error("world_commands_disabled");
+        // Nothing has started yet, so a script can catch this and go on.
+        if (!agentState(mob).mode().commands) throw ScriptRequestRejection.beforeStart(NO_COMMANDS);
         String text = command.strip();
         if (text.startsWith("/")) text = text.substring(1);
         String root = text.split(" ", 2)[0];
@@ -3541,8 +3542,11 @@ final class GameAccess {
             .withHoverEvent(Compat.showText(whose)));
     }
 
+    private static final String NO_COMMANDS = "world_commands_disabled: your game mode doesn't let you run commands,"
+        + " so do it without one or ask your player to change your mode to Creative + commands";
+
     private JsonObject command(MinecraftServer current, Mob mob, JsonObject args) {
-        if (!agentState(mob).mode().commands) throw error("world_commands_disabled");
+        if (!agentState(mob).mode().commands) throw error(NO_COMMANDS);
         var text = string(args, "command", 4096).strip();
         if (text.startsWith("/")) text = text.substring(1);
         if (text.isBlank() || text.contains("\n") || text.contains("\r")) throw error("invalid_command");
