@@ -117,7 +117,9 @@ public final class Wards extends SavedTag {
     /** Server thread: whether agents are kept from changing the block here, because an active ward covers it, or it is a ward. */
     public static boolean locked(ServerLevel level, BlockPos pos) {
         if (level.getBlockState(pos).getBlock() instanceof GuardianWardBlock) return true;
-        var wards = get(level.getServer()).wards.values();
+        // What's published is copied at every change to the record, so it's as current; get() publishes it when it isn't there.
+        var current = published;
+        var wards = current != null && current.server() == level.getServer() ? current.wards() : get(level.getServer()).wards.values();
         if (wards.isEmpty()) return false;
         String dimension = level.dimension().identifier().toString();
         for (var ward : wards)
