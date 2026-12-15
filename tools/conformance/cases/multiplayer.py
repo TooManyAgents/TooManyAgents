@@ -260,9 +260,12 @@ class Party:
         return state.get('guest') and state.get('host') == self.host.id
 
     def agents(self):
-        """The guest's agents in the host's world, spawned the first time."""
+        """The guest's agents in the host's world, spawned the first time. They stand still, so they stay where the
+        cases put them."""
         self.visitor = self.guest.spawn(VISITOR)
         self.helper = self.guest.spawn({**HELPER, 'parentThreadId': self.visitor.thread})
+        for agent in (self.visitor, self.helper):
+            self.guest.request(f'/v1/agents/{quote(agent.id, safe="")}/settings', {'behavior': 'stand'})
         self.visitor.ready()
 
 
