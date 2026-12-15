@@ -51,12 +51,12 @@ export type BuildDiff = {
 
 export type BuildResult = {
   /** done; time (it ran out of action time: build again to carry on); or what is waiting on you */
-  stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'covered' | 'unreachable' | 'occupied' | 'unsupported' | 'unanchored';
+  stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'covered' | 'unpaired' | 'unreachable' | 'occupied' | 'unsupported' | 'unanchored';
   /** cells set this run, cleared ones included, and cells left */
   placed: number; remaining: number;
-  /** cells left, by why they wait: materials, blocked (another block there), protected (a ward), covered (shut in by blocks on every side, so you can't see it: dig one away), unreachable (nowhere to stand with it in reach and in view), occupied (an entity), unsupported (nothing to place against yet), unanchored (nothing in the world or the rest of this plan can ever hold them: they wait on another build, or the plan must change) */
+  /** cells left, by why they wait: materials, blocked (another block there), protected (a ward), covered (shut in by blocks on every side, so you can't see it: dig one away), unpaired (a bed's, door's or tall plant's two halves don't line up in the plan, so neither goes in), unreachable (nowhere to stand with it in reach and in view), occupied (an entity), unsupported (nothing to place against yet), unanchored (nothing in the world or the rest of this plan can ever hold them: they wait on another build, or the plan must change) */
   waiting: Record<string, number>;
-  /** a few cells per reason; why: what an unreachable, covered, unsupported or unanchored cell needs, once for cells that share it; by: who is in an occupied cell */
+  /** a few cells per reason; why: what an unreachable, covered, unpaired, unsupported or unanchored cell needs, once for cells that share it; by: who is in an occupied cell */
   examples: Record<string, { at: Vec3; has?: string; wants: string; why?: string; by?: string }[]>;
   /** items to fetch for the cells waiting on materials */
   need?: Record<string, { need: number; have: number }>;
