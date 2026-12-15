@@ -64,7 +64,8 @@ final class ChatInput extends /*? if >=26.3 {*/TextArea/*?} else {*//*MultiLineE
     void insertText(String text) {
         if (!active) return;
         var before = snapshot();
-        textField.insertText(text.replace("\r\n", "\n").replace('\r', '\n'));
+        // The native field drops tabs, so pasted code keeps its indentation as spaces.
+        textField.insertText(text.replace("\r\n", "\n").replace('\r', '\n').replace("\t", "    "));
         recordEdit(before, "insert");
         editKind = "";
     }
