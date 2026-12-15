@@ -68,6 +68,8 @@ public final class AgentChatScreen extends PlainInputScreen {
     private String feedback = "";
     private boolean feedbackError;
     private long feedbackUntil;
+    // The mob the feedback says there's no room for, while it does.
+    private String noRoomFor;
     // Shown above the composer while nothing newer is: why there are no models, and why the conversation didn't load.
     private String modelsError = "", historyError = "";
     // Failures the player isn't shown, logged once each time they start.
@@ -1545,6 +1547,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         requestEarlier();
         rebuildTranscript();
         if (feedbackUntil > 0 && System.currentTimeMillis() > feedbackUntil) note("");
+        // No room lasts until there is, as a ghost then shows, or another mob is chosen.
+        if (noRoomFor != null && (!noRoomFor.equals(mob()) || SpawnGhost.room(creationSettings))) note("");
         // The support card is off for now: this line opens it.
         // if (supportShown()) supportCard.tick(access, backendAvailable() && !showStop() && !hasDraft() && !sending);
         if (sideChat != null) sideChat.tick();
@@ -1601,6 +1605,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         if (draft() && !SpawnGhost.room(creationSettings)) {
             String mob = Composer.mobLabel(mob()).toLowerCase(java.util.Locale.ROOT);
             fail("There's no room here for " + ("aeiou".indexOf(mob.charAt(0)) < 0 ? "a " : "an ") + mob + ".");
+            noRoomFor = mob();
             return;
         }
         String message = draft;
@@ -2643,10 +2648,10 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     /** Shows progress or a notice above the composer. */
-    private void note(String text) { feedback = text; feedbackError = false; feedbackUntil = 0; }
+    private void note(String text) { feedback = text; feedbackError = false; feedbackUntil = 0; noRoomFor = null; }
 
     /** Shows a failure above the composer. */
-    private void fail(String text) { feedback = text; feedbackError = !text.isBlank(); feedbackUntil = 0; }
+    private void fail(String text) { feedback = text; feedbackError = !text.isBlank(); feedbackUntil = 0; noRoomFor = null; }
 
     /** The status above the composer: the latest note or failure, else what couldn't load, else the agent's own error. */
     private String composerFeedback() {
