@@ -524,7 +524,7 @@ final class Building {
             result.addProperty("remaining", pending.size());
             var counts = new JsonObject();
             var examples = new JsonObject();
-            // Cells out of reach for the same reason say it once.
+            // Cells waiting for the same reason say it once.
             var said = new HashSet<String>();
             reasons.forEach((reason, cells) -> {
                 counts.addProperty(reason, cells.size());
@@ -534,11 +534,20 @@ final class Building {
                     row.add("at", Observations.coordinates(pos.getX(), pos.getY(), pos.getZ()));
                     var have = level.getBlockState(pos);
                     if (!have.isAir()) row.addProperty("has", text(have));
-                    row.addProperty("wants", text(pending.get(pos)));
-                    if (reason.equals("unreachable") && said.add(unreachable.get(pos))) row.addProperty("why", unreachable.get(pos));
-                    if (reason.equals("covered")) row.addProperty("why", "full blocks on all six sides hide every face to place it against, so dig one of them away and build again");
+                    var want = pending.get(pos);
+                    row.addProperty("wants", text(want));
+                    String why = switch (reason) {
+                        case "unreachable" -> unreachable.get(pos);
+                        case "covered" -> "full blocks on all six sides hide every face to place it against, so it can go in only once one of them is gone: dig one away and build again, or leave this cell out of the plan";
+                        case "unanchored" -> "no face of it touches anything solid, in the world or through other blocks of this plan, so nothing can hold it as it goes in: put a temporary block beside or under it and dig that away after, or add a block to the plan that joins it to the rest";
+                        case "unsupported" -> against(pos, want).isEmpty() ? "nothing solid touches any face of it yet, so it goes in once a block of the plan beside it does: sort out the cells waiting for other reasons and build again, or put a temporary block beside or under it and dig that away after"
+                            : !want.canSurvive(level, pos) ? "this block can't stay here without the right block under or behind it, as a door needs ground and a torch a wall, so build that first or change the plan"
+                            : "it would fall, as sand and gravel do with nothing under them, so fill the cell under it first";
+                        default -> null;
+                    };
+                    if (why != null && said.add(why)) row.addProperty("why", why);
                     // Bodies in a crowd are often each other's obstacle; say whose.
-                    var occupant = reason.equals("occupied") ? occupant(pos, pending.get(pos), hands.visibleBody()) : null;
+                    var occupant = reason.equals("occupied") ? occupant(pos, want, hands.visibleBody()) : null;
                     if (occupant != null) row.addProperty("by", occupant.getName().getString());
                     rows.add(row);
                 });
