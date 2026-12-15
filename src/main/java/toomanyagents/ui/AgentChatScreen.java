@@ -711,7 +711,8 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     private boolean backendAvailable() {
-        return preview == null && !Set.of("disconnected", "unavailable").contains(AgentModels.text(state, "status"));
+        String status = AgentModels.text(state, "status");
+        return preview == null && !status.equals("disconnected") && !status.equals("unavailable");
     }
 
     /** Whether choices and queued messages respond: BB is there, or a preview settles them itself. */
