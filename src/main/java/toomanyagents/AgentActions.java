@@ -1621,8 +1621,8 @@ final class AgentActions {
             }
         } catch (RuntimeException unreachable) {
             var why = Objects.requireNonNullElse(unreachable.getMessage(), "no way there").replaceFirst("^unreachable: ", "");
-            // Too high to reach from the ground: tower up beside it instead.
-            if (survival && pace == null) why = shutIn() ? "the build closed you in, so dig your way out and build again" : startTower(buildTarget, range, why);
+            // Too high to reach from the ground: tower up beside it instead, unless the build has shut the body in.
+            if (survival && pace == null && (why = startTower(buildTarget, range, why)) != null && shutIn()) why = "the build closed you in, so dig your way out and build again";
             if (why != null) buildJob.unreachable(buildTarget, why);
             buildTarget = null;
             resetMovement();
@@ -1637,20 +1637,29 @@ final class AgentActions {
         return result;
     }
 
-    // Whether a body on foot inside the plan's bounds can walk to none of the nearest spots just outside them.
+    // Whether a body on foot inside the plan's bounds has no walk out of them: to none of its four sides, from the ground
+    // under the plan to its top layer, can a walk be planned to the nearest spot to stand just beyond it.
     private boolean shutIn() {
         var box = buildJob.bounds();
         var at = mob.blockPosition();
         if (!box.isInside(at)) return false;
-        var outside = new ArrayList<BlockPos>();
-        for (var cell : BlockPos.betweenClosed(box.minX() - 1, box.minY() - 1, box.minZ() - 1, box.maxX() + 1, box.maxY() + 1, box.maxZ() + 1))
-            if (!box.isInside(cell) && standable(net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, cell))) outside.add(cell.immutable());
-        outside.sort(java.util.Comparator.comparingDouble(cell -> cell.distSqr(at)));
-        for (var cell : outside.subList(0, Math.min(8, outside.size()))) {
-            var path = plan(cell, 0);
+        boolean anySpot = false;
+        for (var side : Direction.Plane.HORIZONTAL) {
+            // The column of cells one step beyond this side.
+            int x0 = side == Direction.EAST ? box.maxX() + 1 : side == Direction.WEST ? box.minX() - 1 : box.minX();
+            int x1 = side == Direction.EAST ? box.maxX() + 1 : side == Direction.WEST ? box.minX() - 1 : box.maxX();
+            int z0 = side == Direction.SOUTH ? box.maxZ() + 1 : side == Direction.NORTH ? box.minZ() - 1 : box.minZ();
+            int z1 = side == Direction.SOUTH ? box.maxZ() + 1 : side == Direction.NORTH ? box.minZ() - 1 : box.maxZ();
+            BlockPos nearest = null;
+            for (var cell : BlockPos.betweenClosed(x0, box.minY() - 1, z0, x1, box.maxY(), z1))
+                if ((nearest == null || cell.distSqr(at) < nearest.distSqr(at))
+                    && standable(net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, cell))) nearest = cell.immutable();
+            if (nearest == null) continue;
+            anySpot = true;
+            var path = plan(nearest, 0);
             if (path != null && path.canReach()) return false;
         }
-        return !outside.isEmpty();
+        return anySpot;
     }
 
     private static final int TOWER_MAX = 6;
