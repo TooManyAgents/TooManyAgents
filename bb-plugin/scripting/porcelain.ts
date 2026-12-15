@@ -257,9 +257,9 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       seen ||= lying > 0;
     }
     if ([...given.keys()].some(item => (counts().get(item) ?? 0) > (left.get(item) ?? 0)))
-      throw failure('GiveFailed', `the ${what} hit something on the way and came back to you, so ${name ?? 'the player'} didn't get them; stand on their level with nothing between you and give again`);
+      throw failure('GiveFailed', `the ${what} hit something on the way and came back to you, so ${name ?? 'the player'} didn't get them. Stand on their level with nothing between you and give again`);
     const lying = thrown()[0];
-    if (lying) throw failure('GiveFailed', `the ${what} landed at ${at(lying.position.floored())} and ${name ?? 'the player'} hasn't picked them up, maybe because their inventory is full; tell them, or collect the drop and give again from closer`);
+    if (lying) throw failure('GiveFailed', `the ${what} landed at ${at(lying.position.floored())} and ${name ?? 'the player'} hasn't picked them up, maybe because their inventory is full. Tell them, or collect the drop and give again from closer`);
     return [...given].map(([name, count]) => ({ name, count }));
   };
 

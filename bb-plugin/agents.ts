@@ -173,7 +173,7 @@ export function minecraftAgents(
     // One placed by a command has no owner.
     if (found.mine !== true)
       throw new ApiError("station_not_yours", found.owner ? `Station ${found.name} is another player's; you can only spawn at stations of the player who spawned you.`
-        : `${found.name} has no owner. Break it and place your own.`);
+        : `Station ${found.name} has no owner, so no agent can spawn at it. Ask your player to break it and place it again.`);
     if (!found.projectId)
       throw new ApiError("station_without_project", `Station ${found.name} has no project yet.`);
     return found;

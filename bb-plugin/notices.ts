@@ -88,7 +88,7 @@ const STOPPED = new Map([
   ["character_already_busy", "another script still has your character. Wait a moment, then run yours again."],
   ["script_no_longer_controls_character", "this script no longer has your character, because it was stopped or another script took over. Run it again if you still need it."],
   ["script_deadline_exceeded", "your script ran past its deadline, so it was stopped. Run it again with a longer deadline, up to 1800 seconds, or split the work."],
-  ["interrupted", "the player who spawned you pressed stop, which ended this."],
+  ["interrupted", "this was interrupted, usually because the player who spawned you pressed stop."],
 ]);
 
 /** A refusal from the world, with what an agent can do about it. */
