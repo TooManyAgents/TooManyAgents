@@ -62,6 +62,7 @@ public final class AgentNameTags {
     private static final List<String> WORKING = List.of("Working...");
     // New speech shows by itself within this many blocks, about as far as it can be read; the crosshair brings it back from this near.
     private static final double LEGIBLE = 20, AIM = 6;
+    private static final float NEAREST = 2;
     // The name plate's top is about this far above the tag's anchor, in blocks.
     private static final float NAME_TOP = 0.6F;
     private static final int BARS = 4;
@@ -271,8 +272,10 @@ public final class AgentNameTags {
     private static Matrix4f frame(PoseStack pose, Vec3 anchor, Quaternionf camera) {
         pose.pushPose();
         pose.translate(anchor.x, anchor.y + 0.5, anchor.z);
+        // Nearer than NEAREST blocks a tag stops growing, so a body in your face doesn't fill the screen with it.
+        float unit = UNIT * Math.min(1, pose.last().pose().getTranslation(new org.joml.Vector3f()).length() / NEAREST);
         Draw.turn(pose.last(), camera);
-        pose.scale(UNIT, -UNIT, UNIT);
+        pose.scale(unit, -unit, unit);
         var matrix = new Matrix4f(pose.last().pose());
         pose.popPose();
         return matrix;
