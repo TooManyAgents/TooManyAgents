@@ -352,10 +352,12 @@ final class ChatDetails {
 
     /**
      * Whether Keep going mode wakes this world agent when it stops. One with an idle script runs that instead, so the
-     * row stays hidden. Clicking turns it on or off for this agent.
+     * row stays hidden, as it does for an archived agent or one whose body was removed. Clicking turns it on or off for
+     * this agent.
      */
     private int keptGoing(GuiGraphicsExtractor g, int x, int y, int x1, int at, int mouseX, int mouseY) {
-        if (!worldAgent()) return y;
+        if (!worldAgent() || AgentModels.text(state.get(), "conversation").equals("archived")
+            || AgentModels.text(state.get(), "bodyState").equals("removed")) return y;
         var settings = AgentModels.object(state.get(), "settings");
         if (!AgentModels.text(settings, "idleScript").isBlank()) return y;
         boolean kept = AgentModels.flag(settings, "keepGoing");
