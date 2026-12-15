@@ -954,7 +954,7 @@ final class AgentActions {
     private void flightInRange(Vec3 wanted) {
         travelled = true;
         if (!flight.started() && mob.position().distanceToSqr(wanted) > 64 * 64)
-            throw error("target_outside_navigation_radius_64: a move goes at most 64 blocks, so go there in legs of up to 64 blocks each");
+            throw error(tooFar(true, 64));
     }
 
     // A flying body approaches an entity by flying to it.
@@ -1212,7 +1212,7 @@ final class AgentActions {
         var moving = moving();
         boolean riding = moving != mob;
         if (mob.isPassenger() && !riding) throw error("dismount_before_navigation");
-        if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk's goal is at most 64 blocks away, so walk there in legs of up to 64 blocks, each ending on ground you can stand on");
+        if (mob.position().distanceToSqr(target) > 64 * 64) throw error(tooFar(false, 64));
         var pos = BlockPos.containing(target);
         // A new walk, or one after a pause (a build placing between walks), is judged afresh. A chase's goal moves.
         if (ticks != walkedAt + 1 || accuracy == 0 && !pos.equals(walkingTo)) { windowTicks = 0; windowStart = mob.position(); }
@@ -1961,6 +1961,12 @@ final class AgentActions {
             case WALKABLE, WATER_BORDER, FIRE_IN_NEIGHBOR, DAMAGING_IN_NEIGHBOR, RAIL -> true;
             default -> false;
         };
+    }
+
+    /** Refuses a goal farther than one walk or flight goes; the code names the limit, a flight route's or navigation's. */
+    static String tooFar(boolean flight, int radius) {
+        return "target_outside_" + (radius == FlightRoute.RANGE ? "flight" : "navigation") + "_radius_" + radius + ": a " + (flight ? "flight" : "walk")
+            + " goes at most " + radius + " blocks, so go there in legs of up to " + radius + " blocks" + (flight ? " each" : ", each ending on ground you can stand on");
     }
 
     // Why walking can't get there, and the closest the body can get.
