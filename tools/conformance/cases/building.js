@@ -139,6 +139,15 @@ test('build clears water in view', ['bot.build', 'BuildResult.stopped', 'BuildRe
     return { stopped, placed };
   });
 
+test('build leaves a door whose halves don\'t line up', ['bot.build', 'BuildResult.stopped', 'BuildResult.placed', 'BuildResult.waiting'],
+  { setup: reset }, async t => {
+    // The upper half beside the lower one, not above it: neither goes in.
+    const door = [[0, 0, 0, 'oak_door[half=lower]'], [1, 0, 0, 'oak_door[half=upper]']];
+    const { stopped, placed, remaining, waiting } = await bot.build({ schematic: door, origin: at(2, 0, 2) });
+    for (const [dx, dy] of [[2, 0], [2, 1], [3, 0], [3, 1]]) t.oracle(`execute if block ~${dx} ~${dy} ~2 minecraft:air`);
+    return { stopped, placed, remaining, waiting };
+  });
+
 test('build turns and mirrors a plan', ['bot.build', 'BuildTarget.rotation', 'BuildTarget.mirror'], { setup: reset }, async t => {
   const step = [[0, 0, 0, 'oak_stairs[facing=east]'], [1, 0, 0, 'stone']];
   const turned = await bot.build(reading('BuildTarget', { schematic: step, origin: at(2, 0, 2), rotation: 90 }));

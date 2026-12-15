@@ -518,6 +518,25 @@ def physical(t):
     return got
 
 
+FIGHT = """let foe;
+for (let tick = 0; tick < 40 && !(foe = Object.values(bot.entities).find(entity => entity.agent?.name === args.name)); tick += 2) await bot.waitForTicks(2);
+return await bot.fight(foe).then(outcome => ({ outcome }), error => ({ code: error.code }));"""
+
+
+def fight_agent(t):
+    """On Peaceful one agent can't hurt another, so the host's agent fighting the guest's gives up and says why."""
+    p = the_party(t)
+    place(t, p)
+    t.command('difficulty peaceful')
+    t.command(f'tp {p.conformance.body} {p.at(0, 0, 0)} -90 0')
+    t.command(f'data merge entity {p.visitor.body} {{Health:20f}}')
+    got = p.conformance.run(FIGHT, {'name': 'Visitor'})
+    assert got.get('code') == 'Unharmed', got
+    t.touched.add('bot.fight')
+    t.oracle(f'data get entity {p.visitor.body} Health', 20)
+    return got
+
+
 LEFT = """const seen = [];
 bot.on('playerLeft', player => seen.push(['left', player.username]));
 bot.on('playerJoined', player => seen.push(['joined', player.username]));
@@ -579,6 +598,7 @@ CASES = [
     ('agents of two players hear each other\'s chat and whispers', ['bot.whisper', 'bot.event:whisper', 'bot.event:chat'], hear_each_other),
     ('a mention reaches another player\'s agent only if their player takes messages', ['bot.chat(text, options)'], mention),
     ('the guest\'s agent moves, digs, places, opens a chest and reads the world through the host', [], physical),
+    ('fighting the guest\'s agent on Peaceful gives up, as one agent can\'t hurt another', ['bot.fight'], fight_agent),
     ('a guest that leaves takes its agents along and brings them back', ['bot.event:playerLeft', 'bot.event:playerJoined'], leaves_and_rejoins),
     ('the guest goes back to its own world', [], goes_home),
 ]

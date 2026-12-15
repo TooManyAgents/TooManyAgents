@@ -258,6 +258,18 @@ test('give tosses items to a player, who collects them', ['bot.give', 'bot.owner
     return { given, collector: collector.username === bot.owner, item: item.getDroppedItem?.()?.name ?? null, left: bot.inventory.count('apple'), nobody, none };
   });
 
+// The player stands close beyond a glass wall, so the agent tosses from where it is and the apples fall back on its side.
+test('give fails when the items don\'t reach the player', ['bot.give', 'bot.owner'],
+  { setup: [...supply('minecraft:apple 3'), 'clear @s', 'tp {agent} ~ ~ ~', 'fill ~-1 ~ ~1 ~1 ~2 ~1 minecraft:glass', 'tp @s ~ ~ ~2.5'] },
+  async t => {
+    // The wall stood throughout; clearing it leaves the arena as the next case expects.
+    t.oracle('fill ~-1 ~ ~1 ~1 ~2 ~1 minecraft:air', 9);
+    await stocked();
+    const refused = await failure(bot.give(bot.owner, 'apple'));
+    t.oracle('execute if items entity @s container.* minecraft:apple', false);
+    return { refused };
+  });
+
 test('consume refuses food when full', ['bot.consume'],
   { setup: [...supply('minecraft:cooked_beef 5'), 'effect give {agent} minecraft:saturation 1 255'] }, async t => {
     await stocked();
