@@ -664,12 +664,7 @@ final class AgentActions {
                     // Navigation targets whole tiles, so a coordinate goal arrives anywhere in its tile.
                     var tile = BlockPos.containing(wanted);
                     if (standsAt(tile) && (!args.has("entity") || moving().position().distanceTo(wanted) <= 2.0)) finish("completed", "arrived", null);
-                    else try { navigate(wanted); }
-                    catch (IllegalStateException failure) {
-                        // A goal no one can stand in is usually somewhere to get near.
-                        if (args.has("entity") || !failure.getMessage().contains("the closest walkable cell")) throw failure;
-                        throw error(failure.getMessage() + ". To get near it, walk to that closest cell, or approach " + at(tile) + " to stop within reach of it");
-                    }
+                    else navigate(wanted);
                 }
                 case "approach" -> approach();
                 case "build" -> build();
@@ -1254,7 +1249,9 @@ final class AgentActions {
                     ? "no walking path to " + at(pos) : at(pos) + " is powder snow, which holds you up only in leather boots";
                 case BLOCKED -> at(pos) + " is " + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).getPath() + ", which isn't walkable";
                 default -> "no walking path to " + at(pos) + (planTooLong ? " within the " + WALK_LENGTH + " blocks a walk goes" : "");
-            }, pos, path));
+            }, pos, path)
+                // A walk's goal no one can stand in is usually somewhere to get near.
+                + ("walk".equals(kind) && !args.has("entity") ? ". To get near it, walk to that closest cell, or approach " + at(pos) + " to stop within reach of it" : ""));
         }
         var path = mob.getNavigation().getPath();
         if (path != null && !path.isDone() && !level.hasChunkAt(path.getNextNodePos())) throw error("path_enters_unloaded_chunk");
