@@ -16,8 +16,19 @@ import net.minecraft.world.phys.Vec3;
 public final class SpawnSpot {
     // How far around the start a body may stand, and how far down a column it looks for a floor.
     private static final int RADIUS = 12, DROP = 6;
+    // Each column's x and z from the origin, nearest first, and equally near ones in the order of a scan by x then z.
+    private static final int[][] OFFSETS = offsets();
 
     private SpawnSpot() {}
+
+    private static int[][] offsets() {
+        var offsets = new ArrayList<int[]>();
+        for (int dx = -RADIUS; dx <= RADIUS; dx++) for (int dz = -RADIUS; dz <= RADIUS; dz++) offsets.add(new int[]{dx, dz});
+        offsets.sort(Comparator.comparingInt(SpawnSpot::ring));
+        return offsets.toArray(int[][]::new);
+    }
+
+    private static int ring(int[] offset) { return offset[0] * offset[0] + offset[1] * offset[1]; }
 
     /** For the client's ghost: a new body near the player, outside any station. */
     public static boolean find(Level level, Entity anchor, BlockPos target, Mob mob) { return find(level, anchor, target, mob, null); }
@@ -44,19 +55,22 @@ public final class SpawnSpot {
         // Inside a box, search outward from the box point nearest the start; a 1x1 station has one spot.
         var start = target != null ? target : BlockPos.containing(anchor.position().add(Vec3.directionFromRotation(0, anchor.getYRot()).scale(3)));
         var origin = confined == null ? start : confined.clamp(start);
-        var columns = new ArrayList<BlockPos>();
-        for (int dx = -RADIUS; dx <= RADIUS; dx++) for (int dz = -RADIUS; dz <= RADIUS; dz++) {
-            var column = origin.offset(dx, 0, dz);
-            if (confined == null || confined.over(column)) columns.add(column);
-        }
-        var nearest = Comparator.comparingDouble((BlockPos column) -> column.distSqr(origin));
-        if (anchor != null) nearest = nearest.thenComparingDouble(column -> anchor.distanceToSqr(Vec3.atBottomCenterOf(column)));
-        columns.sort(nearest);
         Vec3 unseen = null;
-        for (var column : columns) {
-            if (!stand(level, anchor, mob, column, confined)) continue;
-            if (!(anchor instanceof Player) || sees(level, anchor, mob)) return true;
-            if (unseen == null) unseen = mob.position();
+        // A ring of columns equally near the origin at a time, those nearest the anchor first.
+        for (int from = 0, to; from < OFFSETS.length; from = to) {
+            int ring = ring(OFFSETS[from]);
+            for (to = from + 1; to < OFFSETS.length && ring(OFFSETS[to]) == ring; to++) {}
+            var columns = new ArrayList<BlockPos>(to - from);
+            for (int i = from; i < to; i++) {
+                var column = origin.offset(OFFSETS[i][0], 0, OFFSETS[i][1]);
+                if (confined == null || confined.over(column)) columns.add(column);
+            }
+            if (anchor != null) columns.sort(Comparator.comparingDouble(column -> anchor.distanceToSqr(Vec3.atBottomCenterOf(column))));
+            for (var column : columns) {
+                if (!stand(level, anchor, mob, column, confined)) continue;
+                if (!(anchor instanceof Player) || sees(level, anchor, mob)) return true;
+                if (unseen == null) unseen = mob.position();
+            }
         }
         if (unseen == null) return false;
         mob.snapTo(unseen.x, unseen.y, unseen.z, anchor.getYRot(), 0);
