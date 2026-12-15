@@ -1851,7 +1851,7 @@ final class GameAccess {
                 boolean flight = "creative_fly".equals(JsonState.text(action, "type"));
                 int radius = flight ? FlightRoute.RANGE : 64;
                 if (mob.position().distanceToSqr(target) > radius * radius)
-                    throw ScriptRequestRejection.beforeStart(AgentActions.tooFar(flight, radius));
+                    throw ScriptRequestRejection.beforeStart(AgentActions.tooFar(flight || Gait.flies(mob), radius));
                 var point = BlockPos.containing(target);
                 var from = mob.blockPosition();
                 var min = new BlockPos(Math.min(from.getX(), point.getX()) - 2, Math.min(from.getY(), point.getY()), Math.min(from.getZ(), point.getZ()) - 2);
