@@ -199,7 +199,7 @@ final class AgentMentions {
         if (edit == null) return;
         refresh(edit);
         int key = event./*? if >=26.3 {*/getKey/*?} else {*//*getKeyCode*//*?}*/();
-        if ((key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) && edit.getValue().startsWith("@") && !toPlayer(edit.getValue().trim())) {
+        if ((key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) && edit.getValue().startsWith("@")) {
             // A message that can't go stays in the box, with the reason above it.
             String problem = resolve(edit.getValue().trim()).problem;
             if (problem != null) {
@@ -353,8 +353,6 @@ final class AgentMentions {
     private void send(ClientChatEvent event) {
         var client = Minecraft.getInstance();
         if (speaking || !active(client.gui.screen()) || !event.getMessage().startsWith("@")) return;
-        // "@alpha look" to a friend is ordinary chat, unless an agent has the name.
-        if (toPlayer(event.getMessage())) return;
         var resolved = resolve(event.getMessage());
         // A line naming an agent it can't reach isn't said.
         if (resolved.problem != null) {
@@ -389,11 +387,6 @@ final class AgentMentions {
         if (done > 0) event.setMessage(/*? if >=26.4 {*/line/*?} else {*//*event.getBoundChatType().decorate(line)*//*?}*/);
     }
 
-    private boolean toPlayer(String message) {
-        var address = address(message, 0, candidates());
-        return address != null && player(address);
-    }
-
     /** Whether a mention is of a player by name, and no agent has that name. */
     private boolean player(Address address) {
         var connection = Minecraft.getInstance().getConnection();
@@ -411,8 +404,11 @@ final class AgentMentions {
         int end = 0;
         for (var address : run) {
             var named = named(address, candidates());
-            // "@Hazel @Steve needs wood" tells Hazel about a player.
-            if (!found.isEmpty() && named.isEmpty() && player(address)) break;
+            // "@Hazel @Steve needs wood" tells Hazel about a player; "@Steve @Hazel" would leave Hazel out.
+            if (named.isEmpty() && player(address)) {
+                if (!found.isEmpty()) break;
+                return refused("Mention the agents first, then " + address.name + ".");
+            }
             if (named.size() != 1)
                 return refused(named.isEmpty() ? "No agent here is called " + address.name + "." : "Several agents are called " + address.name + ". Use Tab to choose one.");
             if (found.stream().noneMatch(c -> c.id().equals(named.getFirst().id()))) found.add(named.getFirst());
