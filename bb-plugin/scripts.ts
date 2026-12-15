@@ -849,7 +849,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const live = worlds.session(identity.worldId);
     const agent = await agents.get(live, identity.agentId);
     if (!agent.minecraftAccess || agent.conversation !== 'active' || agent.bodyState !== 'present') return;
-    if (agent.settings.keepGoing !== true || agent.settings.idleScript) return;
+    if (agent.settings.keepGoing !== true) return;
+    // An idle script that will run carries on for it; one switched off after stopping too often or failing to read doesn't.
+    if (agent.settings.idleScript && !idleScripts.get(`${live.worldSessionId}:${agent.agentId}`)?.off) return;
     // A script still running in the background wakes its agent itself.
     for (const run of runs.values()) if (run.agent.threadId === threadId && !run.report) return;
     // A turn the player stopped, or one that failed, isn't woken.
