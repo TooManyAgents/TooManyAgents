@@ -69,7 +69,7 @@ public final class WardScreen extends Screen {
 
     @Override public void onClose() { save(() -> minecraft.gui.setScreen(null)); }
 
-    /** Saves any change, then goes next; a failed save says so above the hotbar. */
+    /** Saves any change, then goes next. A failed save says why above the hotbar and stays open, showing the ward as it still is. */
     private void save(Runnable next) {
         if (busy) return;
         // A ward broken while this was open has nothing left to save.
@@ -90,9 +90,12 @@ public final class WardScreen extends Screen {
         request.add("fields", fields);
         access.blockAction(request).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
             var client = Minecraft.getInstance();
-            if (error != null) com.mojang.logging.LogUtils.getLogger().warn("Could not save a ward", error);
-            if (error != null && client.player != null) toomanyagents.Compat.tell(client.player, Component.literal("Could not save the ward."), true);
-            if (client.gui.screen() == this) next.run();
+            busy = false;
+            if (error == null) { if (client.gui.screen() == this) next.run(); return; }
+            size = ward.size(); up = ward.up(); down = ward.down(); active = ward.active();
+            String reason = Errors.couldNot("save the ward", error);
+            if (client.player != null) toomanyagents.Compat.tell(client.player, Component.literal(reason), true);
+            if (client.gui.screen() == this) rebuildWidgets();
         }));
     }
 }
