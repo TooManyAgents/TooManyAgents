@@ -5,6 +5,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.logging.LogUtils;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import com.google.gson.JsonObject;
@@ -13,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
@@ -93,15 +95,23 @@ final class AgentPortraits {
         var level = Minecraft.getInstance().level;
         if (level == null) return null;
         var body = level.getEntities().get(uuid(AgentModels.text(AgentModels.object(agent, "body"), "entityUuid")));
-        if (body != null) return image(graphics, key, mob, "", Nbt.save(body));
+        if (body != null) return image(graphics, key, mob, "", () -> look(body));
         // Kept apart, so the body's own look replaces it once the body is seen.
         var rolled = IMAGES.get(key + " rolled");
         if (rolled != null) return rolled;
+        // Only a loaded body has a height, and the server rolls it in your dimension.
         var at = AgentModels.object(agent, "position");
-        if (!at.has("x")) return null;
+        if (!at.has("x") || !at.has("y") || !at.has("z") || !AgentModels.text(at, "dimension").equals(level.dimension().identifier().toString())) return null;
         var look = SpawnGhost.look(mob, AgentModels.text(agent, "id"),
             BlockPos.containing(at.get("x").getAsDouble(), at.get("y").getAsDouble(), at.get("z").getAsDouble()));
-        return !look.isDone() || look.join().isEmpty() ? null : image(graphics, key + " rolled", mob, "", look.join());
+        return !look.isDone() || look.join().isEmpty() ? null : image(graphics, key + " rolled", mob, "", look::join);
+    }
+
+    /** The body's look, without its being hurt, dying or on fire, which its portrait would keep for good. */
+    private static CompoundTag look(Entity body) {
+        var look = Nbt.save(body);
+        for (String passing : new String[]{"HurtTime", "DeathTime", "Fire"}) look.remove(passing);
+        return look;
     }
 
     private static UUID uuid(String text) {
@@ -109,7 +119,7 @@ final class AgentPortraits {
     }
 
     /** The image stored under key: the mob with these variants, or wearing this look. */
-    private static Identifier image(GuiGraphicsExtractor graphics, String key, String mob, String variants, CompoundTag look) {
+    private static Identifier image(GuiGraphicsExtractor graphics, String key, String mob, String variants, Supplier<CompoundTag> look) {
         var image = IMAGES.get(key);
         if (image != null) return image;
         // A model needs a level to be made in, so without one the placeholder stands in until there is.
@@ -118,7 +128,7 @@ final class AgentPortraits {
         try {
             var model = model(mob);
             if (model != null && look != null) {
-                SpawnGhost.wear(model, look);
+                SpawnGhost.wear(model, look.get());
                 // The body alone: no name over it, and nothing in its hands or on it but what its mod gave it.
                 model.setCustomName(null);
                 for (var slot : EquipmentSlot.values()) if (slot != EquipmentSlot.BODY) model.setItemSlot(slot, ItemStack.EMPTY);
