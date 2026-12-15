@@ -1307,8 +1307,8 @@ public final class AgentHands extends FakePlayer {
             //?} else {
             /*result = CommonHooks.onInteractEntityAt(this, target, at, InteractionHand.MAIN_HAND);
             if (result == null) result = target.interactAt(this, at, InteractionHand.MAIN_HAND);
-            // Then, with no point chosen, the creature as a whole.
-            if (localHit == null && !result.consumesAction()) result = interactOn(target, InteractionHand.MAIN_HAND);
+            // Then the creature as a whole, as a player's click goes on to when the point took nothing.
+            if (!result.consumesAction()) result = interactOn(target, InteractionHand.MAIN_HAND);
             *///?}
         }
         finally {
