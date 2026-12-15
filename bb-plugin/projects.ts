@@ -139,9 +139,8 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     if (previous) return previous;
     const work = (async () => {
       const world = known ?? await metadata(live);
-      const folder = object(await worlds.callback(live, "world.workspace", {}));
-      const path = string(folder.path, "workspace path");
-      const { primaryHostId } = await bb.sdk.system.config();
+      const [folder, { primaryHostId }] = await Promise.all([worlds.callback(live, "world.workspace", {}), bb.sdk.system.config()]);
+      const path = string(object(folder).path, "workspace path");
       if (!primaryHostId)
         throw new ApiError("host_unavailable", "BB local host daemon is unavailable");
       // A project created before a lost mapping response is found by its owned folder, so a retry never duplicates it.
@@ -418,8 +417,16 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
         .filter((project) => project.kind === "personal")
         .map((project) => ({ ...project, name: "No project" })),
     ];
+    const [saved, { primaryHostId }, hosts, extras] = await Promise.all([
+      Promise.all(rows.map((project) => bb.storage.kv.get<string>(`project-color:${project.id}`))),
+      bb.sdk.system.config(),
+      bb.sdk.hosts.list().then((all) => new Map(all.map((host) => [host.id, host.name]))),
+      // Each folder's extra folders. One BB couldn't list is left out, so saving the project leaves them as they are.
+      Promise.all(rows.map((project) => Promise.all(project.sources.map((source) =>
+        bb.sdk.projects.sources.experimental_folders.list({ projectId: project.id, sourceId: source.id })
+          .then((folders) => folders.map(({ id, path }) => ({ id, path })), () => undefined))))),
+    ]);
     const colors = new Map<string, string>();
-    const saved = await Promise.all(rows.map((project) => bb.storage.kv.get<string>(`project-color:${project.id}`)));
     for (const [index, project] of rows.entries()) {
       const stored = saved[index];
       if (project.kind === "world") colors.set(project.id, "white");
@@ -432,12 +439,6 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
       await bb.storage.kv.set(`project-color:${project.id}`, dye);
       colors.set(project.id, dye);
     }
-    const { primaryHostId } = await bb.sdk.system.config();
-    const hosts = new Map((await bb.sdk.hosts.list()).map((host) => [host.id, host.name]));
-    // Each folder's extra folders. One BB couldn't list is left out, so saving the project leaves them as they are.
-    const extras = await Promise.all(rows.map((project) => Promise.all(project.sources.map((source) =>
-      bb.sdk.projects.sources.experimental_folders.list({ projectId: project.id, sourceId: source.id })
-        .then((folders) => folders.map(({ id, path }) => ({ id, path })), () => undefined)))));
     return rows.map((project, index) => ({
       id: project.id,
       url: project.id === "world" || project.kind === "personal" ? "" : new URL(`/settings/projects/${project.id}`, bb.server.loopbackBaseUrl).href,
