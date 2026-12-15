@@ -69,6 +69,8 @@ final class Voice {
     // Recent voice levels, oldest at head, for the waveform.
     private final float[] levels = new float[BARS];
     private int head;
+    // The nametags were last told nobody hears you.
+    private boolean heardNone;
 
     Voice(IEventBus modBus, Supplier<AgentService> service, AgentMentions mentions, AgentReplies replies) {
         this.service = service;
@@ -116,6 +118,10 @@ final class Voice {
         levels[head] = recording != null ? recording.level : 0;
         head = (head + 1) % BARS;
         var hearing = recording != null ? targets : transcribing;
+        // Nobody hearing you, as last tick, leaves the nametags as they are.
+        boolean none = recording == null && hearing.isEmpty();
+        if (none && heardNone) return;
+        heardNone = none;
         AgentNameTags.listening(hearing.stream().map(Listener::body).collect(java.util.stream.Collectors.toSet()),
             hearing.stream().map(Listener::agent).filter(java.util.Objects::nonNull).collect(java.util.stream.Collectors.toSet()), recording == null ? null : recent());
     }
@@ -216,8 +222,9 @@ final class Voice {
         double bestAngle = CONE, bestDistance = EARSHOT * EARSHOT;
         var ghost = SpawnGhost.standing();
         for (var entity : client.level.getEntities(player, player.getBoundingBox().inflate(EARSHOT))) {
+            // Every agent in bodies() is available: it lists only this world session's agents.
             String id = entity == ghost ? null : bodies.get(entity.getUUID());
-            if (entity != ghost && (id == null || "unavailable".equals(JsonState.text(agents.snapshot(id), "status")))) continue;
+            if (entity != ghost && id == null) continue;
             double distance = entity.distanceToSqr(player);
             if (distance > EARSHOT * EARSHOT) continue;
             double angle = entity.getBoundingBox().getCenter().subtract(eye).normalize().dot(look);
