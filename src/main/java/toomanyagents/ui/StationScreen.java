@@ -158,7 +158,7 @@ public final class StationScreen extends SettingsFormScreen {
             modelChoices.add(new Choice(id, name.isBlank() ? id : name));
         }
         pinned("Model", "", "model", defaultModel, modelChoices, known);
-        var reasoning = new ArrayList<Choice>(); for (String effort : models.efforts()) reasoning.add(new Choice(effort, effort));
+        var reasoning = new ArrayList<Choice>(); for (String effort : models.efforts()) reasoning.add(new Choice(effort, Composer.capitalize(effort)));
         if (!reasoning.isEmpty() || !text("reasoningLevel").isBlank()) pinned("Reasoning", "", "reasoningLevel", defaultEffort, reasoning, known);
         var modes = new ArrayList<String>();
         for (var item : AgentModels.array(catalog, "providers"))
