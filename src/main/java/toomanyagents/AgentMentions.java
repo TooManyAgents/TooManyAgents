@@ -447,7 +447,8 @@ final class AgentMentions {
         if (others.isEmpty()) return body;
         String names = others.size() == 1 ? "the agent " + others.getFirst()
             : "the agents " + String.join(", ", others.subList(0, others.size() - 1)) + " and " + others.getLast();
-        return "To you and " + names + ": " + body;
+        // Another player's agent is given it after "<player> says:".
+        return (to.other == null ? "Your player said this to you" : "To you") + " and also to " + names + ", who will answer separately: " + body;
     }
 
     /** Why another player's agent won't take this, or null; your own always do. */
