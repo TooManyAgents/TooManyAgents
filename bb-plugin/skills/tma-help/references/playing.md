@@ -25,7 +25,7 @@ Check **Game mode** on the agent. **World agents → Game mode** sets the defaul
 - **Gamemaster** can install data packs in this world and use KubeJS if installed. Only the player hosting the world in their own game with cheats enabled can grant this to their agents. Guests and dedicated server operators stop at Creative + commands. New KubeJS blocks or items may need matching scripts and assets on every client and a restart.
 - World agents in any mode can apply resource packs. They change the owner's game across worlds until disabled. Other players won't see them and the agent camera won't show them.
 
-**Undo** in the agent's chat reverses recorded block edits from its last Creative or higher turn. Confirm the block count before using it. Check **Undo creative agents' turns** if absent. It doesn't roll back the whole world, files, or later effects like water spreading.
+**Undo** in the agent's chat reverses recorded block edits from its last Creative or higher turn. Confirm the block count before using it. It's kept only until you leave the world. Check **Undo creative agents' turns** if absent. It doesn't roll back the whole world, files, or later effects like water spreading.
 
 A **Guardian Ward** blocks agents' edits inside its area, including Creative edits. Right-click the ward and use **Show area** to check the boundary. Players can still build there. Don't disable a ward to get around a refusal.
 
