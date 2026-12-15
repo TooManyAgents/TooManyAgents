@@ -632,7 +632,7 @@ public final class AgentHands extends FakePlayer {
             save();
         }
         if (!accepted || serverLevel().getBlockState(pos) == before) throw error("block_break_rejected: the game refused to break it"
-            + (mode().creative ? ", as it does in creative for a held sword or trident, so hold something else and dig again" : ""));
+            + (mode().creative ? ", as it does in creative for a held weapon such as a sword, so hold something else and dig again" : ""));
         var result = status("completed");
         result.add("position", Observations.position(Vec3.atLowerCornerOf(pos)));
         result.addProperty("progress", 1);
