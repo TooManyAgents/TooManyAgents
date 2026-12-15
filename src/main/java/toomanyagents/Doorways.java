@@ -63,7 +63,7 @@ final class Doorways {
         var feet = mob.blockPosition();
         for (var cell : List.of(path.getNextNodePos(), feet)) {
             var block = level.getBlockState(cell).getBlock();
-            if ((block instanceof DoorBlock || block instanceof FenceGateBlock) && mob.position().distanceToSqr(Vec3.atBottomCenterOf(cell)) <= 2.25) {
+            if ((block instanceof DoorBlock || block instanceof FenceGateBlock) && near(mob, cell, 1.5)) {
                 open(mob, walker, level, cell);
                 return;
             }
@@ -74,7 +74,10 @@ final class Doorways {
             if (node.getY() == feet.getY()) continue;
             // Going down, the hatch may be what the body stands on.
             var cell = node.getY() < feet.getY() && level.getBlockState(feet).getBlock() instanceof TrapDoorBlock ? feet : node;
-            if (level.getBlockState(cell).getBlock() instanceof TrapDoorBlock) { open(mob, walker, level, cell); return; }
+            if (!(level.getBlockState(cell).getBlock() instanceof TrapDoorBlock)) continue;
+            // Only once as near as it shuts it again from, or a hatch high over a ladder flaps open and shut.
+            if (near(mob, cell, HATCH)) open(mob, walker, level, cell);
+            return;
         }
     }
 
@@ -101,14 +104,19 @@ final class Doorways {
         walker.opened.removeIf(cell -> {
             var state = level.getBlockState(cell);
             if (!opens(state) || !state.getValue(BlockStateProperties.OPEN)) return true;
-            // A hatch, opened from two blocks below, is shut once the body is as far past it.
-            double past = state.getBlock() instanceof TrapDoorBlock ? 6.25 : 2.25;
-            boolean clear = !cell.equals(next) && mob.position().distanceToSqr(Vec3.atBottomCenterOf(cell)) > past
+            boolean clear = !cell.equals(next) && !near(mob, cell, state.getBlock() instanceof TrapDoorBlock ? HATCH : 1.5)
                 || !walking && state.setValue(BlockStateProperties.OPEN, false).getCollisionShape(level, cell)
                     .move(cell.getX(), cell.getY(), cell.getZ()).toAabbs().stream().noneMatch(mob.getBoundingBox()::intersects);
             if (clear) use(mob, hands, level, cell);
             return clear;
         });
+    }
+
+    // A hatch opens from two and a half blocks below, and shuts once the body is as far past it.
+    private static final double HATCH = 2.5;
+
+    private static boolean near(Mob mob, BlockPos cell, double reach) {
+        return mob.position().distanceToSqr(Vec3.atBottomCenterOf(cell)) <= reach * reach;
     }
 
     private static boolean opens(BlockState state) {

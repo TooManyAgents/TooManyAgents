@@ -38,7 +38,9 @@ abstract class AgentClimbsMixin extends NodeEvaluator {
             var type = getCachedPathType(from.x, from.y + 1, from.z);
             if (type != PathType.OPEN || climbable(from.x, from.y + 1, from.z)) count = add(neighbors, count, from, from.y + 1, type);
         }
-        if (climbable(from.x, from.y - 1, from.z)) count = add(neighbors, count, from, from.y - 1, getCachedPathType(from.x, from.y - 1, from.z));
+        // Down through a hatch however it is hinged, as up through one.
+        if (climbable(from.x, from.y - 1, from.z) || hatch(new BlockPos(from.x, from.y - 1, from.z)))
+            count = add(neighbors, count, from, from.y - 1, getCachedPathType(from.x, from.y - 1, from.z));
         result.setReturnValue(count);
     }
 
@@ -92,14 +94,18 @@ abstract class AgentClimbsMixin extends NodeEvaluator {
             result.setReturnValue((double) pos.getY());
     }
 
-    // A trapdoor hinged as the ladder under it is part of it, as vanilla has it: open, it climbs as a ladder, and the walk
-    // opens it to climb through (Doorways) unless it is iron.
+    // A hatch hinged as the ladder under it is part of it, as vanilla has it: open, it climbs as a ladder.
     private boolean climbable(int x, int y, int z) {
         var pos = new BlockPos(x, y, z);
         var state = currentContext.getBlockState(pos);
-        if (state.is(BlockTags.CLIMBABLE)) return true;
-        if (!(state.getBlock() instanceof TrapDoorBlock) || !state.getValue(TrapDoorBlock.OPEN) && state.is(Blocks.IRON_TRAPDOOR)) return false;
-        var below = currentContext.getBlockState(pos.below());
-        return below.is(Blocks.LADDER) && below.getValue(LadderBlock.FACING) == state.getValue(TrapDoorBlock.FACING);
+        return state.is(BlockTags.CLIMBABLE)
+            || hatch(pos) && currentContext.getBlockState(pos.below()).getValue(LadderBlock.FACING) == state.getValue(TrapDoorBlock.FACING);
+    }
+
+    // A trapdoor over a ladder, which the walk opens to climb through (Doorways) unless it is iron.
+    private boolean hatch(BlockPos pos) {
+        var state = currentContext.getBlockState(pos);
+        return state.getBlock() instanceof TrapDoorBlock && (state.getValue(TrapDoorBlock.OPEN) || !state.is(Blocks.IRON_TRAPDOOR))
+            && currentContext.getBlockState(pos.below()).is(Blocks.LADDER);
     }
 }
