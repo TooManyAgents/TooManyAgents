@@ -664,7 +664,12 @@ final class AgentActions {
                     // Navigation targets whole tiles, so a coordinate goal arrives anywhere in its tile.
                     var tile = BlockPos.containing(wanted);
                     if (standsAt(tile) && (!args.has("entity") || moving().position().distanceTo(wanted) <= 2.0)) finish("completed", "arrived", null);
-                    else navigate(wanted);
+                    else try { navigate(wanted); }
+                    catch (IllegalStateException failure) {
+                        // A goal no one can stand in is usually somewhere to get near.
+                        if (args.has("entity") || !failure.getMessage().contains("the closest walkable cell")) throw failure;
+                        throw error(failure.getMessage() + ". To get near it, walk to that closest cell, or approach " + at(tile) + " to stop within reach of it");
+                    }
                 }
                 case "approach" -> approach();
                 case "build" -> build();
@@ -954,7 +959,7 @@ final class AgentActions {
     private void flightInRange(Vec3 wanted) {
         travelled = true;
         if (!flight.started() && mob.position().distanceToSqr(wanted) > 64 * 64)
-            throw error("target_outside_navigation_radius_64: a move goes at most 64 blocks. Go there in steps");
+            throw error("target_outside_navigation_radius_64: a move goes at most 64 blocks, so go there in legs of up to 64 blocks each");
     }
 
     // A flying body approaches an entity by flying to it.
@@ -1212,7 +1217,7 @@ final class AgentActions {
         var moving = moving();
         boolean riding = moving != mob;
         if (mob.isPassenger() && !riding) throw error("dismount_before_navigation");
-        if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk's goal is at most 64 blocks away. Go there in steps");
+        if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk's goal is at most 64 blocks away, so walk there in legs of up to 64 blocks, each ending on ground you can stand on");
         var pos = BlockPos.containing(target);
         // A new walk, or one after a pause (a build placing between walks), is judged afresh. A chase's goal moves.
         if (ticks != walkedAt + 1 || accuracy == 0 && !pos.equals(walkingTo)) { windowTicks = 0; windowStart = mob.position(); }
