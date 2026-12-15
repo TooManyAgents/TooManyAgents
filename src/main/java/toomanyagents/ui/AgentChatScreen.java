@@ -1551,8 +1551,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         requestEarlier();
         rebuildTranscript();
         if (feedbackUntil > 0 && System.currentTimeMillis() > feedbackUntil) note("");
-        // No room lasts until there is, as a ghost then shows, or another mob is chosen.
-        if (noRoomFor != null && (!noRoomFor.equals(mob()) || SpawnGhost.room(creationSettings))) note("");
+        // No room lasts until there is, as a ghost then shows, or another mob is chosen. Room is looked for once a second, as the ghost does.
+        if (noRoomFor != null && (!noRoomFor.equals(mob()) || minecraft.level != null && minecraft.level.getGameTime() % 20 == 0 && SpawnGhost.room(creationSettings))) note("");
         // The support card is off for now: this line opens it.
         // if (supportShown()) supportCard.tick(access, backendAvailable() && !showStop() && !hasDraft() && !sending);
         if (sideChat != null) sideChat.tick();
