@@ -126,11 +126,16 @@ final class AmbientBehavior {
     }
 
     /**
-     * What the reflex did, for the body's agent to be told once: it would otherwise find itself elsewhere, or hurt, with
-     * no idea why. Told once the creature has left it alone for two seconds, so a long chase is one report however
-     * often it broke off.
+     * What the reflex did, or what the body ate by itself, for the body's agent to be told once: it would otherwise find
+     * itself elsewhere, hurt or short of food, with no idea why. A reflex is told once the creature has left it alone for
+     * two seconds, so a long chase is one report however often it broke off.
      */
     String takeReport() {
+        if (ate != null) {
+            var told = "Between your scripts your character ate 1 " + ate + " from your inventory by itself, because it was " + (hungry ? "too hungry to heal." : "hungry and hurt.");
+            ate = null;
+            return told;
+        }
         if (calmSince < 0 || reacting || mob.tickCount - calmSince < 40) return null;
         calmSince = -1;
         var at = mob.blockPosition();
@@ -159,8 +164,10 @@ final class AmbientBehavior {
         return sum[0];
     }
 
-    private boolean eating;
+    private boolean eating, hungry;
     private int swapped = -1;
+    // What it is eating, and what it ate, for its agent to be told once: it may have been keeping that food.
+    private String meal, ate;
     /**
      * Keeps itself fed while nothing else has its hands: too hungry to heal, or hungry and hurt, it eats the most
      * filling plain food it carries, then takes back what it held. True while eating.
@@ -190,6 +197,8 @@ final class AmbientBehavior {
                 best = slot;
             }
             if (best < 0) return false;
+            hungry = food <= 14;
+            meal = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(hands.getInventory().getItem(best).getItem()).getPath();
             if (best != Compat.selectedSlot(hands.getInventory())) { hands.equip(best, "mainhand"); swapped = best; }
             hands.beginConsume();
             return eating = true;
@@ -200,6 +209,7 @@ final class AmbientBehavior {
     void stopEating(AgentHands hands) {
         if (!eating && swapped < 0) return;
         try {
+            if (eating && hands.consumptionStatus().equals("completed")) ate = meal;
             if (eating && hands.consumptionStatus().equals("using")) hands.cancelUse();
             if (swapped >= 0) hands.equip(swapped, "mainhand");
         } catch (RuntimeException busy) { }
