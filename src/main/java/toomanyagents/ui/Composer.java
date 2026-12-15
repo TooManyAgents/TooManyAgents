@@ -443,7 +443,8 @@ final class Composer {
             boolean search = searchable(open);
             if (search && key == InputConstants.KEY_BACKSPACE && !filter.isEmpty()) refilter(filter.substring(0, filter.length() - 1));
             else if (search && key == InputConstants.KEY_ESCAPE && !filter.isEmpty()) refilter("");
-            else if (key >= InputConstants.KEY_1 && key <= InputConstants.KEY_9) pick(numbered(key - InputConstants.KEY_1));
+            // Once a filter is typed, digits extend it, as in "gpt-5".
+            else if (key >= InputConstants.KEY_1 && key <= InputConstants.KEY_9 && filter.isEmpty()) pick(numbered(key - InputConstants.KEY_1));
             else if (key == InputConstants.KEY_UP || key == InputConstants.KEY_DOWN) {
                 highlight = Math.max(0, nextChoice(visible(), highlight, key == InputConstants.KEY_DOWN ? 1 : -1));
                 // A heading above the first choice stays in view.
@@ -508,7 +509,8 @@ final class Composer {
             if (character >= ' ' && nameDraft.length() < 32) nameDraft += character;
             return true;
         }
-        if (open != null && searchable(open) && (Character.isLetter(character) || character == ' ' || character == '-')) refilter(filter + character);
+        boolean filterChar = Character.isLetter(character) || character == ' ' || character == '-' || !filter.isEmpty() && (Character.isDigit(character) || character == '.');
+        if (open != null && searchable(open) && filterChar) refilter(filter + character);
         if (open != null || behaviorsOpen) return true;
         return input.charTyped(character, modifiers);
     }
@@ -999,7 +1001,8 @@ final class Composer {
             if (index == highlight) graphics.fill(x0 + 2, rowY, x1 - 2, rowY + ROW, HOVER);
             hits.add(new Hit(x0 + 2, rowY, x1 - 2, rowY + ROW, () -> pick(index), null));
             int at = x0 + 6;
-            if (number < 9) KeyBadge.draw(graphics, String.valueOf(++number), at, rowY + 1);
+            // Number keys pick only until a filter is typed.
+            if (filter.isEmpty() && number < 9) KeyBadge.draw(graphics, String.valueOf(++number), at, rowY + 1);
             at += KeyBadge.width("9") + 5;
             switch (control.mark) {
                 case MOB -> { AgentPortraits.render(graphics, option.value(), at, rowY + 1, 10); at += 13; }
