@@ -277,7 +277,8 @@ final class Composer {
 
     /** A list, the behaviors or the name is open, and takes Esc. */
     boolean busy() { return open != null || editingName || behaviorsOpen; }
-    void close() { open = null; behaviorsOpen = false; if (editingName) commitName(false); }
+    /** Puts away what is open. A name being edited is kept, as Enter keeps it; only Esc drops it. */
+    void close() { open = null; behaviorsOpen = false; if (editingName) commitName(true); }
 
     private List<Control> controls() {
         var all = new ArrayList<Control>();
@@ -524,7 +525,8 @@ final class Composer {
             var hit = hits.get(i);
             if (hit.contains(x, y)) { hit.action().run(); return true; }
         }
-        boolean wasOpen = open != null || behaviorsOpen || editingName;
+        // A click away from a name being edited keeps it and still lands where it was aimed.
+        boolean wasOpen = open != null || behaviorsOpen;
         close();
         return wasOpen;
     }
