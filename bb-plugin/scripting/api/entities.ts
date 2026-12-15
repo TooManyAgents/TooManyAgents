@@ -58,8 +58,9 @@ export interface Entity {
   /** @core */
   id: number;
   uuid: string;
-  /** registry name, e.g. 'cow' @core */
+  /** registry name, e.g. 'cow'; another agent's character has its mob's name and type too, so check agent before you hunt @core */
   name: string;
+  /** an agent's character's is the agent's name */
   displayName: string;
   /** @core */
   type: 'player' | 'mob' | 'animal' | 'hostile' | 'passive' | 'water_creature' | 'ambient' | 'living' | 'projectile' | 'object' | 'orb' | 'other';

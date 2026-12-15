@@ -9,7 +9,7 @@ const home = bot.entity.position.clone();
 let asked;
 bot.on('chat', (username, message) => { if (/need you/i.test(message)) asked = username; });
 while (!asked) {
-  const foe = bot.nearestEntity(e => e.type === 'hostile' && e.position.distanceTo(home) < 12);
+  const foe = bot.nearestEntity(e => e.type === 'hostile' && !e.agent && e.position.distanceTo(home) < 12);
   if (foe) {
     if (await bot.fight(foe, { untilHealth: 8 }) === 'hurt') return `badly hurt by ${foe.name}`;
   } else if (bot.entity.position.distanceTo(home) > 3) await bot.moveTo(home).catch(() => {});

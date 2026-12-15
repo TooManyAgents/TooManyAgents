@@ -306,7 +306,7 @@ export function createBot(initial: InitialFrame) {
     for (const key of entityFields) if (Object.hasOwn(source, key)) Object.assign(entity, { [key]: source[key] });
     Object.assign(entity, { yaw: (180 - yaw) * Math.PI / 180, pitch: -pitch * Math.PI / 180,
       // A kind this game data doesn't list, such as a mod's own creature, goes by its registry name.
-      name: kind?.name ?? type.replace(/^.*:/, ''), displayName: kind?.displayName ?? name,
+      name: kind?.name ?? type.replace(/^.*:/, ''), displayName: entity.agent?.name ?? kind?.displayName ?? name,
       // A kind the game couldn't make to inspect ('unknown') is told apart by its health, like one it doesn't list.
       type: Object.hasOwn(source, 'experienceValue') ? 'orb' : kind && kind.type !== 'unknown' ? kind.type : Object.hasOwn(source, 'health') ? 'mob' : 'other',
       isValid: true });
