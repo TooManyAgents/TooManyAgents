@@ -884,6 +884,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         // Settings sent back as shown carry the mode the agent plays with, which leaves what was chosen as it is.
         if(physical.has("mode") && BodySettings.mode(text(physical,"mode"))==mode(agent,cap)) physical.remove("mode");
         if(physical.has("mode") && BodySettings.mode(text(physical,"mode")).above(cap)) return failed(BodySettings.aboveCap(cap));
+        // Only name, mob and mode need the body. The rest are the record's alone, saved while the body is dead, far away or put away.
+        if(List.of("name","mob","mode").stream().noneMatch(physical::has)) {
+            synchronized(this) { requireCurrent(agent,session); for(var entry:physical.entrySet()) agent.settings.add(entry.getKey(),entry.getValue()); }
+            return save();
+        }
         return game.get().updateSettings(agent.body,session,physical).thenCompose(body -> {
             synchronized(this) {
                 requireCurrent(agent,session); agent.body=body;
