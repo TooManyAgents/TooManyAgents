@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
@@ -35,6 +36,8 @@ import toomanyagents.ui.Keys;
 final class AgentMentions {
     // The world refuses longer messages to another player's agent.
     private static final int OTHERS_LIMIT = 256;
+    // Compiled once, since candidates are built every tick while chat is open.
+    private static final Pattern BARE_NAME = Pattern.compile("[\\p{L}\\p{N}_-]+"), SPACES = Pattern.compile("\\s+");
     private final Supplier<AgentService> service;
     private ChatScreen chat;
     private AgentService openedService;
@@ -121,7 +124,7 @@ final class AgentMentions {
         all.sort(Comparator.comparing(c -> c.name.toLowerCase(Locale.ROOT)));
         List<Candidate> result = new ArrayList<>();
         for (var candidate : all) {
-            String token = "@" + (candidate.name.matches("[\\p{L}\\p{N}_-]+") ? candidate.name : new JsonPrimitive(candidate.name));
+            String token = "@" + (BARE_NAME.matcher(candidate.name).matches() ? candidate.name : new JsonPrimitive(candidate.name));
             var same = all.stream().filter(c -> c.name.equalsIgnoreCase(candidate.name)).toList();
             // A name several players' agents share goes by its owner's; only one player's same-named agents need ids.
             // Your own keeps its plain name: another player's agent taking it shouldn't change how you call yours.
@@ -145,7 +148,7 @@ final class AgentMentions {
 
     private static String name(JsonObject agent) {
         // Vanilla normalizes chat whitespace before dispatch.
-        return agent.get("name").getAsString().trim().replaceAll("\\s+", " ");
+        return SPACES.matcher(agent.get("name").getAsString().trim()).replaceAll(" ");
     }
 
     private void refresh(EditBox edit) {
