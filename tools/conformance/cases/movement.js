@@ -381,7 +381,8 @@ test('elytraFly glides from a height and a rocket boosts it', ['bot.elytraFly', 
 
 test('sleep in a bed at night, wake, and be refused by day', ['bot.sleep', 'bot.wake', 'Entity.isSleeping'],
   { setup: [...clear, 'setblock ~3 ~ ~ minecraft:red_bed[facing=east,part=foot]', 'setblock ~4 ~ ~ minecraft:red_bed[facing=east,part=head]',
-    'time set 18000'] }, async t => {
+    // A thunderstorm would let it sleep by day.
+    'time set 18000', 'weather clear'] }, async t => {
     try {
       const bed = bot.blockAt(at(3, 0, 0));
       await bot.approach(bed);
