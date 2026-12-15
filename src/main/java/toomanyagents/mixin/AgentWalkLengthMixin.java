@@ -12,7 +12,8 @@ import toomanyagents.AgentRules;
 
 /**
  * An agent's walk measures its length along the way it keeps to each cell. Vanilla's counts the last way it tried to the
- * cell, kept or not, which overcounts a way round walls by a quarter or more.
+ * cell, kept or not, which overcounts a way round walls by a quarter or more. It counts the blocks walked, not what a
+ * hurting drop or a berry bush adds to a step's cost (AgentRules.stepCost), so a short way through bushes isn't too long.
  */
 @Mixin(PathFinder.class)
 abstract class AgentWalkLengthMixin {
@@ -21,7 +22,8 @@ abstract class AgentWalkLengthMixin {
         if (!AgentRules.plansWalk()) { original.call(next, walked); return; }
         // Vanilla keeps this way when next is new to the search or this way costs less, as it decides just after.
         if (next.inOpenSet() && !(current.g + step + next.costMalus < next.g)) return;
-        original.call(next, walked);
-        AgentRules.walked(walked);
+        float length = current.walkedDistance + current.distanceTo(next);
+        original.call(next, length);
+        AgentRules.walked(length);
     }
 }
