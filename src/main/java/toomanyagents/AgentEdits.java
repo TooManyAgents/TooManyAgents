@@ -141,6 +141,7 @@ public final class AgentEdits {
         if (latest == null) throw new IllegalStateException("Nothing to undo.");
         int undone = 0, left = 0;
         var unloaded = new ArrayDeque<Change>();
+        var restored = new ArrayList<Change>();
         for (int i = latest.changes().size() - 1; i >= 0; i--) {
             var change = latest.changes().get(i);
             var level = server.getLevel(change.dimension());
@@ -148,17 +149,32 @@ public final class AgentEdits {
             // Loading chunks here would stall the server, so those wait for an undo once they're loaded again.
             if (!level.hasChunkAt(change.pos())) { unloaded.addFirst(change); continue; }
             var now = level.getBlockState(change.pos());
-            // Already back, as when one half of a door goes with the other.
+            // Already back, as when a player broke a block the agent placed.
             if (now.getBlock() == change.before().getBlock()) continue;
             // Changed since, or inside a ward placed since: a ward keeps agents' changes out, undoing included.
             if (now.getBlock() != change.after().getBlock() || Wards.locked(level, change.pos())) { left++; continue; }
-            level.setBlock(change.pos(), change.before(), Block.UPDATE_ALL);
+            // Without telling the neighbors yet, so taking one half of a door away doesn't pop the other half as an item before its own turn.
+            level.setBlock(change.pos(), change.before(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+            restored.add(change);
             var entity = change.data() == null ? null : level.getBlockEntity(change.pos());
             //? if >=1.21.6 {
             if (entity != null) { entity.loadWithComponents(net.minecraft.world.level.storage.TagValueInput.create(net.minecraft.util.ProblemReporter.DISCARDING, level.registryAccess(), change.data())); entity.setChanged(); }
             //?} else
             //if (entity != null) { entity.loadWithComponents(change.data(), level.registryAccess()); entity.setChanged(); }
             undone++;
+        }
+        // Then the neighbors, as /fill does after setting its blocks, and anything left hanging goes without dropping an item.
+        for (var change : restored) {
+            var level = server.getLevel(change.dimension());
+            var state = level.getBlockState(change.pos());
+            int quiet = Block.UPDATE_CLIENTS | Block.UPDATE_SUPPRESS_DROPS;
+            change.after().updateIndirectNeighbourShapes(level, change.pos(), quiet);
+            state.updateNeighbourShapes(level, change.pos(), quiet);
+            state.updateIndirectNeighbourShapes(level, change.pos(), quiet);
+            //? if >=1.21.5 {
+            level.updateNeighboursOnBlockSet(change.pos(), change.after());
+            //?} else
+            //level.updateNeighborsAt(change.pos(), change.after().getBlock());
         }
         sizes.merge(agentId, unloaded.size() - latest.changes().size(), Integer::sum);
         if (!unloaded.isEmpty()) kept.addLast(new Turn(latest.number(), new ArrayList<>(unloaded)));
