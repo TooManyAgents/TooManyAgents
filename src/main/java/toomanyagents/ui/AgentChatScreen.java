@@ -1060,7 +1060,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             .shown(() -> !draft() && activeAgent() && !AgentModels.text(state, "threadId").isBlank()).locked(() -> archiving || working())
             .action(() -> { if (confirmable(archiveArmedAt)) archive(); else if (!armed(archiveArmedAt)) archiveArmedAt = System.currentTimeMillis(); }));
         result.undo(new Composer.Control("Undo")
-            .label(() -> undoing ? "Undoing…" : armed(undoArmedAt) ? "Click again to undo " + blocks(undoable()) + "\nWARNING: this will undo everything this agent did in its last turn" : "Undo " + blocks(undoable()))
+            .label(() -> undoing ? "Undoing…" : armed(undoArmedAt) ? "Click again to undo " + blocks(undoable()) + "\nWARNING: this will undo everything this agent did in its last turn you have not undone" : "Undo " + blocks(undoable()))
             .color(() -> armed(undoArmedAt) ? 0xFFFF6858 : Composer.SOFT)
             .shown(() -> !draft() && worldAgent() && (undoable() > 0 || undoing)).locked(() -> undoing || working() || !availableHere())
             .action(() -> { if (confirmable(undoArmedAt)) undo(); else if (!armed(undoArmedAt)) undoArmedAt = System.currentTimeMillis(); }));
