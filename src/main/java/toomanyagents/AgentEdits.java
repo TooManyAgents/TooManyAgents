@@ -173,8 +173,10 @@ public final class AgentEdits {
             state.updateIndirectNeighbourShapes(level, change.pos(), quiet);
             //? if >=1.21.5 {
             level.updateNeighboursOnBlockSet(change.pos(), change.after());
-            //?} else
-            //level.updateNeighborsAt(change.pos(), change.after().getBlock());
+            //?} else {
+            /*level.updateNeighborsAt(change.pos(), change.after().getBlock());
+            if (state.hasAnalogOutputSignal()) level.updateNeighbourForOutputSignal(change.pos(), state.getBlock());
+            *///?}
         }
         sizes.merge(agentId, unloaded.size() - latest.changes().size(), Integer::sum);
         if (!unloaded.isEmpty()) kept.addLast(new Turn(latest.number(), new ArrayList<>(unloaded)));
