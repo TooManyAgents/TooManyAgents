@@ -386,7 +386,10 @@ final class ChatDetails {
         y = header(g, CHEST, "Inventory", List.of(), inventoryOpen, () -> inventoryOpen = !inventoryOpen, x, y, x1, at, mouseX, mouseY);
         if (!inventoryOpen) return y;
         y += 4;
-        if (!carried.unread().isBlank()) { text(g, Draw.ellipsis(carried.unread(), x1 - x), x, y, PAST); return y + LINE; }
+        if (!carried.unread().isBlank()) {
+            for (var line : font.split(Component.literal(carried.unread()), x1 - x)) { g.text(font, line, x, y, PAST, false); y += LINE; }
+            return y;
+        }
         String blocked = tradeBlocked.get();
         int cell = Math.min(18, (x1 - x) / 9), gridHeight = cell * 4 + 3;
         boolean over = blocked.isBlank() && Composer.within(mouseX, mouseY, x, y, x + cell * 9, y + gridHeight);

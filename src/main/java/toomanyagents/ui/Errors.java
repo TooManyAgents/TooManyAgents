@@ -39,6 +39,8 @@ public final class Errors {
         Map.entry("agent_character_unavailable", "That agent isn't in this world."),
         Map.entry("character_world_mismatch", "That agent is in another world."),
         Map.entry("character_missing_or_unloaded", "That agent isn't loaded."),
+        // Its agent is told how it died; its player only that it is coming back.
+        Map.entry("character_dead", "That agent is dead and will respawn in a moment."),
         Map.entry("character_dimension_unavailable", "That agent's dimension isn't loaded."),
         Map.entry("character_exists_elsewhere", "That agent is still in the world."),
         Map.entry("spawn_rejected", "The world didn't let the agent appear there."),
