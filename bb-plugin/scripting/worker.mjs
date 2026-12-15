@@ -215,7 +215,8 @@ function pump() {
     }
     const looked = look?.main && vm.getPromiseState(look.main);
     if (looked?.type === 'rejected') {
-      const error = guestError(looked.error);
+      // A refusal reads the same whether or not it stopped the look's own code.
+      const error = look.refused ?? guestError(looked.error);
       looked.error.dispose();
       finishLook({ error });
     } else if (looked?.type === 'fulfilled') {
