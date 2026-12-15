@@ -470,7 +470,13 @@ final class GameAccess {
         }
     }
 
-    JsonObject cached(Body body) { var value = bodySnapshots.get(body); return value == null ? new JsonObject() : value.deepCopy(); }
+    /** The body as last cached, its top level copied: a cached body is replaced whole, never changed, and no reader changes what is in it. */
+    JsonObject cached(Body body) {
+        var copy = new JsonObject();
+        var value = bodySnapshots.get(body);
+        if (value != null) for (var entry : value.entrySet()) copy.add(entry.getKey(), entry.getValue());
+        return copy;
+    }
 
     /** A body's dimension and position, its top when loaded; an unloaded body has only its last chunk's x and z. */
     JsonObject position(Body body) { var value = bodyPositions.get(body.entityUuid()); return value == null ? null : value.deepCopy(); }
@@ -967,7 +973,7 @@ final class GameAccess {
         result.addProperty("mob",BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString());
         result.addProperty("variant",Nbt.string(mob.getPersistentData(), "too_many_agents_variant"));
         result.addProperty("mode",state.mode().id);
-        // Shared, not copied: no one changes an agent state's behaviors, and cached() copies the whole on the way out.
+        // Shared, not copied: no one changes an agent state's behaviors.
         result.add("behaviors",state.behaviors());
         result.addProperty("behavior",state.behavior());
         result.addProperty("reflex",state.reflex());

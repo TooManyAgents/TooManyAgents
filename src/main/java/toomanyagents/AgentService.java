@@ -605,7 +605,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     @Override public synchronized JsonObject snapshot(String id) {
         var agent=agents.get(id); if(agent==null || !currentSession(loadedSession)) return object("id",id,"status","unavailable");
         String agentError=text(agent.remote,"error");
-        var state=agent.remote.deepCopy();
+        // Only the top level is copied: remote's nested values are only ever replaced, never changed, and no reader changes them.
+        var state=new JsonObject();
+        for(var entry:agent.remote.entrySet()) state.add(entry.getKey(),entry.getValue());
         var project=ownsConnection(agent) ? projectLabel(agent.projectId) : null;
         if(project!=null) {
             state.addProperty("projectColor",project.color());
