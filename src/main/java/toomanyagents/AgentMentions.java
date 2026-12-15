@@ -344,7 +344,10 @@ final class AgentMentions {
             qualifier = value.substring(part, end);
             if (qualifier.isEmpty()) return null;
         }
-        if (end < value.length() && !Character.isWhitespace(value.charAt(end))) return null;
+        // '@"Big Al", hi': punctuation may follow a quoted name's closing quote.
+        int after = end;
+        if (part == end) while (after < value.length() && ",:;!?.".indexOf(value.charAt(after)) >= 0) after++;
+        if (after < value.length() && !Character.isWhitespace(value.charAt(after))) return null;
         var typed = new Address(start, name, qualifier, end);
         // "@Hazel, hi": punctuation after a mention isn't part of it, unless an agent is called that.
         int cut = end;
@@ -401,6 +404,8 @@ final class AgentMentions {
     /** Where a typed message goes, or why it can't. */
     private Resolved resolve(String message) {
         var run = addresses(message, candidates());
+        // '@"Big Al come' was meant for an agent, so it isn't sent to everyone as chat.
+        if (run.isEmpty() && message.startsWith("@\"")) return refused("Close the quote after the agent's name, or use Tab to complete it.");
         // "@everyone hello" names no agent, so it's ordinary chat; "@Big Al hi" starts an agent's name, so it isn't.
         if (run.stream().noneMatch(a -> candidates().stream().anyMatch(c -> c.name.equalsIgnoreCase(a.name)) || longer(a) != null && !player(a)))
             return new Resolved(List.of(), message, null);
