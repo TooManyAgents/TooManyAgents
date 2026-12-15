@@ -1060,7 +1060,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             .shown(() -> !draft() && !isArchived() && !AgentModels.text(state, "threadId").isBlank()).locked(() -> archiving || working())
             .action(() -> { if (confirmable(archiveArmedAt)) archive(); else if (!armed(archiveArmedAt)) archiveArmedAt = System.currentTimeMillis(); }));
         result.undo(new Composer.Control("Undo")
-            .label(() -> undoing ? "Undoing…" : armed(undoArmedAt) ? "Click again to undo\nWARNING: this will undo everything this agent did in its last turn" : "Undo " + blocks(undoable()))
+            .label(() -> undoing ? "Undoing…" : armed(undoArmedAt) ? "Click again to undo " + blocks(undoable()) + "\nWARNING: this will undo everything this agent did in its last turn" : "Undo " + blocks(undoable()))
             .color(() -> armed(undoArmedAt) ? 0xFFFF6858 : Composer.SOFT)
             .shown(() -> !draft() && worldAgent() && (undoable() > 0 || undoing)).locked(() -> undoing || working() || !availableHere())
             .action(() -> { if (confirmable(undoArmedAt)) undo(); else if (!armed(undoArmedAt)) undoArmedAt = System.currentTimeMillis(); }));
@@ -1768,9 +1768,10 @@ public final class AgentChatScreen extends PlainInputScreen {
     private int undoable() { return state.has("undoable") ? state.get("undoable").getAsInt() : 0; }
     private static String blocks(int count) { return count + (count == 1 ? " block" : " blocks"); }
 
-    private static boolean armed(long at) { return System.currentTimeMillis() - at < 5000; }
+    // Armed long enough to read the warning and click again; then the row goes back to how it was.
+    private static boolean armed(long at) { return System.currentTimeMillis() - at < 10_000; }
     // A double click arms but doesn't confirm.
-    private static boolean confirmable(long at) { long since = System.currentTimeMillis() - at; return since > 400 && since < 5000; }
+    private static boolean confirmable(long at) { return armed(at) && System.currentTimeMillis() - at > 400; }
 
     /** Archives the agent and its BB thread, as the sidebar does; restore lives in Mod settings. */
     private void archive() {
