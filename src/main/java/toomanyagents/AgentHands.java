@@ -693,10 +693,12 @@ public final class AgentHands extends FakePlayer {
     /** Within a player's reach, less this margin, with nothing solid in the way. */
     boolean canReach(Entity target, double margin) {
         syncBody();
-        return target != body && target.isAlive() && target.level() == level()
-            && isWithinEntityInteractionRange(target, -margin) && clearLine(target.getBoundingBox().getCenter(),
-                // A leash knot sits inside its fence post, which mustn't hide it.
-                target instanceof net.minecraft.world.entity.decoration.BlockAttachedEntity attached ? attached.getPos() : null);
+        // A leash knot sits inside its fence post, which mustn't hide it.
+        var within = target instanceof net.minecraft.world.entity.decoration.BlockAttachedEntity attached ? attached.getPos() : null;
+        var box = target.getBoundingBox();
+        // Its middle, or else its top, as a player clicks the top of a boat below a bank that hides the rest.
+        return target != body && target.isAlive() && target.level() == level() && isWithinEntityInteractionRange(target, -margin)
+            && (clearLine(box.getCenter(), within) || clearLine(new Vec3(box.getCenter().x, box.maxY - 0.01, box.getCenter().z), within));
     }
 
     JsonObject useBlock(BlockPos pos, Direction face, boolean secondaryUse) {
