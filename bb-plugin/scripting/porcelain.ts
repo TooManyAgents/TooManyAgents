@@ -426,8 +426,17 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
           let block = bot.blockAt(target.position);
           if (!block || block.type !== target.type) continue;   // already gone or changed
           await bot.tool.equipForBlock(block, { requireHarvest: true });
+          // Ground not yet reached reads as rock, and shows what it is a few ticks after it is reached; that may not be what was asked for.
+          const rock = ['stone', 'deepslate', 'netherrack', 'end_stone'].includes(target.name);
+          const buried = rock && SIDES.every(([x, y, z]) => bot.blockAt(target.position.offset(x, y, z))?.boundingBox === 'block');
           await reachBuried(block);
+          if (buried) await bot.waitForTicks(6);
           block = bot.blockAt(target.position);
+          if (!block || block.type !== target.type) {
+            missed.push({ name: target.name, position: target.position.clone(),
+              reason: `it is ${block?.name ?? 'out of sight'} now` + (rock ? `: ground you haven't reached reads as ${target.name}` : '') });
+            continue;
+          }
           // Only what this block drops is gathered, not whatever else lies about.
           const lying = new Set(Object.values(bot.entities).filter(isDrop));
           await bot.dig(block!);
