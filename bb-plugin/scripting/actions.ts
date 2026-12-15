@@ -488,12 +488,18 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   const sleep: Bot['sleep'] = async block => {
     need(!bot.entity.isSleeping, 'AlreadySleeping', 'already sleeping');
     need(!bedOccupied(block), 'BedOccupied', 'the bed is occupied');
-    const storm = bot.isRaining && (bot.thunderState ?? 0) > 0;
+    // A thunderstorm as the game counts one: thunder times rain over 0.9, not one fading in or out.
+    const storm = bot.isRaining && (bot.thunderState ?? 0) * (bot.rainState ?? 0) > 0.9;
     need(storm || bot.time.timeOfDay >= 12541 && bot.time.timeOfDay <= 23458, 'SleepTime', "it's not night and it's not a thunderstorm");
     const target = observed(block);
     bot.clearControlStates();
-    await perform({ type: 'interact', ...target });
-    need(bot.entity.isSleeping, 'SleepRejected', 'You did not fall asleep');
+    // The game says above the hotbar why a bed turned the body away, such as monsters nearby.
+    let why = '';
+    const heard = (text: string, position: string) => { if (position === 'game_info') why = text; };
+    bot.on('messagestr', heard);
+    try { await perform({ type: 'interact', ...target }); }
+    finally { bot.off('messagestr', heard); }
+    need(bot.entity.isSleeping, 'SleepRejected', why ? `You did not fall asleep: ${why}` : 'You did not fall asleep');
   };
   const wake: Bot['wake'] = async () => {
     need(bot.entity.isSleeping, 'AlreadyAwake', 'already awake');
