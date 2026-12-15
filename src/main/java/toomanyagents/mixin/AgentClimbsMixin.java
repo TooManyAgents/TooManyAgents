@@ -1,5 +1,6 @@
 package toomanyagents.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Blocks;
@@ -29,10 +30,9 @@ abstract class AgentClimbsMixin extends NodeEvaluator {
     @Shadow protected abstract boolean isNeighborValid(Node node, Node from);
     @Shadow private Node getNodeAndUpdateCostToMax(int x, int y, int z, PathType type, float malus) { throw new AssertionError(); }
 
-    @Inject(method = "getNeighbors", at = @At("RETURN"), cancellable = true)
-    private void climb(Node[] neighbors, Node from, CallbackInfoReturnable<Integer> result) {
-        if (!AgentRules.plansWalk(mob)) return;
-        int count = result.getReturnValueI();
+    @ModifyReturnValue(method = "getNeighbors", at = @At("RETURN"))
+    private int climb(int count, Node[] neighbors, Node from) {
+        if (!AgentRules.plansWalk(mob)) return count;
         // Up from a climbable cell, into the next one or onto scaffolding's top; not into the air above a ladder's top.
         if (climbable(from.x, from.y, from.z)) {
             var type = getCachedPathType(from.x, from.y + 1, from.z);
@@ -41,7 +41,7 @@ abstract class AgentClimbsMixin extends NodeEvaluator {
         // Down through a hatch however it is hinged, as up through one.
         if (climbable(from.x, from.y - 1, from.z) || hatch(new BlockPos(from.x, from.y - 1, from.z)))
             count = add(neighbors, count, from, from.y - 1, getCachedPathType(from.x, from.y - 1, from.z));
-        result.setReturnValue(count);
+        return count;
     }
 
     private int add(Node[] neighbors, int count, Node from, int y, PathType type) {
@@ -73,25 +73,25 @@ abstract class AgentClimbsMixin extends NodeEvaluator {
 
     // Scaffolding is solid underfoot, unless the body sneaks down through it. Powder snow holds it up only in leather boots,
     // and then is a block to step up onto.
-    @Inject(method = "getPathType(Lnet/minecraft/world/level/pathfinder/PathfindingContext;III)Lnet/minecraft/world/level/pathfinder/PathType;",
-        at = @At("RETURN"), cancellable = true)
-    private void footing(PathfindingContext context, int x, int y, int z, CallbackInfoReturnable<PathType> result) {
-        if (!AgentRules.plansWalk(mob)) return;
-        var type = result.getReturnValue();
+    @ModifyReturnValue(method = "getPathType(Lnet/minecraft/world/level/pathfinder/PathfindingContext;III)Lnet/minecraft/world/level/pathfinder/PathType;",
+        at = @At("RETURN"))
+    private PathType footing(PathType type, PathfindingContext context, int x, int y, int z) {
+        if (!AgentRules.plansWalk(mob)) return type;
         if (type == PathType.OPEN && context.getBlockState(new BlockPos(x, y - 1, z)).is(Blocks.SCAFFOLDING))
-            result.setReturnValue(WalkNodeEvaluator.checkNeighbourBlocks(context, x, y, z, PathType.WALKABLE));
-        else if (type == PathType.ON_TOP_OF_POWDER_SNOW || type == PathType.POWDER_SNOW) {
+            return WalkNodeEvaluator.checkNeighbourBlocks(context, x, y, z, PathType.WALKABLE);
+        if (type == PathType.ON_TOP_OF_POWDER_SNOW || type == PathType.POWDER_SNOW) {
             boolean holds = PowderSnowBlock.canEntityWalkOnPowderSnow(mob);
-            if (type == PathType.ON_TOP_OF_POWDER_SNOW && !holds) result.setReturnValue(PathType.POWDER_SNOW);
-            else if (type == PathType.POWDER_SNOW && holds) result.setReturnValue(PathType.BLOCKED);
+            if (type == PathType.ON_TOP_OF_POWDER_SNOW && !holds) return PathType.POWDER_SNOW;
+            if (type == PathType.POWDER_SNOW && holds) return PathType.BLOCKED;
         }
+        return type;
     }
 
     // Climbing, the body holds itself up at the bottom of its cell, as it would standing.
-    @Inject(method = "getFloorLevel(Lnet/minecraft/core/BlockPos;)D", at = @At("RETURN"), cancellable = true)
-    private void climbingFloor(BlockPos pos, CallbackInfoReturnable<Double> result) {
-        if (AgentRules.plansWalk(mob) && (climbable(pos.getX(), pos.getY(), pos.getZ()) || currentContext.getBlockState(pos.below()).is(Blocks.SCAFFOLDING)))
-            result.setReturnValue((double) pos.getY());
+    @ModifyReturnValue(method = "getFloorLevel(Lnet/minecraft/core/BlockPos;)D", at = @At("RETURN"))
+    private double climbingFloor(double floor, BlockPos pos) {
+        return AgentRules.plansWalk(mob) && (climbable(pos.getX(), pos.getY(), pos.getZ()) || currentContext.getBlockState(pos.below()).is(Blocks.SCAFFOLDING))
+            ? pos.getY() : floor;
     }
 
     // A hatch hinged as the ladder under it is part of it, as vanilla has it: open, it climbs as a ladder.
