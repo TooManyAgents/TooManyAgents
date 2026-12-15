@@ -1455,7 +1455,7 @@ final class GameAccess {
         var ready = prepareBody(parent, expectedSession, callerScope, expiresAt, target == null ? 16 : 0);
         if (target != null) ready = ready.thenCompose(loaded -> schedule(expectedSession, expiresAt, current -> {
             var anchor = body(current, parent);
-            if (anchor.position().distanceToSqr(Vec3.atBottomCenterOf(target)) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk goes at most 64 blocks. Go there in steps");
+            if (anchor.position().distanceToSqr(Vec3.atBottomCenterOf(target)) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk goes at most 64 blocks, so walk there in legs of up to 64 blocks, each ending on ground you can stand on");
             return RemoteChunks.get(current).prepare((ServerLevel) anchor.level(), target, 16, ownerKey(actor),
                 () -> live(current, expectedSession, expiresAt, callerScope));
         }).thenCompose(Function.identity()));
@@ -1852,7 +1852,8 @@ final class GameAccess {
                 int radius = flight ? FlightRoute.RANGE : 64;
                 if (mob.position().distanceToSqr(target) > radius * radius)
                     throw ScriptRequestRejection.beforeStart("target_outside_" + (flight ? "flight" : "navigation") + "_radius_" + radius
-                        + ": " + (flight ? "a flight goes at most " + radius + " blocks" : "a walk's goal is at most " + radius + " blocks away") + "; go there in steps");
+                        + ": " + (flight ? "a flight goes at most " + radius + " blocks, so go there in legs of up to " + radius + " blocks each"
+                            : "a walk's goal is at most " + radius + " blocks away, so walk there in legs of up to " + radius + " blocks, each ending on ground you can stand on"));
                 var point = BlockPos.containing(target);
                 var from = mob.blockPosition();
                 var min = new BlockPos(Math.min(from.getX(), point.getX()) - 2, Math.min(from.getY(), point.getY()), Math.min(from.getZ(), point.getZ()) - 2);

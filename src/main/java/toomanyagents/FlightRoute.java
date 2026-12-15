@@ -127,7 +127,7 @@ final class FlightRoute {
     FlightRoute(Mob mob, Vec3 target, Pace pace, Arrival arrival) {
         this(mob, target, pace);
         if (from.distanceTo(target) > RANGE)
-            throw new IllegalStateException("target_outside_flight_radius_" + RANGE + ": a flight goes at most " + RANGE + " blocks. Go there in steps");
+            throw new IllegalStateException("target_outside_flight_radius_" + RANGE + ": a flight goes at most " + RANGE + " blocks, so go there in legs of up to " + RANGE + " blocks each");
         this.goal = arrival == Arrival.EXACT || fits(box(target)) ? target : onTop(target, arrival == Arrival.CELL);
         if (!fits(box(goal))) { plan = new Plan(List.of(), Failure.NO_ROOM, from); return; }
         closestLeft = from.distanceTo(goal);   // a partial route must end closer than the start
