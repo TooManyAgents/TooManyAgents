@@ -284,6 +284,8 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       const swing = await action({ type: 'attack', entity: foe.uuid }) as { detail?: string; result?: { recharge?: number } };
       // Ten landed swings in a row that did nothing: it can't be hurt this way.
       harmless = swing.detail === 'hit' ? 0 : swing.detail === 'no_damage' || swing.detail === 'denied' ? harmless + 1 : harmless;
+      if (harmless === 10 && foe.agent && bot.game.difficulty === 'peaceful')
+        throw failure('Unharmed', `${foe.displayName} is another agent and the world is on Peaceful, where one agent can't hurt another`);
       if (harmless === 10) return 'unharmed';
       await bot.waitForTicks(Math.max(1, swing.result?.recharge ?? 1));
     }

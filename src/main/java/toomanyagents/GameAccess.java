@@ -3200,8 +3200,9 @@ final class GameAccess {
         deaths.put(mob.getUUID(), new Death(ownerId(mob), Nbt.string(mob.getPersistentData(), "too_many_agents_agent"),
             Nbt.compound(mob.getPersistentData(), "too_many_agents_hands").copy(), Variants.of(mob), respawn == null ? null : respawn.newLevel().dimension(),
             respawn == null ? null : respawn./*? if >=1.21.2 {*/position()/*?} else {*//*pos()*//*?}*/, where, told));
-        // An agent that killed another, which looks like any mob of its kind, is told whom it killed.
-        if (mob.getKillCredit() instanceof Mob killer && AgentRules.isAgent(killer) && owner(killer) instanceof Owner whose) {
+        // An agent that killed another, which looks like any mob of its kind, is told whom it killed; its script's hits and shots come from its hands.
+        Entity credit = mob.getKillCredit() instanceof AgentHands its ? its.body() : mob.getKillCredit();
+        if (credit instanceof Mob killer && AgentRules.isAgent(killer) && owner(killer) instanceof Owner whose) {
             var kind = mob.getType().getDescription().getString().toLowerCase(java.util.Locale.ROOT);
             whose.told.accept(Nbt.string(killer.getPersistentData(), "too_many_agents_agent"), null, "You killed " + mob.getName().getString() + ", which is another agent in a "
                 + kind + "'s body, not a " + kind + ", so it drops no " + kind + " loot; an entity with entity.agent set is an agent.");
