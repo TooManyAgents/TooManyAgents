@@ -129,22 +129,25 @@ public final class AgentPresence {
     /** These players and the stand-ins in their level that pass the test. */
     public static List<ServerPlayer> with(List<ServerPlayer> players, ServerLevel level, Predicate<? super StandIn> test) {
         List<ServerPlayer> all = players;
-        for (var standIn : standIns(level)) if (test.test(standIn)) {
+        var bodies = standIns(level);
+        for (int i = 0; i < bodies.size(); i++) if (test.test(bodies.get(i))) {
             if (all == players) all = new ArrayList<>(players);
-            all.add(standIn);
+            all.add(bodies.get(i));
         }
         return all;
     }
 
     /** Whether a body passes this test, as the dragon fight asks of players in its arena. */
     public static boolean any(ServerLevel level, Predicate<? super Mob> test) {
-        for (var standIn : standIns(level)) if (test.test(standIn.body)) return true;
+        var bodies = standIns(level);
+        for (int i = 0; i < bodies.size(); i++) if (test.test(bodies.get(i).body)) return true;
         return false;
     }
 
     /** Whether a body is within range of a point, as a spawner asks of players; a negative range is anywhere, as in vanilla. */
     public static boolean near(ServerLevel level, double x, double y, double z, double range) {
-        for (var standIn : standIns(level)) if (range < 0 || standIn.distanceToSqr(x, y, z) < range * range) return true;
+        var bodies = standIns(level);
+        for (int i = 0; i < bodies.size(); i++) if (range < 0 || bodies.get(i).distanceToSqr(x, y, z) < range * range) return true;
         return false;
     }
 
@@ -189,7 +192,7 @@ public final class AgentPresence {
     /** Experience orbs drift to a world agent's body when it's nearer than any player, for its hands to take them on touch. */
     static void orbTargeting(net.neoforged.neoforge.entity.XpOrbTargetingEvent event) {
         var orb = event.getXpOrb();
-        if (!(orb.level() instanceof ServerLevel level)) return;
+        if (!(orb.level() instanceof ServerLevel level) || standIns(level).isEmpty()) return;
         var player = level.getNearestPlayer(orb, event.getScanDistance());
         var nearest = nearest(level, player, orb.getX(), orb.getY(), orb.getZ());
         if (nearest != player && nearest.distanceToSqr(orb) <= event.getScanDistance() * event.getScanDistance()) event.setFollowingPlayer(nearest);
@@ -206,7 +209,10 @@ public final class AgentPresence {
     public static Player nearest(ServerLevel level, @Nullable Player player, double x, double y, double z, Predicate<? super Mob> test) {
         Player nearest = player;
         double best = player == null ? Double.MAX_VALUE : player.distanceToSqr(x, y, z);
-        for (var standIn : standIns(level)) {
+        // Indexed, with no iterator, as vanilla asks this for every mob many times a tick.
+        var bodies = standIns(level);
+        for (int i = 0; i < bodies.size(); i++) {
+            var standIn = bodies.get(i);
             double distance = standIn.distanceToSqr(x, y, z);
             if (distance < best && test.test(standIn.body)) { best = distance; nearest = standIn; }
         }
