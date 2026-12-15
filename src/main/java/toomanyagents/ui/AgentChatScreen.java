@@ -109,6 +109,9 @@ public final class AgentChatScreen extends PlainInputScreen {
     private final List<RichPanel> richPanels = new ArrayList<>();
     private record RichMedia(ChatMarkdown.Media media,int lineOffset,int inset) {}
     private final List<RichMedia> richMedia = new ArrayList<>();
+    // The last rebuild's Markdown, reused for text laid out the same way, so unchanged messages aren't parsed again.
+    private record LayoutKey(net.minecraft.client.gui.Font font, int pixels, String text, int width, int maxImageHeight, int imageVersion) {}
+    private java.util.Map<LayoutKey, ChatMarkdown.Layout> lastLayouts = new java.util.HashMap<>(), layouts = new java.util.HashMap<>();
     private final ChatImages chatImages = new ChatImages(this::loadChatAsset, this::textPixels);
     private VisualCards visualCards;
     private RichMedia pressedMedia;
@@ -914,6 +917,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         composer.setValueListener(this::draftChanged);
         controls = controls();
         disclosures.clear();
+        // After a resource reload the same font can measure text differently.
+        layouts.clear();
         transcriptKey = "";
         rebuildTranscript();
         requestTranscript();
@@ -1979,7 +1984,12 @@ public final class AgentChatScreen extends PlainInputScreen {
     private static String lineBreaks(String text) { return text.indexOf('\r') < 0 ? text : text.replace("\r\n", "\n").replace('\r', '\n'); }
 
     private void markdown(String text, int color, long replyVersion, int inset, int wrapWidth) {
-        appendMarkdown(ChatMarkdown.layout(font,textPixels(),text,wrapWidth,chatImages,maxImageHeight()),color,replyVersion,inset);
+        var key = new LayoutKey(font, textPixels(), text, wrapWidth, maxImageHeight(), chatImages.layoutVersion());
+        // Taken rather than shared, since its panels keep their own scroll: the same text twice gets a layout each.
+        var layout = lastLayouts.remove(key);
+        if (layout == null) layout = ChatMarkdown.layout(font, key.pixels(), text, wrapWidth, chatImages, key.maxImageHeight());
+        layouts.put(key, layout);
+        appendMarkdown(layout,color,replyVersion,inset);
     }
 
     private void appendMarkdown(ChatMarkdown.Layout layout,int color,long replyVersion,int inset) {
@@ -2459,8 +2469,10 @@ public final class AgentChatScreen extends PlainInputScreen {
             if (disclosures.get(i).button() == previousFocus) focusedDisclosure = i;
         boolean follow=!hasSelection() && !preserveScroll && scroll>=maxScroll-4;
         preserveScroll=false;transcriptKey=key;
+        lastLayouts=layouts;layouts=new java.util.HashMap<>();
         for(var entry:disclosures)removeWidget(entry.button());
         var previousPanels = new ArrayList<>(richPanels);
+        var previousScroll = richPanels.stream().mapToInt(entry -> entry.panel().scroll).toArray();
         disclosures.clear();lines.clear();messageBubbles.clear();richPanels.clear();richMedia.clear();shimmerLines.clear();messageSpans.clear();messageActions.clear();
         rebuildQueue();
         hasRunningGroup=false;
@@ -2472,7 +2484,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         }
         if (side != null && !side.anchor().isBlank()) replyingTo();
         if (!olderCursor().isEmpty()) { paragraph("Loading earlier messages…", TIMELINE_PAST, 0, 0); gap(); }
-        var rows = earlier.deepCopy();
+        var rows = new JsonArray();
+        rows.addAll(earlier);
         rows.addAll(AgentModels.array(transcript, "rows"));
         doneReplies = doneReplies(rows);
         rows.asList().removeIf(row -> doneReplies.contains(AgentModels.text(row.getAsJsonObject(), "id")));
@@ -2493,9 +2506,11 @@ public final class AgentChatScreen extends PlainInputScreen {
             gap();
             timelineLine(new ChatTimeline.Title("Working…","",List.of()),0,TIMELINE,true);
         }
-        for (int i = 0; i < Math.min(previousPanels.size(), richPanels.size()); i++) {
-            var old = previousPanels.get(i).panel(); var current = richPanels.get(i).panel();
-            if (old.source.equals(current.source)) current.scroll = Math.min(old.scroll, current.maxScroll());
+        // A panel keeps the scroll of the one in its place before, if it shows the same source; a reused one doesn't keep its own.
+        for (int i = 0; i < richPanels.size(); i++) {
+            var current = richPanels.get(i).panel();
+            boolean same = i < previousPanels.size() && previousPanels.get(i).panel().source.equals(current.source);
+            current.scroll = same ? Math.min(previousScroll[i], current.maxScroll()) : 0;
         }
         maxScroll=Math.max(0,lines.size()*LINE_HEIGHT-(transcriptBottom-transcriptTop-12));
         // Older history loaded above keeps the reader's place, measured from the bottom.
