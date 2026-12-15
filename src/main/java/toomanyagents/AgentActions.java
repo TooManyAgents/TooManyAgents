@@ -39,7 +39,7 @@ final class AgentActions {
     private record PendingEntityEvent(JsonObject data, java.util.function.BooleanSupplier accepted) {}
     private final ArrayDeque<PendingEntityEvent> entityEvents = new ArrayDeque<>();
     private int entityEventSize;
-    private final ArrayDeque<Supplier<JsonObject>> sounds = new ArrayDeque<>();
+    private final ArrayDeque<JsonObject> sounds = new ArrayDeque<>();
     private final ArrayDeque<JsonObject> particles = new ArrayDeque<>();
     private final ArrayDeque<JsonObject> blockEvents = new ArrayDeque<>();
     private boolean creativeFlying;
@@ -405,20 +405,21 @@ final class AgentActions {
         return result;
     }
 
+    /** A sound played in the body's level, heard only within its range as a player would. Its listener runs last, so the volume is final. */
     void recordSound(net.neoforged.neoforge.event.PlayLevelSoundEvent event, Vec3 position) {
-        if (!scripted()) return;
-        if (sounds.size() >= 256) { failObservation("script_sound_event_overflow"); return; }
-        // Keep the event until snapshot time, after later listeners can cancel or modify it.
-        var listener = mob.position();
-        sounds.addLast(() -> {
-            if (event.isCanceled() || event.getSound() == null) return null;
-            float volume = event.getNewVolume(), pitch = event.getNewPitch();
+        if (!scripted() || event.isCanceled() || event.getSound() == null) return;
+        JsonObject value;
+        try {
+            float volume = event.getNewVolume();
             float range = event.getSound().value().getRange(volume);
-            if (!Float.isFinite(volume) || !Float.isFinite(pitch) || !Float.isFinite(range))
-                throw error("script_invalid_sound_event");
-            if (range <= 0 || listener.distanceToSqr(position) >= (double) range * range) return null;
-            return soundRecord(event.getSound(), position, volume, pitch);
-        });
+            if (!Float.isFinite(range)) throw error("script_invalid_sound_event");
+            if (range <= 0 || mob.position().distanceToSqr(position) >= (double) range * range) return;
+            value = soundRecord(event.getSound(), position, volume, event.getNewPitch());
+        } catch (RuntimeException malformed) {
+            failObservation("script_invalid_sound_event"); return;
+        }
+        if (sounds.size() >= 256) { failObservation("script_sound_event_overflow"); return; }
+        sounds.addLast(value);
     }
 
     private void recordSound(net.minecraft.network.protocol.Packet<?> packet) {
@@ -438,7 +439,7 @@ final class AgentActions {
             failObservation("script_invalid_sound_event"); return;
         }
         // Native recipient selection already happened; do not range-filter targeted packets again.
-        sounds.addLast(() -> value);
+        sounds.addLast(value);
     }
 
     private static JsonObject soundRecord(net.minecraft.core.Holder<net.minecraft.sounds.SoundEvent> sound,
@@ -454,10 +455,8 @@ final class AgentActions {
 
     JsonArray drainSounds() {
         var result = new JsonArray();
-        while (!sounds.isEmpty()) {
-            var value = sounds.removeFirst().get();
-            if (value != null) result.add(value);
-        }
+        sounds.forEach(result::add);
+        sounds.clear();
         return result;
     }
 

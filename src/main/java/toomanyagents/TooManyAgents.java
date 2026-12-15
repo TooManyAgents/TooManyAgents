@@ -151,7 +151,8 @@ public final class TooManyAgents {
         Contained.listen(ScriptParticleEvent.class, event -> game.particleEvent(event));
         Contained.listen(ScriptEntitySignalEvent.class, event -> game.entitySignal(event));
         Contained.listen(ScriptCollectionEvent.class, event -> game.collectionEvent(event));
-        Contained.listen(net.neoforged.bus.api.EventPriority.NORMAL, true, net.neoforged.neoforge.event.PlayLevelSoundEvent.class, event -> game.soundEvent(event));
+        // Last, so a script hears a sound as it is finally played, and none another mod silenced.
+        Contained.listen(net.neoforged.bus.api.EventPriority.LOWEST, false, net.neoforged.neoforge.event.PlayLevelSoundEvent.class, event -> game.soundEvent(event));
         Contained.listen(net.neoforged.neoforge.event.entity.living.LivingDamageEvent.Post.class, event -> {
             if (event.getEntity().level().isClientSide()) return;
             game.bodyHurt(event);
