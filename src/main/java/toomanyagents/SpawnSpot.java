@@ -4,7 +4,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.DismountHelper;
 import net.minecraft.world.level.ClipContext;
@@ -98,7 +100,8 @@ public final class SpawnSpot {
         var at = BlockPos.containing(feet);
         if (mob.getType().isBlockDangerous(level.getBlockState(at))
             || feet.y == at.getY() && mob.getType().isBlockDangerous(level.getBlockState(at.below()))) return false;
-        return level.getEntities(mob, box, Entity::isAlive).isEmpty();
+        // Dropped items and experience lie underfoot, so they never block it.
+        return level.getEntities(mob, box, entity -> entity.isAlive() && !(entity instanceof ItemEntity || entity instanceof ExperienceOrb)).isEmpty();
     }
 
     /**
