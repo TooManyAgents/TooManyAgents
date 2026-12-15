@@ -84,8 +84,9 @@ final class AmbientBehavior {
         if (stepOutOfFire()) { GameAccess.travelFollowingBody(mob, null); return true; }
         if (--looked <= 0) { looked = 5; threat = threat(); }
         if (threat == null || !threat.isAlive() || threat.distanceToSqr(mob) > 24 * 24) { threat = null; return stopReacting(); }
-        // A waiting script is left where it is until the creature is on top of it or has hurt it.
-        if (closeOnly && !reacting && threat.distanceToSqr(mob) > 6 * 6 && mob.tickCount - mob.getLastHurtByMobTimestamp() > 100) return false;
+        // A waiting script is left where it is until the creature is on top of it or has hurt it, and given its body back
+        // once clear of it, rather than run on from everything that notices it.
+        if (closeOnly && threat.distanceToSqr(mob) > (reacting ? 10 * 10 : 6 * 6) && mob.tickCount - mob.getLastHurtByMobTimestamp() > 100) return stopReacting();
         if (!reacting) {
             reacting = true;
             // A chase that breaks off and starts again is still the one its report is waiting on.
