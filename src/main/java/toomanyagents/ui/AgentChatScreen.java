@@ -2178,8 +2178,13 @@ public final class AgentChatScreen extends PlainInputScreen {
         return "[@"+name.replaceAll("([\\\\\\[\\]`*_<>])","\\\\$1")+"](<"+ComposerMentions.SCHEME+"@thread:"+thread+">) "+text.substring(match.end());
     }
 
+    // What agents are told around their player's words and other agents', as AgentMentions.given and AgentService.told word it:
+    // the player sees what was said, and who said it without its id.
+    private static final java.util.regex.Pattern TOGETHER=java.util.regex.Pattern.compile("^Your player said this to you and also to the agents? .+?, who will answer separately: ");
+    private static final java.util.regex.Pattern AGENT_ID=java.util.regex.Pattern.compile("^([\\p{L}\\p{N} _'-]{1,32}) \\(agent [0-9a-f-]{36}\\)(?= (?:answers|says): )");
+
     private void userMessage(JsonObject row) {
-        String text=AgentModels.text(row,"text");
+        String text=AGENT_ID.matcher(TOGETHER.matcher(AgentModels.text(row,"text")).replaceFirst("")).replaceFirst("$1");
         String systemText=text.stripLeading();
         String systemPrefix="[bb system]";
         if(systemText.startsWith(systemPrefix) && (systemText.length()==systemPrefix.length()
