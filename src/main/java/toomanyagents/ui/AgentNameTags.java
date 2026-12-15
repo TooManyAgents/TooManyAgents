@@ -108,6 +108,8 @@ public final class AgentNameTags {
     private Map<UUID, NameTag> agents = Map.of();
     private Map<UUID, Layout> byBody = Map.of();
     private Map<NameTag, Layout> layouts = Map.of();
+    // The same tags laid out with room for the slot, for those hearing you, talking or archivable, as they are drawn.
+    private final Map<NameTag, Layout> slotted = new HashMap<>();
     // How far each tag's line plate rose above its name in the last frame, in blocks.
     private final Map<UUID, Float> lifts = new HashMap<>();
     // What each agent last said, and when it began to. Kept after it stops saying it, for the crosshair to bring back.
@@ -201,6 +203,7 @@ public final class AgentNameTags {
         if (!now.equals(measured)) {
             measured = now;
             layouts = Map.of();
+            slotted.clear();
         }
         // A tag is laid out again only when it changes.
         var nextByBody = new HashMap<UUID, Layout>();
@@ -213,6 +216,7 @@ public final class AgentNameTags {
         }
         byBody = nextByBody;
         layouts = nextLayouts;
+        slotted.keySet().retainAll(layouts.keySet());
     }
 
     /**
@@ -234,9 +238,9 @@ public final class AgentNameTags {
         boolean hearing = listening.contains(entity.getUUID());
         boolean talking = !hearing && entity.getUUID().equals(speaking) && System.currentTimeMillis() < speakingUntil;
         float[] levels = hearing ? voice : talking ? chatter() : null;
-        // A voice or the archive box needs the slot even on a tag with nothing else to put there, so it is laid out afresh; it is only ever a few tags.
+        // A voice or the archive box needs the slot even on a tag with nothing else to put there, so it has a layout with room for it.
         boolean archive = BowCasting.archivable(entity);
-        var layout = hearing || talking || archive ? Layout.of(agent, true) : byBody.get(entity.getUUID());
+        var layout = hearing || talking || archive ? slotted.computeIfAbsent(agent, tag -> Layout.of(tag, true)) : byBody.get(entity.getUUID());
         // A tag with no kind of speech only repeats what the agent said before.
         var last = said.get(entity.getUUID());
         boolean fresh = !agent.speechKind().isEmpty() && dispatcher.distanceToSqr(entity) <= LEGIBLE * LEGIBLE
