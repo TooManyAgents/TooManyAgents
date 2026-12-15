@@ -68,8 +68,24 @@ export function capped(settings: ObjectValue) {
   return `Your game mode is now ${label}${what ? `: ${what}` : ""}. An agent can't have more than the game mode of the player who spawned it, unless they're an operator, and gets back what they chose once theirs allows it.\n\n${playing(settings)}`;
 }
 
+// The game's limits on what a script sees, by the code it stops the script with.
+const TOO_MUCH = "more than a script can keep up with, so it was stopped. Run it again away from what is causing them, such as a crowd of creatures, a busy farm or explosions.";
+const STOPPED = new Map([
+  ["script_sound_event_overflow", `more than 256 sounds played around you in one tick, ${TOO_MUCH}`],
+  ["script_particle_event_overflow", `more than 256 particles appeared around you in one tick, ${TOO_MUCH}`],
+  ["script_block_event_overflow", `more than 256 block events, such as pistons moving or blocks being broken, happened around you in one tick, ${TOO_MUCH}`],
+  ["script_entity_event_overflow", `more than 64 creature events, such as hits, deaths, eating and pickups, happened around you at once, ${TOO_MUCH}`],
+  ["script_chat_overflow", "more than 64 chat messages, or 64 KB of chat, arrived at once, more than a script can keep up with, so it was stopped. Run it again once the chat is quieter."],
+  ["script_state_frame_too_large", "what your script would see in one tick came to more than 8 MiB, so it was stopped. A crowd of creatures, many items holding a lot of data or a script that fell behind can do it. Run it again, and if it keeps happening here, ask a player to clear the area."],
+  ["script_state_consumer_too_slow", "your script fell about ten seconds behind the game, so it was stopped. Keep its event listeners and loops short so it keeps up, then run it again."],
+  ["script_inventory_exceeds_2_MiB", "the items a script would see, in your inventory, an open container and around you, take more than 2 MiB to describe, so no script can run, not even one to drop them. Ask a player to take some from you or move them away. Written books with a lot of text, and shulker boxes or bundles full of them, are the usual cause."],
+  ["script_item_exceeds_1_MiB", "an item takes more than 1 MiB to describe, too much for a script to see or give. While one is in your inventory or around you no script can run, not even one to drop it, so ask a player to take it from you or move it away. Written books with a lot of text, and shulker boxes or bundles full of them, are the usual cause."],
+]);
+
 /** A refusal from the world, with what an agent can do about it. */
 export function explain(message: string) {
+  const stopped = STOPPED.get(message);
+  if (stopped) return `${message}: ${stopped}`;
   if (/^block_is_warded\b/.test(message))
     return `${message === "block_is_warded" ? "block_is_warded: inside a ward" : message} - ask a player to turn it off, or work elsewhere.`;
   if (message === "character_world_mismatch")
