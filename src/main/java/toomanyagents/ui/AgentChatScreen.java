@@ -1052,7 +1052,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         result.archive(new Composer.Control("Archive")
             .label(() -> archiving ? "Archiving…" : armed(archiveArmedAt) ? "Click again to archive" : "Archive")
             .color(() -> armed(archiveArmedAt) ? 0xFFFF6858 : Composer.SOFT)
-            .shown(() -> !draft() && !AgentModels.text(state, "threadId").isBlank()).locked(() -> archiving || working())
+            .shown(() -> !draft() && !isArchived() && !AgentModels.text(state, "threadId").isBlank()).locked(() -> archiving || working())
             .action(() -> { if (confirmable(archiveArmedAt)) archive(); else if (!armed(archiveArmedAt)) archiveArmedAt = System.currentTimeMillis(); }));
         result.undo(new Composer.Control("Undo")
             .label(() -> undoing ? "Undoing…" : armed(undoArmedAt) ? "Click again to undo\nWARNING: this will undo everything this agent did in its last turn" : "Undo " + blocks(undoable()))
@@ -1585,8 +1585,10 @@ public final class AgentChatScreen extends PlainInputScreen {
     private boolean canStop() { return availableHere() && backendAvailable() && !sending && !stopping && showStop(); }
 
     private boolean activeAgent() {
-        return !AgentModels.text(state, "bodyState").equals("removed") && !AgentModels.text(state, "conversation").equals("archived");
+        return !AgentModels.text(state, "bodyState").equals("removed") && !isArchived();
     }
+
+    private boolean isArchived() { return AgentModels.text(state, "conversation").equals("archived"); }
 
     private void send() {
         if (!canSend()) {
@@ -2974,7 +2976,8 @@ public final class AgentChatScreen extends PlainInputScreen {
     /** The message, its settings and the status above it. */
     private void renderBar(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         String name = nameOr("your agent");
-        String prompt = draft() ? "What should " + name + " do?" : working() ? (steerOnEnter ? "Steer " : "Queue a message for ") + name : "Message " + name;
+        // Its chat can be read, but only restoring it lets you write again.
+        String prompt = draft() ? "What should " + name + " do?" : isArchived() ? name + " is archived. Restore it from Mod settings." : working() ? (steerOnEnter ? "Steer " : "Queue a message for ") + name : "Message " + name;
         String send = sending ? "sending…" : !hasDraft() ? "" : draft() ? "create" : working() ? steering() ? "steer" : "queue" : "send";
         String message = composerFeedback();
         boolean error = feedback.isBlank() ? !message.isBlank() : feedbackError;
