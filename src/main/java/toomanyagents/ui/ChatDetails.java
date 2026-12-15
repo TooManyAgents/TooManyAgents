@@ -14,8 +14,10 @@ import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import org.joml.Vector2i;
 import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
 
@@ -60,8 +62,9 @@ final class ChatDetails {
     private final Supplier<Carried> carried;
     private final Supplier<String> tradeBlocked;
     private final Runnable openInventory, toggleKeepGoing;
-    // A row's tooltip under the pointer, drawn once the column's clipping ends.
+    // A row's tooltip under the pointer, drawn once the column's clipping ends, and the row's top and bottom.
     private String tip = "";
+    private int tipTop, tipBottom;
     // The item under the pointer, whose tooltip draws once the column's clipping ends.
     private ItemStack hovered = ItemStack.EMPTY;
     private int hoverX, hoverY;
@@ -278,7 +281,7 @@ final class ChatDetails {
         }
         g.disableScissor();
         if (!hovered.isEmpty()) g.setTooltipForNextFrame(font, hovered, hoverX, hoverY);
-        if (!tip.isEmpty()) g.setTooltipForNextFrame(font, font.split(Component.literal(tip), 170), mouseX, mouseY);
+        if (!tip.isEmpty()) g.setTooltipForNextFrame(font, font.split(Component.literal(tip), 170), beside(tipTop, tipBottom), mouseX, mouseY/*? if >=1.21.6 {*/, false/*?}*/);
         int height = y + scroll - TOP;
         maxScroll = Math.max(0, height + 8 - (bottom - TOP));
         scroll = Math.clamp(scroll, 0, maxScroll);
@@ -361,12 +364,22 @@ final class ChatDetails {
         if (over) {
             g.fill(x - 3, y - 2, x1 + 3, y + 10, 0x0CFFFFFF);
             tip = "Gives automatic nudges to finish what they are doing. Click to turn " + (kept ? "off." : "on.");
+            tipTop = y - 2;
+            tipBottom = y + 10;
         }
         rowHit(x - 3, y - 2, x1 + 3, y + 10, toggleKeepGoing);
         int ink = over ? WHITE : kept ? SOFT : PAST;
         Draw.pattern(g, KEPT_GOING, x, y, 1, ink);
         text(g, label, at, y, ink);
         return y + ROW;
+    }
+
+    /** Left of the column, level with the row it explains, so the row stays readable; below or above it when there is no room on the left. */
+    private ClientTooltipPositioner beside(int top, int bottom) {
+        int edge = x0;
+        return (screenWidth, screenHeight, x, y, w, h) -> edge - 8 - w >= 4
+            ? new Vector2i(edge - 8 - w, Math.max(4, Math.min(top + 2, screenHeight - h - 4)))
+            : new Vector2i(Math.max(4, Math.min(x - w / 2, screenWidth - w - 4)), bottom + 4 + h + 4 <= screenHeight ? bottom + 4 : Math.max(4, top - h - 4));
     }
 
     private int row(GuiGraphicsExtractor g, String[] icon, String value, int x, int y, int x1, int at) {
