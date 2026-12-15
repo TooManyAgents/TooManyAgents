@@ -221,7 +221,7 @@ function pump() {
     } else if (looked?.type === 'fulfilled') {
       const payload = vm.getString(looked.value);
       looked.value.dispose();
-      finishLook(Buffer.byteLength(payload) > 64 * 1024 ? { error: 'Look result is over 64 KiB' } : { payload });
+      finishLook(look.refused ? { error: look.refused } : Buffer.byteLength(payload) > 64 * 1024 ? { error: 'Look result is over 64 KiB' } : { payload });
     }
     const state = current && vm.getPromiseState(current.main);
     if (state?.type === 'rejected') {
@@ -355,8 +355,11 @@ const request = vm.newFunction('__mcRequest', (operationHandle, payloadHandle) =
   const payload = vm.getString(payloadHandle);
   if (operation.length > 128 || Buffer.byteLength(payload) > 8 * 1024 * 1024 || pending.size >= 32)
     throw new Error('Invalid or excessive script request');
-  if (look && !LOOK_READS.has(operation))
-    throw new Error('A look only reads. Your script has control: to act, write a file or change a setting, replace it or wait for it');
+  if (look && !LOOK_READS.has(operation)) {
+    const refusal = 'A look only reads. Your script has control: to act, write a file or change a setting, replace it or wait for it';
+    look.refused ??= refusal;
+    throw new Error(refusal);
+  }
   const deferred = vm.newPromise();
   const id = ++nextId;
   deferred.operation = operation;
@@ -366,8 +369,11 @@ const request = vm.newFunction('__mcRequest', (operationHandle, payloadHandle) =
 });
 vm.setProp(vm.global, '__mcRequest', request);
 request.dispose();
-// The library refuses, as it is asked, what a look can't do.
-const looking = vm.newFunction('__mcLooking', () => look ? vm.true : vm.false);
+// The library refuses, as it is asked, what a look can't do. A refusal fails the look even when the look didn't wait for it.
+const looking = vm.newFunction('__mcLooking', refusal => {
+  if (look && refusal && vm.typeof(refusal) === 'string') look.refused ??= vm.getString(refusal);
+  return look ? vm.true : vm.false;
+});
 vm.setProp(vm.global, '__mcLooking', looking);
 looking.dispose();
 const logFunction = vm.newFunction('__mcLog', textHandle => {

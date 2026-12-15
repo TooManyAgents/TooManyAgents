@@ -79,14 +79,16 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   }
   // A message to an agent that its script didn't wait for: what the script does next waits for it instead.
   let speaking: Promise<void> = Promise.resolve();
+  // Refused in a look as it is called, so a call the look doesn't wait for is refused too and never acts for it later.
   async function native(operation: string, args: object) {
-    await speaking;
     noLook('act');
+    await speaking;
     ready();
     try { return await request(operation, args); }
     catch (error) { if (!isKnownActionError(error)) poisoned = error; throw error; }
   }
   async function perform(args: object) {
+    noLook('act');
     await speaking;
     ready(); await drainControls(); ready();
     let result;

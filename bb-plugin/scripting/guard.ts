@@ -23,7 +23,8 @@ const probes = new Set(['then', 'toJSON', 'constructor', 'inspect']);
 
 /** Refuses what a look can't do: it only reads, at one moment, beside the script that has the body. */
 export function noLook(what: string) {
-  if (__mcLooking()) throw Object.assign(new Error(`A look only reads: it can't ${what}. Your script has control`), { code: 'LookOnly' });
+  const message = `A look only reads: it can't ${what}. Your script has control`;
+  if (__mcLooking(message)) throw Object.assign(new Error(message), { code: 'LookOnly' });
 }
 
 export function guardBot<T extends object>(bot: T) {

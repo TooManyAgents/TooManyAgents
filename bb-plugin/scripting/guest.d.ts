@@ -1,6 +1,6 @@
 declare function __mcRequest(operation: string, payload: string): Promise<string>;
 declare function __mcFault(event: string, error: unknown): void;
-declare function __mcLooking(): boolean;
+declare function __mcLooking(refusal?: string): boolean;
 // This game's tables, which the worker parses before the library loads.
 declare const __mcGameData: import('./registry-data.mjs').VersionData;
 declare module 'minecraft-item-transport' {
