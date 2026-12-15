@@ -2192,9 +2192,36 @@ public final class AgentChatScreen extends PlainInputScreen {
         String id="";
         for(var value:AgentModels.array(transcript,"rows")) {
             var row=value.getAsJsonObject();
-            if(AgentModels.text(row,"role").equals("assistant"))id=AgentModels.text(row,"id");
+            if(AgentModels.text(row,"role").equals("assistant") && !doneReplies.contains(AgentModels.text(row,"id")))id=AgentModels.text(row,"id");
         }
         return id;
+    }
+
+    private static final java.util.regex.Pattern DONE=java.util.regex.Pattern.compile("\\W*done\\W*",java.util.regex.Pattern.CASE_INSENSITIVE);
+    // The bare "done" replies left out of the transcript.
+    private Set<String> doneReplies=Set.of();
+
+    /**
+     * The bare "done" an agent answers a Keep going nudge with, as Minecraft's chat leaves it out: a reply in a turn
+     * that shows no message. A turn that may have begun before the loaded rows keeps its reply until they load.
+     */
+    private Set<String> doneReplies(JsonArray rows) {
+        var asked=new java.util.HashSet<String>();
+        String cut="";
+        for(var value:rows) {
+            var row=value.getAsJsonObject();
+            String turn=AgentModels.text(row,"turnId");
+            if(ChatTimeline.kind(row).equals("conversation") && AgentModels.text(row,"role").equals("user"))asked.add(turn);
+            if(cut.isEmpty() && !olderCursor().isEmpty())cut=turn;
+        }
+        var result=new java.util.HashSet<String>();
+        for(var value:rows) {
+            var row=value.getAsJsonObject();
+            String turn=AgentModels.text(row,"turnId");
+            if(ChatTimeline.kind(row).equals("conversation") && AgentModels.text(row,"role").equals("assistant") && !turn.isEmpty()
+                && !turn.equals(cut) && !asked.contains(turn) && DONE.matcher(AgentModels.text(row,"text")).matches()) result.add(AgentModels.text(row,"id"));
+        }
+        return result;
     }
 
     private void conversationRow(JsonObject row,int inset) {
@@ -2447,6 +2474,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         if (!olderCursor().isEmpty()) { paragraph("Loading earlier messages…", TIMELINE_PAST, 0, 0); gap(); }
         var rows = earlier.deepCopy();
         rows.addAll(AgentModels.array(transcript, "rows"));
+        doneReplies = doneReplies(rows);
+        rows.asList().removeIf(row -> doneReplies.contains(AgentModels.text(row.getAsJsonObject(), "id")));
         timelineRows(rows,false,working(),0,false);
         if (leaving != null && leaving.row() != null) conversationRow(leaving.row(), 0);
         var thinking=AgentModels.object(transcript,"activeThinking");
