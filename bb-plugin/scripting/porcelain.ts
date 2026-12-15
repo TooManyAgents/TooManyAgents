@@ -239,6 +239,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     }
     await bot.lookAt(target()!.position.offset(0, 0.5, 0), true);
     const given = new Map();
+    const earlier = new Set(Object.values(bot.entities));
     let remaining = count ?? Infinity;
     for (let item; remaining > 0 && (item = bot.inventory.items().find(matches));) {
       const amount = Math.min(remaining, item.count);
@@ -246,6 +247,19 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       given.set(item.name, (given.get(item.name) ?? 0) + amount);
       remaining -= amount;
     }
+    // A toss can hit a wall and fall back, so watch the items until someone picks them up (none can for 40 ticks).
+    const left = counts(), what = [...given].map(([name, count]) => `${count} ${name}`).join(', ');
+    const thrown = () => Object.values(bot.entities).filter(entity => !earlier.has(entity) && isDrop(entity) && thrower(entity) === bot.entity.id);
+    for (let tick = 0, seen = false; tick < 60; tick++) {
+      await bot.waitForTicks(1);
+      const lying = thrown().length;
+      if (seen && !lying) break;
+      seen ||= lying > 0;
+    }
+    if ([...given.keys()].some(item => (counts().get(item) ?? 0) > (left.get(item) ?? 0)))
+      throw failure('GiveFailed', `the ${what} hit something on the way and came back to you, so ${name ?? 'the player'} didn't get them; stand on their level with nothing between you and give again`);
+    const lying = thrown()[0];
+    if (lying) throw failure('GiveFailed', `the ${what} landed at ${at(lying.position.floored())} and ${name ?? 'the player'} hasn't picked them up, maybe because their inventory is full; tell them, or collect the drop and give again from closer`);
     return [...given].map(([name, count]) => ({ name, count }));
   };
 
