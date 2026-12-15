@@ -29,8 +29,9 @@ const HEARTBEAT_UNANSWERED = 'Minecraft didn\'t answer this script\'s heartbeat 
 const KEEP_PLAYING = 'Your turn ended, and your character is standing idle. If there is more to do - what you were working on, what you said you would do next, '
   + 'or the next thing worth doing when no one has given you a job - carry on with it now. An unanswered question is no reason to wait when you can decide for yourself. '
   + 'If the rest has to wait or should go on without you, leave it to an idle script: it can wait, or keep your character working, and return to wake you when there is something for you. '
-  + 'If you were told to stop, finished a job you were given, or truly cannot go on without an answer from the player who spawned you, reply with only the word done: '
-  + 'you have already said what there was to say, and it is not shown again.';
+  + 'If nothing is left to do now - you were told to stop, already finished the job you were given, or truly cannot go on without an answer from the player who spawned you - '
+  + 'reply with only the word done: you have already said what there was to say, and it is not shown again. '
+  + 'If you do carry on, end with your usual reply to your player and never add done to it.';
 const WORLD_BACK = 'The Minecraft world is connected again. Your last script may have been cut off partway: check where you are and what you hold, '
   + 'then carry on with what you were doing.';
 // Scripts use files in the agent's working folder, or its extra folders, through BB, whose daemon refuses any real path
