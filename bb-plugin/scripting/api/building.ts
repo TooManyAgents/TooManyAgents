@@ -72,6 +72,6 @@ export interface BuildingAPI {
   };
   /** compare a plan with the world where target puts it; changes nothing @core */
   diff(target: BuildTarget | [number, number, number, string][]): Promise<BuildDiff>;
-  /** place what's missing (a bare [x, y, z, 'block'] list builds where it says), lowest first and furnishings last, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory and towers up on a spare block it digs back (dirt is best); creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) replaces anything @core */
+  /** place what's missing (a bare [x, y, z, 'block'] list builds where it says), lowest first, each block once what it rests on is there, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory and towers up on a spare block it digs back (dirt is best); creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) replaces anything @core */
   build(target: BuildTarget | [number, number, number, string][], options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;
 }

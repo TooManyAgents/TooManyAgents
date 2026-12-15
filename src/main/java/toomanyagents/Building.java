@@ -189,8 +189,6 @@ final class Building {
         // walls close it in and a walker's eyes, level with the layer above, never look through it; a flyer, which can look
         // down, places the layer above too.
         private int layer = Integer.MIN_VALUE;
-        // Set by next() once no structure is ready: then furnishings go in, as a player furnishes a room last.
-        private boolean furnishing;
         private int placed;
         // The cell set last and its item, which is in hand: building carries on from there with it.
         private BlockPos last;
@@ -271,7 +269,7 @@ final class Building {
             var ready = new ArrayList<Candidate>();
             for (var cell : BlockPos.betweenClosed(centre.offset(-r, -r, -r), centre.offset(r, r, r))) {
                 var want = pending.get(cell);
-                if (want == null || !anyLayer && cell.getY() > layer + (creative ? 1 : 0) || !furnishing && furnishing(want)) continue;
+                if (want == null || !anyLayer && cell.getY() > layer + (creative ? 1 : 0)) continue;
                 double distance = new AABB(cell).distanceToSqr(eye);
                 if (distance >= range * range) continue;
                 var pos = cell.immutable();
@@ -289,12 +287,12 @@ final class Building {
         // Whether setting this state takes an item other than the one in hand.
         private boolean takesAnother(BlockState want) { return !want.isAir() && held != null && item(want) != held; }
 
-        // Whether placing want here would cover a cell below still to fill that could be placed now. Furnishings go in last,
-        // and a cell that can't be placed yet, such as one hanging from this one, doesn't hold it up.
+        // Whether placing want here would cover a cell below still to fill that could be placed now. A cell that can't be
+        // placed yet, such as one hanging from this one, doesn't hold it up.
         private boolean onOpenCell(BlockPos pos, BlockState want, Map<Item, Integer> counted) {
             var below = pos.below();
             var other = pending.get(below);
-            return !want.isAir() && other != null && !other.isAir() && !furnishing(other) && !unreachable.containsKey(below)
+            return !want.isAir() && other != null && !other.isAir() && !unreachable.containsKey(below)
                 && ready(below, other, hands.visibleBody(), counted) == null;
         }
 
@@ -316,11 +314,11 @@ final class Building {
             for (var entry : pending.entrySet()) {
                 var pos = entry.getKey();
                 if (unreachable.containsKey(pos)) continue;
-                double order = (furnishing(entry.getValue()) ? 1e12 : 0) + pos.getY() * 100_000.0 + pos.distSqr(from);
+                double order = pos.getY() * 100_000.0 + pos.distSqr(from);
                 if (order >= bestOrder || ready(pos, entry.getValue(), hands.visibleBody(), counted) != null || onOpenCell(pos, entry.getValue(), counted)) continue;
                 best = pos; bestOrder = order;
             }
-            if (best != null) { layer = best.getY(); furnishing = furnishing(pending.get(best)); }
+            if (best != null) layer = best.getY();
             return best;
         }
 
@@ -336,11 +334,40 @@ final class Building {
             var want = pending.get(pos);
             // Clearing takes the block itself, as digging does, and so does any cell the build isn't setting, as its tower.
             if (want == null || want.isAir()) return hands.inView(eye, pos, null, range);
+            if (!fromAbove(eye, pos, want)) return false;
             // A placed block may replace one with an outline, as tall grass.
             if (!level.getBlockState(pos).getShape(level, pos).isEmpty() && hands.inView(eye, pos, null, range)) return true;
             for (var side : against(pos, want))
                 if (hands.inView(eye, pos.relative(side), side.getOpposite(), range)) return true;
             return false;
+        }
+
+        // A flyer sets a block from above, its feet at most half a block under the block's top, so it rises with the build
+        // and never roofs itself in. Furnishings, and blocks that hang from the one above, go in from beside or below.
+        private boolean fromAbove(Vec3 eye, BlockPos pos, BlockState want) {
+            return !creative || furnishing(want) || eye.y - hands.visibleBody().getEyeHeight() >= pos.getY() + 0.5
+                || against(pos, want).equals(List.of(Direction.UP));
+        }
+
+        /** Whether the plan's blocks and the world shut this cell in, so no open way leads from it out of the plan's bounds. */
+        boolean closedIn(BlockPos start) {
+            var min = placement.origin();
+            var max = min.offset(placement.size(plan)).offset(-1, -1, -1);
+            var seen = new HashSet<BlockPos>(List.of(start));
+            var queue = new ArrayDeque<BlockPos>(List.of(start));
+            while (!queue.isEmpty()) {
+                var pos = queue.poll();
+                if (pos.getX() < min.getX() || pos.getY() < min.getY() || pos.getZ() < min.getZ()
+                    || pos.getX() > max.getX() || pos.getY() > max.getY() || pos.getZ() > max.getZ()) return false;
+                for (var side : Direction.values()) {
+                    var next = pos.relative(side);
+                    var state = level.getBlockState(next);
+                    // Doors, gates and hatches open.
+                    if (seen.add(next) && (state.getCollisionShape(level, next).isEmpty() || state.is(net.minecraft.tags.BlockTags.DOORS)
+                        || state.is(net.minecraft.tags.BlockTags.FENCE_GATES) || state.is(net.minecraft.tags.BlockTags.TRAPDOORS))) queue.add(next);
+                }
+            }
+            return true;
         }
 
         // The sides of the cell a player can place want against: solid blocks, or the water below for a lily pad or frogspawn.

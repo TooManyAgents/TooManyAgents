@@ -1624,7 +1624,8 @@ final class AgentActions {
         } catch (RuntimeException unreachable) {
             var why = Objects.requireNonNullElse(unreachable.getMessage(), "no way there").replaceFirst("^unreachable: ", "");
             // Too high to reach from the ground: tower up beside it instead.
-            if (survival && pace == null) why = startTower(buildTarget, range, why);
+            if (survival && pace == null) why = buildJob.closedIn(mob.blockPosition()) ? "the build closed you in, so dig your way out and build again"
+                : startTower(buildTarget, range, why);
             if (why != null) buildJob.unreachable(buildTarget, why);
             buildTarget = null;
             resetMovement();
