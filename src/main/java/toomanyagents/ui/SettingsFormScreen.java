@@ -296,12 +296,12 @@ public abstract class SettingsFormScreen extends Screen {
 
     private boolean searching() { return search != null && !query.isBlank(); }
 
-    /** Rows matching every word searched for, by label or description; what follows a row stays with it. */
+    /** Rows matching every word searched for, by label or description, under their tab's name; what follows a row stays with it. */
     private List<Line> results() {
         var words = query.toLowerCase(Locale.ROOT).strip().split("\\s+");
         var found = new ArrayList<Line>();
         for (var section : sections) {
-            boolean keep = false;
+            boolean keep = false, named = false;
             for (var line : section.lines()) {
                 if (line instanceof Heading) keep = false;
                 if (line instanceof Row row) {
@@ -309,6 +309,7 @@ public abstract class SettingsFormScreen extends Screen {
                     keep = !row.label().isBlank() && java.util.Arrays.stream(words).allMatch(text::contains);
                 }
                 if (!keep) continue;
+                if (!named) { found.add(new Heading(section.tab().title())); named = true; }
                 found.add(line);
             }
         }
