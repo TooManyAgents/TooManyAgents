@@ -33,6 +33,8 @@ import toomanyagents.BodySettings;
 /** Chat stays live while the integrated server and agent work. */
 public final class AgentChatScreen extends PlainInputScreen {
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
+    // Tool input and output as the agent wrote them: = < > & and ' stay as they are.
+    private static final com.google.gson.Gson PRETTY = new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private final AgentUiAccess access;
     private String agentId;
     private JsonObject creationSettings;
@@ -2081,7 +2083,7 @@ public final class AgentChatScreen extends PlainInputScreen {
                 if (!detail.isBlank()) markdown(detail, DETAIL, 0, inset, width);
                 var args = AgentModels.object(row, "toolArgs");
                 paragraph(AgentModels.text(row, "toolName"), TIMELINE, 0, inset, width);
-                if (!args.isEmpty()) paragraph(new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(args), TIMELINE_PAST, 0, inset, width);
+                if (!args.isEmpty()) paragraph(PRETTY.toJson(args), TIMELINE_PAST, 0, inset, width);
                 if (!output.isEmpty()) pagedOutput(id, output, inset, width, false);
                 outputPreview(row, inset, width);
             }
@@ -2148,7 +2150,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         String presentation = AgentModels.text(AgentModels.object(row, "presentation"), "detail");
         if (!presentation.isBlank()) parts.add(presentation);
         for (String key : new String[]{"toolArgs", "change", "steps", "payload", "answers"})
-            if (row.has(key) && !row.get(key).isJsonNull()) parts.add(new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(row.get(key)));
+            if (row.has(key) && !row.get(key).isJsonNull()) parts.add(PRETTY.toJson(row.get(key)));
         return String.join("\n\n", parts);
     }
 
