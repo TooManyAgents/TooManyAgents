@@ -582,14 +582,14 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         }
         return tagged = Collections.unmodifiableMap(tags);
     }
-    /** What other players see of these agents: the nametag and speech, without the task or a pending approval or question. */
+    /**
+     * What other players see of these agents: the nametag and whether it works. Not its task or what it says to you, which
+     * is your panel's and private: what it says to others reaches them in chat.
+     */
     JsonObject publicTags() {
         var rows = new JsonObject();
-        nameTags().forEach((body, tag) -> {
-            boolean asks = !tag.interaction().isEmpty();
-            rows.add(body.toString(), object("name", tag.name(), "provider", tag.providerId(), "color", tag.projectColor(),
-                "speechKind", asks ? "" : tag.speechKind(), "speechText", asks ? "" : tag.speechText(), "scripted", tag.scripted()));
-        });
+        nameTags().forEach((body, tag) -> rows.add(body.toString(), object("name", tag.name(), "provider", tag.providerId(), "color", tag.projectColor(),
+            "speechKind", tag.speechKind().equals("working") ? "working" : "", "speechText", "", "scripted", tag.scripted())));
         return rows;
     }
     /** Other players' public tags, as the host sends them to this player, captioned with their owner's name. */

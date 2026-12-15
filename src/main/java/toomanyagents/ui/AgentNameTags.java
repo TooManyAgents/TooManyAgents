@@ -396,7 +396,7 @@ public final class AgentNameTags {
     /**
      * A tag's text measured and shortened once rather than every frame. The name plate holds the name and, when there
      * is something for it, the slot. lines: what the plate above the name says: its speech, or that it works, or else
-     * its task. Widths and lineHeight are in nametag pixels.
+     * its task, or whose it is for another player's agent. Widths and lineHeight are in nametag pixels.
      */
     record Layout(String name, int nameWidth, Identifier provider, Mark mark, int color, int width,
                   List<String> lines, float lineWidth, float lineHeight) {
@@ -410,7 +410,8 @@ public final class AgentNameTags {
             // The plate above the name can be turned off whole.
             List<String> lines = !toomanyagents.TooManyAgentsClientSettings.get().speechBubbles() ? List.of() : !said.isBlank()
                 ? font.getSplitter().splitLines(said, WRAP, Style.EMPTY).stream().map(line -> line.getString(/*? if >=26.4 {*/Integer.MAX_VALUE/*?}*/)).map(String::strip).toList()
-                : agent.speechKind().equals("working") ? WORKING
+                // Another player's agent's slot shows it works; above its name it says whose it is.
+                : agent.speechKind().equals("working") && agent.other() == null ? WORKING
                 : title.isBlank() ? List.of() : List.of(Draw.ellipsis(title, WRAP));
             int widest = 0;
             for (var line : lines) widest = Math.max(widest, font.width(line));
