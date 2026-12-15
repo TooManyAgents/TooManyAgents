@@ -1269,7 +1269,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       ...(release ? { controlRelease: release } : {}),
       recentActions: context?.actions ?? [],
       ...idle,
-      ...(failure ? { outcome: 'Stopped. Completed mutations remain. Last observed action states may be stale; no automatic retry was attempted.' } : {}),
+      // A script that never asked the world for anything, as one with a syntax error, changed nothing in it.
+      ...((failure as { requests?: number } | undefined)?.requests ? { outcome: 'Stopped. Completed mutations remain. Last observed action states may be stale; no automatic retry was attempted.' } : {}),
     };
     const said = `Your script${run.file ? ` ${run.file}` : ''} `
       + (failure ? `stopped (${describe(failure)})` : `returned ${JSON.stringify(result?.value ?? null)}`) + ` after ${duration(elapsedMs)}.`
