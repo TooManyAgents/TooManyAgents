@@ -369,10 +369,15 @@ final class Building {
         // them within a body's height, as under a ceiling or a roof built earlier, go in from beside or below.
         private boolean fromAbove(Vec3 eye, BlockPos pos, BlockState want) {
             return !creative || furnishing(want) || eye.y - hands.visibleBody().getEyeHeight() >= pos.getY() + 0.5
-                || against(pos, want).equals(List.of(Direction.UP)) || overhead(pos.above()) || overhead(pos.above(2));
+                || against(pos, want).equals(List.of(Direction.UP)) || overhead(pos);
         }
 
-        private boolean overhead(BlockPos pos) { return !level.getBlockState(pos).getCollisionShape(level, pos).isEmpty(); }
+        // Whether a block already stands where the body would hover to set this one from above.
+        private boolean overhead(BlockPos pos) {
+            for (int up = 1; up <= (int) (0.5 + hands.visibleBody().getBbHeight()); up++)
+                if (!level.getBlockState(pos.above(up)).getCollisionShape(level, pos.above(up)).isEmpty()) return true;
+            return false;
+        }
 
         /** The cells the plan covers in the world. */
         net.minecraft.world.level.levelgen.structure.BoundingBox bounds() {
