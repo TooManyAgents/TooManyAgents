@@ -531,7 +531,7 @@ public final class AgentHands extends FakePlayer {
         if (blockActionRestricted(level(), pos, gameMode.getGameModeForPlayer())) throw error("block_action_restricted: Adventure mode doesn't let you break this block, so ask your player to change your mode if you need it gone");
         // A ward, on or off, is never an agent's to break.
         if (state.getBlock() instanceof toomanyagents.wards.GuardianWardBlock)
-            throw error("ward_is_players_only: agents can't break a ward, on or off; only a player can remove one");
+            throw error("ward_is_players_only: agents can't break a ward, on or off, and only a player can remove one");
         requireUnwarded(pos);
         var event = CommonHooks.onLeftClickBlock(this, pos, hit.getDirection(), ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
         if (event.isCanceled() || event.getUseItem().isFalse()) throw error("mining_denied_by_event");
