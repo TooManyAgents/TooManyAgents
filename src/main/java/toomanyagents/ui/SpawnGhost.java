@@ -58,10 +58,11 @@ public final class SpawnGhost {
     public static final double EARSHOT = 16;
     // How long a ghost waits for its real body before giving up on it.
     private static final long ARRIVAL_MS = 15_000;
-    // The body drawn beside the player: the mob and agent it was made as, and the look it wears.
+    // The body drawn beside the player: the mob and agent it was made as, the look it wears, and the look asked for the block it stands in.
     private static Entity drawn;
     private static String drawnAs;
-    private static CompletableFuture<CompoundTag> drawnLook;
+    private static CompletableFuture<CompoundTag> drawnLook, asked;
+    private static BlockPos askedAt;
     // The looks asked of the server, by mob, agent and biome, for the level they were asked in.
     private static final Map<String, CompletableFuture<CompoundTag>> LOOKS = new HashMap<>();
     private static Level looksIn;
@@ -529,9 +530,10 @@ public final class SpawnGhost {
         var access = InventoryAgents.access();
         if (access == null) return new JsonObject();
         String id = AgentModels.text(draft, "projectId");
-        // "world" names this world's project in requests.
-        if (AgentModels.worldProject(access.projects(), id)) id = AgentModels.text(AgentModels.object(access.projects(), "world"), "worldProjectId");
-        for (var item : AgentModels.array(access.projects(), "projects"))
+        // "world" names this world's project in requests. Read once, as each read copies the world's.
+        var projects = access.projects();
+        if (AgentModels.worldProject(projects, id)) id = AgentModels.text(AgentModels.object(projects, "world"), "worldProjectId");
+        for (var item : AgentModels.array(projects, "projects"))
             if (AgentModels.text(item.getAsJsonObject(), "id").equals(id)) return item.getAsJsonObject();
         return new JsonObject();
     }
@@ -545,11 +547,14 @@ public final class SpawnGhost {
         if (drawn == null || drawn.level() != Minecraft.getInstance().level || !(mob + " " + agentId).equals(drawnAs)) {
             drawn = newEntity(mob);
             drawnAs = mob + " " + agentId;
-            drawnLook = null;
+            drawnLook = asked = null;
         }
         var spot = drawn == null ? null : spot(draft, drawn);
         if (spot == null) return null;
-        var look = look(mob, agentId, BlockPos.containing(spot));
+        // Asked again only once it stands in another block.
+        var at = BlockPos.containing(spot);
+        if (asked == null || !at.equals(askedAt)) { askedAt = at; asked = look(mob, agentId, at); }
+        var look = asked;
         if (look == drawnLook) return drawn;
         // Until a new look arrives, the old one stays.
         if (!look.isDone()) return drawnLook == null ? null : drawn;
