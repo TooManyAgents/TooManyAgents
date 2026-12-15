@@ -170,8 +170,10 @@ export function minecraftAgents(
     // Other players' stations may share a name with this player's own.
     const found = rows.find((row) => row.id === idOrName) ?? rows.find((row) => named(row) && row.mine === true) ?? rows.find(named);
     if (!found) throw new ApiError("station_missing", `No station is named ${idOrName}.`);
+    // One placed by a command has no owner.
     if (found.mine !== true)
-      throw new ApiError("station_not_yours", `Station ${found.name} is another player's; you can only spawn at stations of the player who spawned you.`);
+      throw new ApiError("station_not_yours", found.owner ? `Station ${found.name} is another player's; you can only spawn at stations of the player who spawned you.`
+        : `${found.name} has no owner. Break it and place your own.`);
     if (!found.projectId)
       throw new ApiError("station_without_project", `Station ${found.name} has no project yet.`);
     return found;
