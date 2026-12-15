@@ -58,7 +58,7 @@ final class AgentMentions {
     }
     /** qualifier: what follows # in a mention, an owner's name or the start of an id. */
     private record Address(int start, String name, String qualifier, int end) {}
-    /** A typed message and the agents it goes to, or why it can't. */
+    /** A typed message and the agents it goes to, none for ordinary chat, or why it can't. */
     private record Resolved(List<Candidate> candidates, String body, String problem) {}
 
     AgentMentions(Supplier<AgentService> service) {
@@ -347,7 +347,7 @@ final class AgentMentions {
         // "@alpha look" to a friend is ordinary chat, unless an agent has the name.
         if (toPlayer(event.getMessage())) return;
         var resolved = resolve(event.getMessage());
-        // A line that reaches no agent isn't said.
+        // A line naming an agent it can't reach isn't said.
         if (resolved.problem != null) {
             event.setCanceled(true);
             error(resolved.problem, event.getMessage());
@@ -395,9 +395,12 @@ final class AgentMentions {
 
     /** Where a typed message goes, or why it can't. */
     private Resolved resolve(String message) {
+        var run = addresses(message);
+        // "@everyone hello" names no agent, so it's ordinary chat.
+        if (run.stream().noneMatch(a -> candidates().stream().anyMatch(c -> c.name.equalsIgnoreCase(a.name)))) return new Resolved(List.of(), message, null);
         List<Candidate> found = new ArrayList<>();
         int end = 0;
-        for (var address : addresses(message)) {
+        for (var address : run) {
             var named = named(address);
             // "@Hazel @Steve needs wood" tells Hazel about a player.
             if (!found.isEmpty() && named.isEmpty() && player(address)) break;
@@ -406,7 +409,6 @@ final class AgentMentions {
             if (found.stream().noneMatch(c -> c.id().equals(named.getFirst().id()))) found.add(named.getFirst());
             end = address.end;
         }
-        if (found.isEmpty()) return refused("Use Tab to complete an agent mention.");
         String body = message.substring(end).trim();
         if (body.isBlank()) return refused("Add a message after the agent mention.");
         for (var candidate : found) {
