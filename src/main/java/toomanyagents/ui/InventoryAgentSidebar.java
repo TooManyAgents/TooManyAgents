@@ -65,6 +65,8 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
     private List<AgentOrder.Group> groups = List.of();
     private String selected = "", order = "", archivePending = "";
     private long projectsReadMs, updatesReadMs, frameMs;
+    // The header's world location link, blank when none is needed: read once a tick rather than every frame, as reading it copies the world's projects.
+    private String worldLabel;
     // Provider CLIs with an update, and BB's page for installing them.
     private List<String> updates = List.of();
     private String updatesUrl = "";
@@ -113,6 +115,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
 
     @Override protected void init() {
         projectsReadMs = 0;
+        worldLabel = null;
         if (usagePopup == null) usagePopup = new ProviderUsagePopup(access);
         if (System.currentTimeMillis() - updatesReadMs >= 60_000) updatesReadMs = 0;
         refresh();
@@ -166,7 +169,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
     }
     public boolean pickerOpen() { return !archivePending.isBlank() || aboutPopup.visible() || usagePopup != null && usagePopup.visible(); }
 
-    @Override public void tick() { refresh(); }
+    @Override public void tick() { worldLabel = null; refresh(); }
 
     private void refresh() {
         long now = System.currentTimeMillis();
@@ -256,10 +259,8 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
             hits.add(new Hit(2, 6, 20, 21, this::toggle));
         }
         if (text > 0) {
-            if (WorldLocationScreen.needed(access)) {
-                String label = WorldLocationScreen.label(access);
-                quiet(g, label, w - 6 - width(label), 10, text, mouseX, mouseY, resolveWorld);
-            }
+            if (worldLabel == null) worldLabel = WorldLocationScreen.needed(access) ? WorldLocationScreen.label(access) : "";
+            if (!worldLabel.isEmpty()) quiet(g, worldLabel, w - 6 - width(worldLabel), 10, text, mouseX, mouseY, resolveWorld);
             else {
                 int agentX = w - 6 - width("+ Agent");
                 quiet(g, "+ Agent", agentX, 10, text, mouseX, mouseY, () -> newAgent.accept(""));
