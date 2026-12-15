@@ -3,7 +3,6 @@ package toomanyagents;
 import java.util.Optional;
 import java.util.function.IntUnaryOperator;
 import java.util.function.Predicate;
-import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
@@ -224,17 +223,6 @@ public final class AgentRules {
 
     /** Whether this body's walk is opening or shutting a door, gate or hatch on its way, which its path was planned through. */
     public static boolean usesDoorway(Mob mob) { return Doorways.using == mob; }
-
-    /**
-     * Whether an active ward keeps an agent's body from opening the door, gate or hatch here (Doorways), so its walk goes
-     * round. The walk being planned keeps the first, to say why when it finds no way.
-     */
-    public static boolean warded(Mob mob, BlockPos pos) {
-        if (!(mob.level() instanceof ServerLevel level) || !toomanyagents.wards.Wards.locked(level, pos)) return false;
-        var planner = AgentActions.planning;
-        if (planner != null && planner.mob == mob && planner.warded == null) planner.warded = pos.immutable();
-        return true;
-    }
 
     /** Whether an agent's walk is being planned, for any body. */
     public static boolean plansWalk() { return AgentActions.planning != null; }

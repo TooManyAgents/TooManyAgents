@@ -82,7 +82,7 @@ final class Doorways {
     private static void open(Mob mob, Walker walker, ServerLevel level, BlockPos cell) {
         var state = level.getBlockState(cell);
         var hands = AgentHands.of(mob);
-        if (hands == null || state.getValue(BlockStateProperties.OPEN) || !level.mayInteract(hands, cell) || toomanyagents.wards.Wards.locked(level, cell)) return;
+        if (hands == null || state.getValue(BlockStateProperties.OPEN) || !level.mayInteract(hands, cell)) return;
         if (use(mob, hands, level, cell)) walker.opened.add(cell.immutable());
     }
 

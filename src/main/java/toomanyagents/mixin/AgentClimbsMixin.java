@@ -102,10 +102,10 @@ abstract class AgentClimbsMixin extends NodeEvaluator {
             || hatch(pos) && currentContext.getBlockState(pos.below()).getValue(LadderBlock.FACING) == state.getValue(TrapDoorBlock.FACING);
     }
 
-    // A trapdoor over a ladder, which the walk opens to climb through (Doorways) unless it is iron or warded.
+    // A trapdoor over a ladder, which the walk opens to climb through (Doorways) unless it is iron.
     private boolean hatch(BlockPos pos) {
         var state = currentContext.getBlockState(pos);
         return state.getBlock() instanceof TrapDoorBlock && currentContext.getBlockState(pos.below()).is(Blocks.LADDER)
-            && (state.getValue(TrapDoorBlock.OPEN) || !state.is(Blocks.IRON_TRAPDOOR) && !AgentRules.warded(mob, pos));
+            && (state.getValue(TrapDoorBlock.OPEN) || !state.is(Blocks.IRON_TRAPDOOR));
     }
 }
