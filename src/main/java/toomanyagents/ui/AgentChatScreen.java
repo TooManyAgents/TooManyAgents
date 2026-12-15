@@ -1157,7 +1157,7 @@ public final class AgentChatScreen extends PlainInputScreen {
     /** Whether this world agent is woken to carry on when its turn ends; a draft starts from the player's default. */
     private boolean keepGoing() {
         if (draft()) return creationSettings.has("keepGoing") ? AgentModels.flag(creationSettings, "keepGoing") : toomanyagents.TooManyAgentsClientSettings.get().keepGoing();
-        return AgentModels.flag(AgentModels.settings(state), "keepGoing");
+        return AgentModels.flag(AgentModels.object(state, "settings"), "keepGoing");
     }
 
     private void toggleKeepGoing() {

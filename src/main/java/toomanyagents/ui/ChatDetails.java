@@ -353,7 +353,7 @@ final class ChatDetails {
      */
     private int keptGoing(GuiGraphicsExtractor g, int x, int y, int x1, int at, int mouseX, int mouseY) {
         if (!worldAgent()) return y;
-        var settings = AgentModels.settings(state.get());
+        var settings = AgentModels.object(state.get(), "settings");
         if (!AgentModels.text(settings, "idleScript").isBlank()) return y;
         boolean kept = AgentModels.flag(settings, "keepGoing");
         String label = kept ? "Kept going" : "Not kept going";
