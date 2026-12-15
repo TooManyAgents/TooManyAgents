@@ -68,7 +68,7 @@ export function capped(settings: ObjectValue) {
   return `Your game mode is now ${label}${what ? `: ${what}` : ""}. An agent can't have more than the game mode of the player who spawned it, unless they're an operator, and gets back what they chose once theirs allows it.\n\n${playing(settings)}`;
 }
 
-// The game's limits on what a script sees, by the code it stops the script with.
+// What stopped a script or refused its call, by the game's code for it.
 const TOO_MUCH = "more than a script can keep up with, so it was stopped. Run it again away from what is causing them, such as a crowd of creatures, a busy farm or explosions.";
 const STOPPED = new Map([
   ["script_sound_event_overflow", `more than 256 sounds played around you in one tick, ${TOO_MUCH}`],
@@ -80,6 +80,15 @@ const STOPPED = new Map([
   ["script_state_consumer_too_slow", "your script fell about ten seconds behind the game, so it was stopped. Keep its event listeners and loops short so it keeps up, then run it again."],
   ["script_inventory_exceeds_2_MiB", "the items a script would see, in your inventory, an open container and around you, take more than 2 MiB to describe, so no script can run, not even one to drop them. Ask a player to take some from you or move them away. Written books with a lot of text, and shulker boxes or bundles full of them, are the usual cause."],
   ["script_item_exceeds_1_MiB", "an item takes more than 1 MiB to describe, too much for a script to see or give. While one is in your inventory or around you no script can run, not even one to drop it, so ask a player to take it from you or move it away. Written books with a lot of text, and shulker boxes or bundles full of them, are the usual cause."],
+  ["script_item_nesting_limit", "an item holds items nested more than 16 deep, such as bundles inside bundles, too deep for a script to see. While one is in your inventory or around you no script can run, not even one to drop it, so ask a player to take it from you or move it away."],
+  ["script_metadata_exceeds_2_MiB", "the creatures and other entities around you take more than 2 MiB to describe, so no script can run here, not even one to walk away. Ask a player to move you or clear them. Many text displays, or creatures with long names, are the usual cause."],
+  ["character_dimension_changed", "your character went to another dimension, through a portal or a teleport, which stops a script. Look around where you are now, then run a script again."],
+  ["character_unloaded", "your character was unloaded or removed from the world, so the script was stopped. Run it again once your character is back."],
+  ["character_missing_or_unloaded", "your character isn't loaded in the world right now, so it can't act."],
+  ["character_already_busy", "another script still has your character. Wait a moment, then run yours again."],
+  ["script_no_longer_controls_character", "this script no longer has your character, because it was stopped or another script took over. Run it again if you still need it."],
+  ["script_deadline_exceeded", "your script ran past its deadline, so it was stopped. Run it again with a longer deadline, up to 1800 seconds, or split the work."],
+  ["interrupted", "the player who spawned you pressed stop, which ended this."],
 ]);
 
 /** A refusal from the world, with what an agent can do about it. */
