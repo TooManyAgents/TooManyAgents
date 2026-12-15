@@ -105,7 +105,12 @@ final class Voice {
                 if (recording != null) join(heard);
                 else if (heard != null) { targets = new ArrayList<>(List.of(heard)); listen(); }
                 if (!down) {
-                    if (recording == null) { blockedUntil = now + BLOCKED_MS; state = Key.UP; }
+                    // The red line under the crosshair is easy to miss, so say why nothing listened.
+                    if (recording == null) {
+                        blockedUntil = now + BLOCKED_MS;
+                        state = Key.UP;
+                        Compat.tell(client.player, net.minecraft.network.chat.Component.literal("No agent is near enough to hear you."), true);
+                    }
                     // A quick tap keeps listening until the next press; a longer hold sends when let go.
                     else if (now - pressedAt < TAP_MS) state = Key.LATCHED;
                     else { send(agents); state = Key.UP; }
