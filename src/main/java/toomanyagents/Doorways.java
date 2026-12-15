@@ -1,7 +1,6 @@
 package toomanyagents;
 
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
@@ -16,12 +15,13 @@ import net.minecraft.world.level.block.TrapDoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.pathfinder.Path;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * How a walking body gets through a doorway as a player does: it opens a wooden door or fence gate on its path, or a
- * trapdoor it climbs through, and shuts it once through, and jumps up a step as high as a player, so a body as
+ * How a walking body gets through a doorway as a player does: it opens the wooden doors and fence gates on its path, or a
+ * trapdoor it climbs through, and shuts them once through, and jumps up a step as high as a player, so a body as
  * tall as the opening still fits under the lintel. An open door's leaf doesn't block it (AgentDoorsMixin), so a body
  * up to a block wide fits beside it. Server thread only.
  */
@@ -57,17 +57,15 @@ final class Doorways {
         mob.setDeltaMovement(motion.x, Math.max(motion.y, JUMP[walker.hop++] / 0.98), motion.z);
     }
 
-    // Opens a door or gate on the path within reach, or a hatch the path climbs up through or drops straight down through.
+    // Opens every door and gate in the body's way, or a hatch the path climbs up through or drops straight down through.
     private static void open(Mob mob, Walker walker, Path path) {
         var level = (ServerLevel) mob.level();
-        var feet = mob.blockPosition();
-        for (var cell : List.of(path.getNextNodePos(), feet)) {
+        var way = way(mob, path).deflate(1e-3);
+        for (var cell : BlockPos.betweenClosed(BlockPos.containing(way.minX, way.minY, way.minZ), BlockPos.containing(way.maxX, way.maxY, way.maxZ))) {
             var block = level.getBlockState(cell).getBlock();
-            if ((block instanceof DoorBlock || block instanceof FenceGateBlock) && near(mob, cell, 1.5)) {
-                open(mob, walker, level, cell);
-                return;
-            }
+            if (block instanceof DoorBlock || block instanceof FenceGateBlock) open(mob, walker, level, cell.immutable());
         }
+        var feet = mob.blockPosition();
         for (int i = path.getNextNodeIndex(); i < Math.min(path.getNodeCount(), path.getNextNodeIndex() + 3); i++) {
             var node = path.getNodePos(i);
             if (node.getX() != feet.getX() || node.getZ() != feet.getZ()) return;
@@ -99,17 +97,23 @@ final class Doorways {
         var level = (ServerLevel) mob.level();
         // A walk over for half a second; a finished one can leave its path in place.
         boolean walking = walker.tick >= mob.tickCount - 10;
-        var path = mob.getNavigation().getPath();
-        var next = path == null || path.isDone() ? null : path.getNextNodePos();
+        var way = way(mob, mob.getNavigation().getPath());
         walker.opened.removeIf(cell -> {
             var state = level.getBlockState(cell);
             if (!opens(state) || !state.getValue(BlockStateProperties.OPEN)) return true;
-            boolean clear = !cell.equals(next) && !near(mob, cell, state.getBlock() instanceof TrapDoorBlock ? HATCH : 1.5)
+            boolean clear = !way.intersects(new AABB(cell)) && !near(mob, cell, state.getBlock() instanceof TrapDoorBlock ? HATCH : 1.5)
                 || !walking && state.setValue(BlockStateProperties.OPEN, false).getCollisionShape(level, cell)
                     .move(cell.getX(), cell.getY(), cell.getZ()).toAabbs().stream().noneMatch(mob.getBoundingBox()::intersects);
             if (clear) use(mob, hands, level, cell);
             return clear;
         });
+    }
+
+    // The body's box where it stands and at its next step. A body wider or taller than a block needs both leaves of a double
+    // door, or both of two gates stacked, open for the step.
+    private static AABB way(Mob mob, Path path) {
+        var box = mob.getBoundingBox();
+        return path == null || path.isDone() ? box : box.minmax(box.move(path.getNextEntityPos(mob).subtract(mob.position())));
     }
 
     // A hatch opens from two and a half blocks below, and shuts once the body is as far past it.
