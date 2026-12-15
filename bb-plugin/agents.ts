@@ -394,7 +394,10 @@ export function minecraftAgents(
     const key = `notice:${agent.threadId}`;
     return inOrder(agent, async () => {
       const waiting = await bb.storage.kv.get<string>(key);
-      await bb.storage.kv.set(key, [...(waiting ? [waiting] : []), ...texts].join("\n\n"));
+      let news = [...(waiting ? [waiting] : []), ...texts].join("\n\n");
+      // An agent left idle for long keeps only the latest news: the store takes 256 KB, and old news is of no use to it.
+      while (news.length > 20_000 && news.includes("\n\n")) news = news.slice(news.indexOf("\n\n") + 2);
+      await bb.storage.kv.set(key, news);
     });
   }
   bb.events.on("thread.deleted", ({ thread }) => bb.storage.kv.delete(`notice:${thread.id}`));
