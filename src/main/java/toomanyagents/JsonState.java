@@ -10,7 +10,8 @@ import java.nio.file.*;
 /** Small JSON helpers for Minecraft-owned records. */
 final class JsonState {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
-    private static final Gson WIRE = new Gson();
+    // Never put in a page, so it leaves = < > & ' as they are instead of six bytes each.
+    private static final Gson WIRE = new GsonBuilder().disableHtmlEscaping().create();
     static String text(JsonObject row,String key) { var value=row.get(key); return value!=null && value.isJsonPrimitive()?value.getAsString():""; }
     /** A time in milliseconds, or 0 when missing. */
     static long time(JsonObject row,String key) { return row.get(key) instanceof com.google.gson.JsonPrimitive time && time.isNumber()?time.getAsLong():0; }
