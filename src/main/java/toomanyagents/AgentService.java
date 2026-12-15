@@ -1023,7 +1023,13 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var request=arguments.deepCopy(); request.addProperty("sideChatId",sideChatId);
         return agentRpc(op,id,request);
     }
-    @Override public synchronized CompletableFuture<JsonObject> undo(String id) { return guarded(() -> { require(id); return game.get().undo(id,loadedSession); }); }
+    @Override public synchronized CompletableFuture<JsonObject> undo(String id) { return guarded(() -> { require(id); return game.get().undo(id,loadedSession).thenApply(result -> { undone(id,result); return result; }); }); }
+    /** Tells an agent that its player undid one of its turns, so it doesn't take the blocks' going for someone else's doing. */
+    private void undone(String id,JsonObject result) {
+        int undone=result.get("undone").getAsInt(), left=result.get("left").getAsInt();
+        if(undone>0) notice(id,"Your player pressed Undo on one of your turns, so "+(undone==1 ? "the block you changed in it is" : "the "+undone+" blocks you changed in it are")+" back as they were before it"
+            +(left>0 ? ", apart from "+left+" changed again since" : "")+".");
+    }
     @Override public synchronized CompletableFuture<Void> interrupt(String id) { return guarded(() -> {
         var agent=require(id);
         closeScopes(id,"interrupted");
