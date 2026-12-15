@@ -357,6 +357,10 @@ final class Building {
             // Clearing takes the block itself, as digging does, and so does any cell the build isn't setting, as its tower.
             if (want == null || want.isAir()) return hands.inView(eye, pos, null, range);
             if (!fromAbove(eye, pos, want)) return false;
+            // Once this block is set, what hangs from it can be set only from below, so it is set with it, from where the
+            // eyes see its cell now through this one.
+            var hanging = hanging(pos);
+            if (hanging != null && !hands.inView(eye, hanging, null, range)) return false;
             // A placed block may replace one with an outline, as tall grass.
             if (!level.getBlockState(pos).getShape(level, pos).isEmpty() && hands.inView(eye, pos, null, range)) return true;
             for (var side : against(pos, want))
@@ -370,6 +374,13 @@ final class Building {
         private boolean fromAbove(Vec3 eye, BlockPos pos, BlockState want) {
             return !creative || furnishing(want) || eye.y - hands.visibleBody().getEyeHeight() >= pos.getY() + 0.5
                 || against(pos, want).equals(List.of(Direction.UP)) || overhead(pos);
+        }
+
+        // The cell under this one when it holds a block still to set that nothing else will hold, or null.
+        private BlockPos hanging(BlockPos pos) {
+            var below = pos.below();
+            var want = pending.get(below);
+            return want != null && !want.isAir() && against(below, want).isEmpty() ? below : null;
         }
 
         // Whether a block already stands where the body would hover to set this one from above.
@@ -465,6 +476,7 @@ final class Building {
             var have = level.getBlockState(pos);
             if (!have.isAir()) level.levelEvent(2001, pos, Block.getId(have));   // break particles and sound
             if (want.isAir()) { level.setBlock(pos, want, Block.UPDATE_ALL); placed++; return; }
+            var hanging = hanging(pos);
             var pair = pair(pos, want);
             if (pair == null) {
                 set(level, hands, pos, Block.updateFromNeighbourShapes(want, level, pos), creative);
@@ -478,6 +490,8 @@ final class Building {
             }
             loadData(pos);
             placed++;
+            // What hangs from it goes in right after it, from where both are in view (inView).
+            if (hanging != null && ready(hanging, pending.get(hanging), hands.visibleBody(), new HashMap<>()) == null) place(hanging);
         }
 
         /** Items still to place of this kind. */
