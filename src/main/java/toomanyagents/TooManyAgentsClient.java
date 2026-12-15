@@ -50,6 +50,9 @@ public final class TooManyAgentsClient {
     // JSON objects are completed on their owning game thread, then never mutated.
     private volatile JsonObject serverSnapshot;
     private volatile String snapshot = "{\"protocol\":1,\"state\":\"starting\"}";
+    // Only development tools read the state, so it is built only until 30 s after they last asked.
+    private static final long STATE_QUIET_NANOS = TimeUnit.SECONDS.toNanos(30);
+    private volatile long stateWantedUntil = System.nanoTime();
     private volatile boolean paused = true;
     private final ArrayDeque<String> chat = new ArrayDeque<>();
     private int clientTicks;
@@ -228,7 +231,7 @@ public final class TooManyAgentsClient {
                 ScreenCalls.environments(agents::environment);
                 ScreenCalls.screenFolders(agents::screenFolder);
                 ScreenCalls.terminals(agents::terminal, agents::bbConnected);
-                var bridge = new LocalBridge(directory, () -> snapshot, this::command, this::agentRoute);
+                var bridge = new LocalBridge(directory, this::state, this::command, this::agentRoute);
                 agents.bridgeConnection(bridge.url(),bridge.token());
                 Runtime.getRuntime().addShutdownHook(new Thread(() -> {
                     bridge.close();
@@ -386,16 +389,42 @@ public final class TooManyAgentsClient {
         return object.get(key).getAsString();
     }
 
-    /** The integrated server's own view for tools/game: its player and what is near them. Server thread. */
+    private boolean stateWanted() { return System.nanoTime() - stateWantedUntil < 0; }
+
+    /** GET /v1/state. After a quiet spell the owning threads build it afresh, the server's part first, before it answers. */
+    private String state() {
+        boolean cold = !stateWanted();
+        if (cold) serverSnapshot = null;
+        stateWantedUntil = System.nanoTime() + STATE_QUIET_NANOS;
+        if (!cold) return snapshot;
+        var server = TooManyAgents.server();
+        var serverPart = server == null ? CompletableFuture.<Void>completedFuture(null) : CompletableFuture.runAsync(() -> serverSnapshot(server), server);
+        try {
+            serverPart.completeOnTimeout(null, 2, TimeUnit.SECONDS).exceptionally(failure -> null)
+                .thenRunAsync(this::publishState, Minecraft.getInstance()).get(10, TimeUnit.SECONDS);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException ignored) {
+            // A client too busy to answer leaves its last state, as before.
+        }
+        return snapshot;
+    }
+
     private void serverSnapshot(ServerTickEvent.Post event) {
+        if (event.getServer().getTickCount() % 5 == 0 && stateWanted()) serverSnapshot(event.getServer());
+    }
+
+    /** The integrated server's own view for tools/game: its player and what is near them. Server thread. */
+    private void serverSnapshot(net.minecraft.server.MinecraftServer server) {
         String current = TooManyAgents.session();
-        if (current == null || TooManyAgents.server() != event.getServer() || event.getServer().getTickCount() % 5 != 0) return;
-        var player = event.getServer().getPlayerList().getPlayer(Minecraft.getInstance().getUser().getProfileId());
+        // A stopped server runs what it is given on the caller's thread.
+        if (current == null || TooManyAgents.server() != server || !server.isSameThread()) return;
+        var player = server.getPlayerList().getPlayer(Minecraft.getInstance().getUser().getProfileId());
         if (player == null) return;
         var result = new JsonObject();
         result.addProperty("session", current);
         result.addProperty("sampledAtMs", System.currentTimeMillis());
-        result.addProperty("tick", event.getServer().getTickCount());
+        result.addProperty("tick", server.getTickCount());
         result.addProperty("dimension", player.level().dimension().identifier().toString());
         result.add("player", Observations.entity(player));
         var nearby = ((net.minecraft.server.level.ServerLevel) player.level()).getEntities(player, player.getBoundingBox().inflate(32), Entity::isAlive);
@@ -405,10 +434,10 @@ public final class TooManyAgentsClient {
         result.add("entities", entities);
         result.addProperty("entitiesTruncated", nearby.size() > 64);
         result.addProperty("radius", 32);
-        result.add("remoteChunks", RemoteChunks.get(event.getServer()).snapshot());
-        result.addProperty("averageTickMs", event.getServer().getAverageTickTimeNanos() / 1_000_000.0);
+        result.add("remoteChunks", RemoteChunks.get(server).snapshot());
+        result.addProperty("averageTickMs", server.getAverageTickTimeNanos() / 1_000_000.0);
         int loadedChunks = 0;
-        for (var level : event.getServer().getAllLevels()) loadedChunks += level.getChunkSource().getLoadedChunksCount();
+        for (var level : server.getAllLevels()) loadedChunks += level.getChunkSource().getLoadedChunksCount();
         result.addProperty("loadedChunks", loadedChunks);
         serverSnapshot = result;
     }
@@ -446,6 +475,13 @@ public final class TooManyAgentsClient {
         if (joined != null && agents != null) remote.publishTags(agents.publicTags());
         // The host player's agents hear others as this player set it for this world, as a guest's publish theirs.
         if (host != null) host.others = Listen.of(others);
+        if (stateWanted()) publishState();
+    }
+
+    /** This client's state for GET /v1/state. Client thread. */
+    private void publishState() {
+        var mc = Minecraft.getInstance();
+        String joined = joined();
         var result = new JsonObject();
         String current = hostedSession();
         result.addProperty("protocol", 1);
