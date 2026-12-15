@@ -1238,7 +1238,9 @@ final class AgentActions {
                 case POWDER_SNOW, ON_TOP_OF_POWDER_SNOW -> net.minecraft.world.level.block.PowderSnowBlock.canEntityWalkOnPowderSnow(mob)
                     ? "no walking path to " + at(pos) : at(pos) + " is powder snow, which holds you up only in leather boots";
                 case BLOCKED -> at(pos) + " is " + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).getPath() + ", which isn't walkable";
-                default -> "no walking path to " + at(pos) + (planTooLong ? " within the " + WALK_LENGTH + " blocks a walk goes" : "");
+                default -> "no walking path to " + at(pos) + (planTooLong ? " within the " + WALK_LENGTH + " blocks a walk goes" : "")
+                    + (warded == null ? "" : ": a ward keeps you from opening the " + Building.name(level.getBlockState(warded).getBlock()) + " at "
+                        + at(warded) + ", so ask a player to turn the ward off");
             }, pos, path));
         }
         var path = mob.getNavigation().getPath();
@@ -1940,8 +1942,10 @@ final class AgentActions {
 
     /** How far a walk goes on its way to a goal at most 64 blocks off, so it can wind round walls and water. */
     static final int WALK_LENGTH = 96;
-    // Whether the last plan left out a way for being longer than a walk goes (AgentWalkLengthMixin).
+    // Whether the last plan left out a way for being longer than a walk goes (AgentWalkLengthMixin), and the first door, gate
+    // or hatch it left out for a ward keeping it shut (AgentRules.warded).
     boolean planTooLong;
+    BlockPos warded;
 
     // Search as many cells as a 64-block follow range gives, whatever this species' own.
     private static void searchFar(Mob mob) {
@@ -1955,6 +1959,7 @@ final class AgentActions {
         if (moving() != mob) searchFar(moving());
         planning = this;
         planTooLong = false;
+        warded = null;
         try { return mob.getNavigation().createPath(goal, accuracy, WALK_LENGTH); } finally { planning = null; }
     }
 
