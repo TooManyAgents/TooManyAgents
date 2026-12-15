@@ -12,9 +12,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import toomanyagents.AgentRules;
 
 /**
- * When a block on an agent's way changes, as a gate or hatch it opens does, its walk drops the path and plans again by
- * its own rules and length (AgentActions), not vanilla's, which are a mob's and stop at its follow range. A body off the
- * ground, as on a ladder, keeps its way until it is back on the ground, since a walk plans from there.
+ * When a block on an agent's way changes, its walk drops the path and plans again by its own rules and length
+ * (AgentActions), not vanilla's, which are a mob's and stop at its follow range. A body off the ground, as on a ladder,
+ * keeps its way until it is back on the ground, since a walk plans from there. A door, gate or hatch its own walk opens
+ * or shuts changes nothing: the way was planned through it (Doorways), and wandering, which never plans again, would stop.
  */
 @Mixin(PathNavigation.class)
 abstract class AgentReplansMixin {
@@ -26,6 +27,7 @@ abstract class AgentReplansMixin {
     private void ownRules(CallbackInfo ci) {
         if (!((Object) this instanceof GroundPathNavigation) || !AgentRules.isAgent(mob)) return;
         ci.cancel();
+        if (AgentRules.usesDoorway(mob)) return;
         hasDelayedRecomputation = !mob.onGround() && !mob.isInLiquid();
         if (!hasDelayedRecomputation) stop();
     }

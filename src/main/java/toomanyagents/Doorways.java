@@ -33,6 +33,8 @@ final class Doorways {
 
     private static final class Walker { final Set<BlockPos> opened = new HashSet<>(); boolean grounded; int tick, hop = -1; }
     private static final Map<Mob, Walker> WALKERS = new WeakHashMap<>();
+    // The body whose walk is using a door, gate or hatch right now, which keeps its path (AgentReplansMixin).
+    static Mob using;
 
     /** One tick of a walk along the body's path, once its controls have steered. */
     static void walk(Mob mob) {
@@ -116,7 +118,9 @@ final class Doorways {
     // Uses a door, gate or trapdoor as a player's hand does, which an iron one ignores; says whether it moved.
     private static boolean use(Mob mob, AgentHands hands, ServerLevel level, BlockPos cell) {
         var before = level.getBlockState(cell);
-        before.useWithoutItem(level, hands, new BlockHitResult(Vec3.atCenterOf(cell), Direction.UP, cell, false));
+        using = mob;
+        try { before.useWithoutItem(level, hands, new BlockHitResult(Vec3.atCenterOf(cell), Direction.UP, cell, false)); }
+        finally { using = null; }
         if (level.getBlockState(cell) == before) return false;
         Compat.swing(mob, InteractionHand.MAIN_HAND);
         return true;

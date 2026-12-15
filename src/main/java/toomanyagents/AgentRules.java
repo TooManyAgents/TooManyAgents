@@ -221,6 +221,9 @@ public final class AgentRules {
         return planner != null && planner.mob == mob;
     }
 
+    /** Whether this body's walk is opening or shutting a door, gate or hatch on its way, which its path was planned through. */
+    public static boolean usesDoorway(Mob mob) { return Doorways.using == mob; }
+
     /** Whether an agent's walk is being planned, for any body. */
     public static boolean plansWalk() { return AgentActions.planning != null; }
 
