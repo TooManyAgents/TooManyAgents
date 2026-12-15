@@ -1183,9 +1183,12 @@ final class AgentActions {
         if (Math.abs(pitchRadians) > Math.PI / 2) throw error("invalid_pitch");
         float yaw = Mth.wrapDegrees((float) (180 - Math.toDegrees(yawRadians)));
         float pitch = (float) -Math.toDegrees(pitchRadians);
-        boolean force = args.has("force") && args.get("force").getAsBoolean();
         // A normal look rotates at most 30 degrees per native tick. Forced looks
-        // update the same real body orientation immediately.
+        // update the same real body orientation immediately, as does a rider's:
+        // a boat turns its rider's body to its bow each tick and keeps the view
+        // within 105 degrees of it (a head's reach on newer versions), so a
+        // gradual turn would never arrive.
+        boolean force = args.has("force") && args.get("force").getAsBoolean() || mob.isPassenger();
         float dy = Mth.wrapDegrees(yaw - mob.getYRot()), dp = pitch - mob.getXRot();
         boolean done = force || (Math.abs(dy) <= 30 && Math.abs(dp) <= 30);
         float nextYaw = done ? yaw : mob.getYRot() + Math.clamp(dy, -30, 30);
