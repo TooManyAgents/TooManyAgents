@@ -1028,7 +1028,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private void undone(String id,JsonObject result) {
         // Blocks someone had already put back count too, so the number is all of them the agent will find as before.
         int undone=result.get("undone").getAsInt(), back=undone+(result.has("back") ? result.get("back").getAsInt() : 0), left=result.get("left").getAsInt();
-        if(undone>0) notice(id,"Your player pressed Undo on one of your turns, so "+(back==1 ? "the block you changed in it is" : "the "+back+" blocks you changed in it are")+" back as they were before it"
+        if(undone>0) notice(id,"Your player pressed Undo on one of your turns, so "+(back==1 ? "the block you changed in it is back as it was" : "the "+back+" blocks you changed in it are back as they were")+" before it"
             +(left>0 ? ", apart from "+left+" changed again since" : "")+".");
     }
     @Override public synchronized CompletableFuture<Void> interrupt(String id) { return guarded(() -> {
