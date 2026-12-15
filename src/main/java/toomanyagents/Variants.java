@@ -12,6 +12,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.axolotl.Axolotl;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.zombie.ZombieVillager;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 //? if >=1.21.2 {
@@ -79,6 +80,7 @@ public final class Variants {
      * spawning one can bring a mount or rider into the world.
      */
     public static void spawn(Mob body, String agentId) {
+        if (body instanceof ZombieVillager) trade(body, agentId);
         if (modded(body.getType()) || of(body).isEmpty() || body instanceof Enemy || !(body.level() instanceof ServerLevel level)
             || !(Compat.create(body.getType(), level) instanceof Mob wild)) return;
         wild.snapTo(body.getX(), body.getY(), body.getZ(), 0, 0);
@@ -87,6 +89,17 @@ public final class Variants {
         if (wild instanceof Axolotl && RandomSource.create(agentId.hashCode()).nextInt(Axolotl.RARE_VARIANT_CHANCE) == 0)
             apply(body, "{Variant:" + Axolotl.Variant.BLUE.getId() + "}");
         else apply(body, of(wild));
+    }
+
+    /** A zombie villager picks its trade by chance as it's made, so it picks again by its agent, and its ghost wears the same. */
+    private static void trade(Mob body, String agentId) {
+        var professions = BuiltInRegistries.VILLAGER_PROFESSION;
+        var saved = Nbt.save(body);
+        var data = Nbt.compound(saved, "VillagerData");
+        var picked = professions.byId(RandomSource.create(agentId.hashCode()).nextInt(professions.size()));
+        data.putString("profession", professions.getKey(picked).toString());
+        saved.put("VillagerData", data);
+        Nbt.load(body, saved);
     }
 
     /**
