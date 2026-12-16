@@ -391,8 +391,11 @@ public final class TooManyAgentsClient {
 
     private boolean stateWanted() { return System.nanoTime() - stateWantedUntil < 0; }
 
-    /** GET /v1/state. After a quiet spell the owning threads build it afresh, the server's part first, before it answers. */
-    private String state() {
+    /**
+     * GET /v1/state. After a quiet spell the owning threads build it afresh, the server's part first, before it answers.
+     * One request at a time, so another that comes while it is built waits for it rather than read the old one.
+     */
+    private synchronized String state() {
         boolean cold = !stateWanted();
         if (cold) serverSnapshot = null;
         stateWantedUntil = System.nanoTime() + STATE_QUIET_NANOS;
