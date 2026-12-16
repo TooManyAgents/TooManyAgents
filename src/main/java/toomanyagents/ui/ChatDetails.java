@@ -376,12 +376,15 @@ final class ChatDetails {
         return y + ROW;
     }
 
-    /** Left of the column, level with the row it explains, so the row stays readable; below or above it when there is no room on the left. */
+    /**
+     * Left of the column, level with the row it explains, so the row stays readable; below or above it when there is no
+     * room on the left. Docked, the chat's panel starts at the column, so the tip can't go left of it.
+     */
     private ClientTooltipPositioner beside(int top, int bottom) {
-        int edge = x0;
-        return (screenWidth, screenHeight, x, y, w, h) -> edge - 8 - w >= 4
+        int edge = x0, start = docked ? dockX0 : 0;
+        return (screenWidth, screenHeight, x, y, w, h) -> edge - 8 - w >= start + 4
             ? new Vector2i(edge - 8 - w, Math.max(4, Math.min(top + 2, screenHeight - h - 4)))
-            : new Vector2i(Math.max(4, Math.min(x - w / 2, screenWidth - w - 4)), bottom + 4 + h + 4 <= screenHeight ? bottom + 4 : Math.max(4, top - h - 4));
+            : new Vector2i(Math.max(start + 4, Math.min(x - w / 2, screenWidth - w - 4)), bottom + 4 + h + 4 <= screenHeight ? bottom + 4 : Math.max(4, top - h - 4));
     }
 
     private int row(GuiGraphicsExtractor g, String[] icon, String value, int x, int y, int x1, int at) {
