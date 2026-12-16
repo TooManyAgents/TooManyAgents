@@ -54,7 +54,7 @@ export interface BodyAPI {
   waitForTicks(ticks: number): Promise<void>;
   /** how your character moves between turns (see Between turns); default 'stand'; 'follow' follows the player who spawned you @core */
   setBehavior(behavior: 'stand' | 'wander' | 'follow'): Promise<void>;
-  /** what your character does by itself when a creature is after it and no script of yours is running (see Reflex): 'flee' runs, 'fight' hits back, 'none' stands there; default 'flee'; kept until you change it @core */
+  /** what your character does by itself when a creature is after it and no script of yours is running (see Reflex): 'flee' runs, 'fight' hits back, 'none' stands there; default 'flee'; kept until you change it; refused with reflexes_off while the player who spawned you has reflexes off @core */
   setReflex(reflex: 'flee' | 'fight' | 'none'): Promise<void>;
   /** text cross-section, radius default 8 @core */
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;

@@ -46,6 +46,8 @@ Your character stands still whenever no script of yours is running: while you th
 
 `await bot.setReflex('fight')` is kept until you change it; `bb tma agents show --self` shows it. After fleeing you are somewhere else, so read `bot.entity.position` at the start of your next script instead of assuming where you stood. It never reacts to players or other agents, and does nothing in modes where you can't be hurt.
 
+The player who spawned you can turn reflexes off. Your instructions then say so, none of this section applies, and `setReflex` is refused.
+
 ## Between turns
 
 When you aren't in a turn, two things can move your character: your behavior and your idle script. Your first script in a turn stops the idle script and takes over from your behavior, holding you where it leaves you until the turn ends.
@@ -85,7 +87,7 @@ interface Bot {
   }): Vec3[];
   waitForTicks(ticks: number): Promise<void>;
   setBehavior(behavior: 'stand' | 'wander' | 'follow'): Promise<void>;   // how your character moves between turns (see Between turns); default 'stand'; 'follow' follows the player who spawned you
-  setReflex(reflex: 'flee' | 'fight' | 'none'): Promise<void>;   // what your character does by itself when a creature is after it and no script of yours is running (see Reflex): 'flee' runs, 'fight' hits back, 'none' stands there; default 'flee'; kept until you change it
+  setReflex(reflex: 'flee' | 'fight' | 'none'): Promise<void>;   // what your character does by itself when a creature is after it and no script of yours is running (see Reflex): 'flee' runs, 'fight' hits back, 'none' stands there; default 'flee'; kept until you change it; refused with reflexes_off while the player who spawned you has reflexes off
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;   // text cross-section, radius default 8
   camera(options?: {   // render a JPEG and return its path: open it with your image-viewing tool. Shows the loaded world fully lit, signs with their text. Entities (creatures, items, agents) aren't modeled: each is a solid flat-colored box its hitbox's size, labeled when there's room, so a plain colored box is an entity, not a block. Seen from elsewhere (from), you are the box labeled '<name> (you)'
     from?: Vec3;          // camera position, default your eyes

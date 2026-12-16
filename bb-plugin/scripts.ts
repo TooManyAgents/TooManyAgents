@@ -636,7 +636,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         if (operation === 'setReflex') {
           const { type } = request;
           if (type !== 'flee' && type !== 'fight' && type !== 'none') throw new Error("The reflex is 'flee', 'fight' or 'none'");
-          await agents.settings(live, await agents.get(live, agentId), { reflex: type }, true);
+          const agent = await agents.get(live, agentId);
+          if (agent.settings.reflex === 'off')
+            throw new ApiError('reflexes_off', "reflexes_off: the player who spawned you turned reflexes off, so your character does nothing by itself and no reflex can be set until they turn them back on.");
+          await agents.settings(live, agent, { reflex: type }, true);
           return {};
         }
         if (operation === 'setBehavior') {
