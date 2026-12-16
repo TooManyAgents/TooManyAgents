@@ -30,7 +30,7 @@ def reflex(t):
     """setReflex sets each reflex, kept as the agent's settings, and refuses a slot or value it doesn't take, as the old one-argument form."""
     refused = run(t, "await bot.setReflex('attacked', 'fight'); await bot.setReflex('swim', 'off'); const refused = [];"
                      "for (const args of [['fight'], ['swim', 'fight'], ['panic', 'on']]) { try { await bot.setReflex(...args); } catch (e) { refused.push(e.name); } }"
-                     "return refused", ['bot.setReflex'])
+                     "return refused", ['bot.setReflex(slot, value)'])
     settings = t.agent()['settings']
     kept = {'attacked': settings.get('reflex'), 'swim': settings.get('swim')}
     run(t, "await bot.setReflex('attacked', 'flee'); await bot.setReflex('swim', 'on')", [])
@@ -73,6 +73,6 @@ def death(t):
 # Death last: it ends a script, and the next script waits for the dead one's lease to lapse.
 CASES = [
     ('setBehavior is kept between scripts', ['tool:minecraft_run', 'bot.setBehavior'], behavior),
-    ('setReflex is kept between scripts', ['tool:minecraft_run', 'bot.setReflex'], reflex),
+    ('setReflex is kept between scripts', ['tool:minecraft_run', 'bot.setReflex(slot, value)'], reflex),
     ('death ends the script and the agent comes back', ['tool:minecraft_run.background', 'bot.event:death', 'bot.event:health'], death),
 ]
