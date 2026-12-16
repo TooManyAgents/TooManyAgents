@@ -110,10 +110,13 @@ final class Doorways {
     }
 
     // The body's box where it stands and at its next step. A body wider or taller than a block needs both leaves of a double
-    // door, or both of two gates stacked, open for the step.
+    // door, or both of two gates stacked, open for the step. A body thrown or teleported far from its path reaches only a
+    // step's length towards it.
     private static AABB way(Mob mob, Path path) {
         var box = mob.getBoundingBox();
-        return path == null || path.isDone() ? box : box.minmax(box.move(path.getNextEntityPos(mob).subtract(mob.position())));
+        if (path == null || path.isDone()) return box;
+        var step = path.getNextEntityPos(mob).subtract(mob.position());
+        return box.minmax(box.move(step.lengthSqr() > 2.25 ? step.normalize().scale(1.5) : step));
     }
 
     // A hatch opens from two and a half blocks below, and shuts once the body is as far past it.
