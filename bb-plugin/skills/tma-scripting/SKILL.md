@@ -44,6 +44,8 @@ Your character stands still whenever no script of yours is running: while you th
 - `'fight'` closes with the creature and hits it with whatever you hold, and runs once you are under a third of your health. Switch to it when you have a weapon and armor worth fighting in.
 - `'none'` does nothing: you stand and take it. Use it only when moving would be worse, as on a narrow ledge.
 
+Whatever the reflex, your character also looks after three things by itself: with no script running it eats food it carries when it is too hungry to heal, or hungry and hurt; left standing in deep water it swims up; and it digs out from under gravel or sand that falls on it.
+
 `await bot.setReflex('fight')` is kept until you change it; `bb tma agents show --self` shows it. After fleeing you are somewhere else, so read `bot.entity.position` at the start of your next script instead of assuming where you stood. It never reacts to players or other agents, and does nothing in modes where you can't be hurt.
 
 The player who spawned you can turn reflexes off. Your instructions then say so, none of this section applies, and `setReflex` is refused.
