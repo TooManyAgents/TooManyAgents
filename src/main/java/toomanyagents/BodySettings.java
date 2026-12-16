@@ -9,7 +9,7 @@ public final class BodySettings {
     public static JsonObject copy(JsonObject settings) {
         var result = new JsonObject();
         if (settings == null) return result;
-        for (String key : List.of("name", "mob", "mode", "behavior", "reflex", "behaviors", "idleScript", "keepGoing"))
+        for (String key : List.of("name", "mob", "mode", "behavior", "reflex", "swim", "behaviors", "idleScript", "keepGoing"))
             if (settings.has(key)) result.add(key, settings.get(key).deepCopy());
         return result;
     }
@@ -17,7 +17,7 @@ public final class BodySettings {
     /** Keep the two kinds of agent settings separate; access itself is never saved here. */
     public static void forProject(JsonObject settings, boolean world) {
         if (world) settings.remove("behaviors");
-        else { settings.remove("mode"); settings.remove("behavior"); settings.remove("reflex"); settings.remove("idleScript"); settings.remove("keepGoing"); }
+        else { settings.remove("mode"); settings.remove("behavior"); settings.remove("reflex"); settings.remove("swim"); settings.remove("idleScript"); settings.remove("keepGoing"); }
     }
 
     public static final List<String> WORLD_BEHAVIORS = List.of("stand", "wander", "follow");
@@ -27,9 +27,11 @@ public final class BodySettings {
         return value;
     }
 
-    /** What a mortal world body does about a creature after it while no script drives it. */
+    /** The attacked reflex, saved as reflex: what a mortal world body does about a creature after it while no script drives it. */
     public static final List<String> REFLEXES = List.of("flee", "fight", "none");
-    /** A body's reflex while its player has reflexes off: it doesn't react, eat or have a working script stopped by itself. Never saved. */
+    /** The swim reflex: whether it swims up in deep water while no script drives it. */
+    public static final List<String> SWIM = List.of("on", "off");
+    /** Both reflexes while its player has reflexes off: it doesn't react, swim up or have a working script stopped by itself. Never saved. */
     public static final String REFLEXES_OFF = "off";
 
     /** A world agent's idle script: a .js file in its working folder, or "" for none. */

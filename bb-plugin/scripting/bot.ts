@@ -257,9 +257,11 @@ export function createBot(initial: InitialFrame) {
       return set;
     },
 
-    setReflex(reflex) {
-      if (!['flee', 'fight', 'none'].includes(reflex)) throw new TypeError("The reflex is 'flee', 'fight' or 'none'");
-      return request('setReflex', { type: reflex }).then(() => {});
+    setReflex(slot, value) {
+      const values: Record<string, string[]> = { attacked: ['flee', 'fight', 'none'], swim: ['on', 'off'] };
+      if (!Object.hasOwn(values, slot) || !values[slot].includes(value))
+        throw new TypeError("setReflex takes 'attacked' with 'flee', 'fight' or 'none', or 'swim' with 'on' or 'off'");
+      return request('setReflex', { slot, value }).then(() => {});
     },
 
     async camera(options = {}) {

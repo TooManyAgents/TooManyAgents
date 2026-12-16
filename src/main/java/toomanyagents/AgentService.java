@@ -314,7 +314,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             if(!currentSession(loadedSession) || modeCap==null) return;
             reflexesTold=on;
             for(var agent:agents.values())
-                if(!agent.deleted() && agent.settings.has("mode") && mode(agent,modeCap).mortal) playsWith(agent,"reflex",reflex(agent));
+                if(!agent.deleted() && agent.settings.has("mode") && mode(agent,modeCap).mortal) { playsWith(agent,"reflex",reflex(agent)); playsWith(agent,"swim",swim(agent)); }
             save();
             tellNotices();
         }
@@ -328,21 +328,26 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     /** The game mode an agent plays with: the one chosen for it, lowered to cap. */
     private static BodySettings.Mode mode(Agent agent,BodySettings.Mode cap) { return BodySettings.mode(agent.settings).atMost(cap); }
-    /** The reflex an agent's body has: the one it chose, unless its player turned reflexes off. */
+    /** The attacked reflex an agent's body has: the one it chose, unless its player turned reflexes off. */
     private static String reflex(Agent agent) {
         if(!TooManyAgentsClientSettings.get().reflexes()) return BodySettings.REFLEXES_OFF;
         return BodySettings.REFLEXES.contains(text(agent.settings,"reflex")) ? text(agent.settings,"reflex") : "flee";
+    }
+    /** Its swim reflex, the same way. */
+    private static String swim(Agent agent) {
+        if(!TooManyAgentsClientSettings.get().reflexes()) return BodySettings.REFLEXES_OFF;
+        return text(agent.settings,"swim").equals("off") ? "off" : "on";
     }
     /** An agent's settings as its player and BB see them: with the game mode it plays with now, and reflexes off while its player has them off. */
     private JsonObject shown(Agent agent) {
         if(!agent.settings.has("mode")) return agent.settings;
         var shown=agent.settings.deepCopy();
         shown.addProperty("mode",mode(agent,modeCap).id);
-        if(!TooManyAgentsClientSettings.get().reflexes()) shown.addProperty("reflex",BodySettings.REFLEXES_OFF);
+        if(!TooManyAgentsClientSettings.get().reflexes()) { shown.addProperty("reflex",BodySettings.REFLEXES_OFF); shown.addProperty("swim",BodySettings.REFLEXES_OFF); }
         return shown;
     }
-    // What agents are to be told once BB is connected, by agent id: {text} with news, and {settings: {mode, reflex}} with the
-    // game mode it now plays with, if that changed, and its reflex, if that changed or with the mode.
+    // What agents are to be told once BB is connected, by agent id: {text} with news, and {settings: {mode, reflex, swim}} with the
+    // game mode it now plays with, if that changed, and its reflexes, if they changed or with the mode.
     private final Map<String,JsonObject> notices=new HashMap<>();
 
     /** Tells an agent that a pack it applied failed, starting its turn if it is idle so it can fix it. */
@@ -552,7 +557,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             result.put(agent.id,new GameAccess.AgentState(agent.projectId,activity,minecraftAccess(agent),finishedAt(agent),
                 agent.body,agent.threadId,active,BodySettings.mode(agent.settings),
                 agent.settings.has("behavior") ? text(agent.settings,"behavior") : "stand",
-                reflex(agent),obj(agent.settings,"behaviors").deepCopy()));
+                reflex(agent),swim(agent),obj(agent.settings,"behaviors").deepCopy()));
         }
         return result;
     }
@@ -1423,6 +1428,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 }
                 case "behavior" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.WORLD_BEHAVIORS.contains(value.getAsString());
                 case "reflex" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.REFLEXES.contains(value.getAsString());
+                case "swim" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.SWIM.contains(value.getAsString());
                 case "behaviors" -> value.isJsonObject();
                 case "idleScript" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.idleScript(value.getAsString()) != null;
                 case "keepGoing" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean();

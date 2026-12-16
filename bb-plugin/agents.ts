@@ -19,7 +19,7 @@ import {
 } from "./protocol.js";
 
 // The UI sends character choices alongside BB choices; keep that translation out of Java.
-const characterFields = new Set(["name", "mob", "mode", "behavior", "reflex", "behaviors", "idleScript", "keepGoing"]);
+const characterFields = new Set(["name", "mob", "mode", "behavior", "reflex", "swim", "behaviors", "idleScript", "keepGoing"]);
 
 /** BB's permission modes, least access first. */
 const PERMISSION_MODES = ["accept-edits", "auto", "full"] as const;

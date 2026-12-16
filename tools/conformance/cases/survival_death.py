@@ -27,11 +27,17 @@ def behavior(t):
 
 
 def reflex(t):
-    value = run(t, "await bot.setReflex('fight'); try { await bot.setReflex('panic'); } catch (e) { return e.name; }", ['bot.setReflex'])
-    kept = t.agent()['settings'].get('reflex')
-    run(t, "await bot.setReflex('flee')", [])
-    assert kept == 'fight', kept
-    return {'kept': kept, 'refused': value, 'restored': t.agent()['settings'].get('reflex')}
+    """setReflex sets each reflex, kept as the agent's settings, and refuses a slot or value it doesn't take, as the old one-argument form."""
+    refused = run(t, "await bot.setReflex('attacked', 'fight'); await bot.setReflex('swim', 'off'); const refused = [];"
+                     "for (const args of [['fight'], ['swim', 'fight'], ['panic', 'on']]) { try { await bot.setReflex(...args); } catch (e) { refused.push(e.name); } }"
+                     "return refused", ['bot.setReflex'])
+    settings = t.agent()['settings']
+    kept = {'attacked': settings.get('reflex'), 'swim': settings.get('swim')}
+    run(t, "await bot.setReflex('attacked', 'flee'); await bot.setReflex('swim', 'on')", [])
+    assert kept == {'attacked': 'fight', 'swim': 'off'}, kept
+    assert refused == ['TypeError'] * 3, refused
+    settings = t.agent()['settings']
+    return {'kept': kept, 'refused': refused, 'restored': {'attacked': settings.get('reflex'), 'swim': settings.get('swim')}}
 
 
 def death(t):

@@ -54,8 +54,10 @@ export interface BodyAPI {
   waitForTicks(ticks: number): Promise<void>;
   /** how your character moves between turns (see Between turns); default 'stand'; 'follow' follows the player who spawned you @core */
   setBehavior(behavior: 'stand' | 'wander' | 'follow'): Promise<void>;
-  /** what your character does by itself when a creature is after it and no script of yours is running (see Reflex): 'flee' runs, 'fight' hits back, 'none' stands there; default 'flee'; kept until you change it; refused with reflexes_off while the player who spawned you has reflexes off @core */
-  setReflex(reflex: 'flee' | 'fight' | 'none'): Promise<void>;
+  /** see Reflexes; defaults 'flee' and 'on'; kept until you change them; refused with reflexes_off while reflexes are off @core */
+  setReflex(slot: 'attacked', value: 'flee' | 'fight' | 'none'): Promise<void>;
+  /** @core */
+  setReflex(slot: 'swim', value: 'on' | 'off'): Promise<void>;
   /** text cross-section, radius default 8 @core */
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;
   /** render a JPEG and return its path: open it with your image-viewing tool. Shows the loaded world fully lit, signs with their text. Entities (creatures, items, agents) aren't modeled: each is a solid flat-colored box its hitbox's size, labeled when there's room, so a plain colored box is an entity, not a block. Seen from elsewhere (from), you are the box labeled '<name> (you)' @core */

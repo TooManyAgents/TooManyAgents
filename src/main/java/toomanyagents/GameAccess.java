@@ -86,7 +86,7 @@ final class GameAccess {
      * Readers must not modify behaviors.
      */
     record AgentState(String projectId, String activity, boolean minecraftAccess, long finishedAt, Body body,
-                      String threadId, boolean active, BodySettings.Mode mode, String behavior, String reflex, JsonObject behaviors) {}
+                      String threadId, boolean active, BodySettings.Mode mode, String behavior, String reflex, String swim, JsonObject behaviors) {}
     private record PublishedWorld(String path, String session) {}
 
     private final Supplier<MinecraftServer> server;
@@ -977,6 +977,7 @@ final class GameAccess {
         result.add("behaviors",state.behaviors());
         result.addProperty("behavior",state.behavior());
         result.addProperty("reflex",state.reflex());
+        result.addProperty("swim",state.swim());
         var controller = actions(ref,mob);
         result.add("action",controller.status(""));
         if (mortal(mob)) result.add("vitals", JsonState.object("health", mob.getHealth(), "maxHealth", mob.getMaxHealth(),
@@ -2171,7 +2172,7 @@ final class GameAccess {
         var owner = owner(mob);
         var states = owner == null ? null : ownerStates.get(owner);
         var state = states == null ? null : states.get(Nbt.string(mob.getPersistentData(), "too_many_agents_agent"));
-        if (state == null) return new AgentState("", "idle", false, 0, null, "", false, BodySettings.Mode.SURVIVAL, "stand", "flee", new JsonObject());
+        if (state == null) return new AgentState("", "idle", false, 0, null, "", false, BodySettings.Mode.SURVIVAL, "stand", "flee", "on", new JsonObject());
         // An agent gets no more of the game than its owner has. Operators choose freely: with cheats on, that is the singleplayer player.
         // Gamemaster is only ever the host's, whose own game runs this world.
         var player = mob.level().getServer().getPlayerList().getPlayer(ownerId(mob));
@@ -2179,7 +2180,7 @@ final class GameAccess {
         var cap = player != null ? BodySettings.cap(player.gameMode.getGameModeForPlayer(), player.gameMode.getPreviousGameModeForPlayer(), Compat.gamemaster(player), host)
             : host ? null : BodySettings.Mode.CREATIVE_COMMANDS;
         return !state.mode().above(cap) ? state : new AgentState(state.projectId(), state.activity(), state.minecraftAccess(), state.finishedAt(),
-            state.body(), state.threadId(), state.active(), cap, state.behavior(), state.reflex(), state.behaviors());
+            state.body(), state.threadId(), state.active(), cap, state.behavior(), state.reflex(), state.swim(), state.behaviors());
     }
 
     /** Server thread: the box confining this body, its station's area, or null. */
@@ -2379,8 +2380,6 @@ final class GameAccess {
                         // Only a finished turn read after the latest physical work ends the hold.
                         if (state.finishedAt() > controller.heldSince()) controller.releaseBehavior();
                         boolean defends = state.minecraftAccess() && mortal(mob);
-                        // With its player's reflexes off, a body left alone doesn't swim up either.
-                        boolean reflexes = !state.reflex().equals(BodySettings.REFLEXES_OFF);
                         if (controller.scripted()) controller.ambient.stopEating(controller.hands);
                         var done = controller.ambient.takeReport();
                         if (done != null) {
@@ -2398,9 +2397,9 @@ final class GameAccess {
                             catch (RuntimeException | LinkageError | StackOverflowError failure) { controller.ambient.failed = true; }
                         }
                         // Left standing in deep water or lava, a walking body keeps its head up rather than sink and drown,
-                        // and stops jumping once out of it.
+                        // and stops jumping once out of it, unless its swim reflex is off.
                         if (!controller.drivesBody() || controller.waits()) {
-                            boolean up = reflexes && sinks(mob);
+                            boolean up = state.swim().equals("on") && sinks(mob);
                             if (up) mob.setJumping(true);
                             else if (controller.ambient.swamUp) mob.setJumping(false);
                             controller.ambient.swamUp = up;

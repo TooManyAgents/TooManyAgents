@@ -402,6 +402,7 @@ public final class Link {
         row.addProperty("mode", state.mode().id);
         row.addProperty("behavior", state.behavior());
         row.addProperty("reflex", state.reflex());
+        row.addProperty("swim", state.swim());
         row.add("behaviors", state.behaviors() == null ? new JsonObject() : state.behaviors());
         return row;
     }
@@ -413,6 +414,7 @@ public final class Link {
             row.get("finishedAt").getAsLong(), body(row.get("body")), bounded(row, "threadId", 200), JsonState.flag(row, "active"),
             BodySettings.mode(JsonState.text(row, "mode")), BodySettings.WORLD_BEHAVIORS.contains(behavior) ? behavior : "stand",
             BodySettings.REFLEXES.contains(JsonState.text(row, "reflex")) || JsonState.text(row, "reflex").equals(BodySettings.REFLEXES_OFF) ? JsonState.text(row, "reflex") : "flee",
+            JsonState.text(row, "swim").equals("off") ? "off" : "on",
             Station.knownBehaviors(row.get("behaviors")));
     }
 

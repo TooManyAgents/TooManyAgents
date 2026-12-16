@@ -634,12 +634,14 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         const request = object(value);
         if (operation === 'agents') return teammates(live, await call('agents', {}, requestSignal));
         if (operation === 'setReflex') {
-          const { type } = request;
-          if (type !== 'flee' && type !== 'fight' && type !== 'none') throw new Error("The reflex is 'flee', 'fight' or 'none'");
+          // The script checked the value; Java checks it again.
+          const { slot, value } = request;
+          if (slot !== 'attacked' && slot !== 'swim') throw new Error("The reflex is 'attacked' or 'swim'");
           const agent = await agents.get(live, agentId);
           if (agent.settings.reflex === 'off')
             throw new ApiError('reflexes_off', "reflexes_off: reflexes are off, staying alive is up to you.");
-          await agents.settings(live, agent, { reflex: type }, true);
+          // The attacked reflex is saved as reflex.
+          await agents.settings(live, agent, { [slot === 'attacked' ? 'reflex' : 'swim']: String(value) }, true);
           return {};
         }
         if (operation === 'setBehavior') {
