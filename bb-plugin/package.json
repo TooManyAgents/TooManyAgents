@@ -10,7 +10,7 @@
   },
   "bb": {
     "name": "Too Many Agents",
-    "description": "Too Many Agents, bodies and physical tools.",
+    "description": "Minecraft bridge plugin for the Too Many Agents mod",
     "branding": {
       "icon": "./icons/grass.svg",
       "logo": {
