@@ -2464,8 +2464,10 @@ final class GameAccess {
             // A stationed agent behaves as its station says; others as their own settings say.
             var station = StationIndex.get(current).occupiedBy(Nbt.string(mob.getPersistentData(), "too_many_agents_agent"));
             boolean worldAgent = agentState(mob).minecraftAccess();
-            if (worldAgent && mortal(mob) && controller.ambient.react(agentState(mob).reflex(), controller.hands, false)) return;
-            if (worldAgent && mortal(mob) && controller.ambient.eat(controller.hands)) return;
+            String reflex = agentState(mob).reflex();
+            if (worldAgent && mortal(mob) && controller.ambient.react(reflex, controller.hands, false)) return;
+            // With its player's reflexes off it doesn't feed itself either.
+            if (worldAgent && mortal(mob) && !reflex.equals(BodySettings.REFLEXES_OFF) && controller.ambient.eat(controller.hands)) return;
             // Held for its turn between scripts, a body stays put, hovering if a script left it flying, else it falls
             // and keeps its head up in deep water below.
             if (worldAgent && controller.behaviorHeld()) {

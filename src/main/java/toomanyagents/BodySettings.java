@@ -29,6 +29,8 @@ public final class BodySettings {
 
     /** What a mortal world body does about a creature after it while no script drives it. */
     public static final List<String> REFLEXES = List.of("flee", "fight", "none");
+    /** A body's reflex while its player has reflexes off: it doesn't react, eat or have a working script stopped by itself. Never saved. */
+    public static final String REFLEXES_OFF = "off";
 
     /** A world agent's idle script: a .js file in its working folder, or "" for none. */
     public static String idleScript(String value) {

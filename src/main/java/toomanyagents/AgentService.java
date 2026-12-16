@@ -302,11 +302,17 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     /** The game mode an agent plays with: the one chosen for it, lowered to cap. */
     private static BodySettings.Mode mode(Agent agent,BodySettings.Mode cap) { return BodySettings.mode(agent.settings).atMost(cap); }
-    /** An agent's settings as its player and BB see them: with the game mode it plays with now. */
+    /** The reflex an agent's body has: the one it chose, unless its player turned reflexes off. */
+    private static String reflex(Agent agent) {
+        if(!TooManyAgentsClientSettings.get().reflexes()) return BodySettings.REFLEXES_OFF;
+        return BodySettings.REFLEXES.contains(text(agent.settings,"reflex")) ? text(agent.settings,"reflex") : "flee";
+    }
+    /** An agent's settings as its player and BB see them: with the game mode it plays with now, and reflexes off while its player has them off. */
     private JsonObject shown(Agent agent) {
         if(!agent.settings.has("mode")) return agent.settings;
         var shown=agent.settings.deepCopy();
         shown.addProperty("mode",mode(agent,modeCap).id);
+        if(!TooManyAgentsClientSettings.get().reflexes()) shown.addProperty("reflex",BodySettings.REFLEXES_OFF);
         return shown;
     }
     // What agents are to be told once BB is connected, by agent id: {text} with news and {settings: {mode}} with the mode it plays with.
@@ -519,7 +525,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             result.put(agent.id,new GameAccess.AgentState(agent.projectId,activity,minecraftAccess(agent),finishedAt(agent),
                 agent.body,agent.threadId,active,BodySettings.mode(agent.settings),
                 agent.settings.has("behavior") ? text(agent.settings,"behavior") : "stand",
-                BodySettings.REFLEXES.contains(text(agent.settings,"reflex")) ? text(agent.settings,"reflex") : "flee",obj(agent.settings,"behaviors").deepCopy()));
+                reflex(agent),obj(agent.settings,"behaviors").deepCopy()));
         }
         return result;
     }

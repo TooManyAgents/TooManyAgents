@@ -191,7 +191,7 @@ final class AgentActions {
      * blocks with a shield, nor again for ten seconds, so whatever it does about the attack is left alone.
      */
     void interruptWhenAttacked(String reflex) {
-        if (!busy() || !mob.isAlive() || reflex.equals("none") || "attack".equals(kind) || "release".equals(kind) || fightsItself() || mob.isBlocking() || mob.tickCount - interruptedAt < 200) return;
+        if (!busy() || !mob.isAlive() || reflex.equals("none") || reflex.equals(BodySettings.REFLEXES_OFF) || "attack".equals(kind) || "release".equals(kind) || fightsItself() || mob.isBlocking() || mob.tickCount - interruptedAt < 200) return;
         if (!(mob.getLastHurtByMob() instanceof Mob attacker) || !attacker.isAlive() || mob.tickCount - mob.getLastHurtByMobTimestamp() > 20
             || attacker.getPersistentData().contains("too_many_agents_agent")) return;
         interruptedAt = mob.tickCount;

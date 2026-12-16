@@ -80,7 +80,7 @@ final class AmbientBehavior {
      * True while the reflex has the body.
      */
     boolean react(String reflex, AgentHands hands, boolean closeOnly) {
-        if (reflex.equals("none") || mob.isPassenger() || mob.isSleeping()) return false;
+        if (reflex.equals("none") || reflex.equals(BodySettings.REFLEXES_OFF) || mob.isPassenger() || mob.isSleeping()) return false;
         if (stepOutOfFire()) { GameAccess.travelFollowingBody(mob, null); return true; }
         if (--looked <= 0) { looked = 5; threat = threat(); }
         if (threat == null || !threat.isAlive() || threat.distanceToSqr(mob) > 24 * 24) { threat = null; return stopReacting(); }
