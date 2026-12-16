@@ -335,7 +335,8 @@ final class ChatQueue {
 
     // What the game tells the agent, such as its intro or a notice, isn't the player's to see or edit.
     private static boolean players(JsonElement item) {
-        return item.isJsonObject() && !AgentModels.text(item.getAsJsonObject(), "visibility").equals("agent-only");
+        return item.isJsonObject() && !AgentModels.text(item.getAsJsonObject(), "visibility").equals("agent-only")
+            && !ChatTimeline.fromGame(AgentModels.text(item.getAsJsonObject(), "text"));
     }
 
     private static JsonObject firstText(JsonObject message) {

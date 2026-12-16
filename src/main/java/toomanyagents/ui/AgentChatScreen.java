@@ -1665,9 +1665,15 @@ public final class AgentChatScreen extends PlainInputScreen {
         var rows = AgentModels.array(transcript, "rows");
         for (int i = rows.size() - 1; i >= 0; i--) {
             var row = rows.get(i).getAsJsonObject();
-            if (ChatTimeline.kind(row).equals("conversation") && AgentModels.text(row, "role").equals("user")) return AgentModels.text(row, "id");
+            if (playerMessage(row)) return AgentModels.text(row, "id");
         }
         return "";
+    }
+
+    /** A message from the player, or one sent as theirs such as another agent's, and not a note from the game. */
+    private static boolean playerMessage(JsonObject row) {
+        return ChatTimeline.kind(row).equals("conversation") && AgentModels.text(row, "role").equals("user")
+            && !ChatTimeline.fromGame(AgentModels.text(row, "text"));
     }
 
     /** The message on its way couldn't go: it returns to the composer, ahead of anything written since, under why, if failure says. */
@@ -2252,7 +2258,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         for(var value:rows) {
             var row=value.getAsJsonObject();
             String turn=AgentModels.text(row,"turnId");
-            if(ChatTimeline.kind(row).equals("conversation") && AgentModels.text(row,"role").equals("user")) { asked.add(turn); first=turn.isEmpty(); }
+            if(playerMessage(row)) { asked.add(turn); first=turn.isEmpty(); }
             else if(first && !turn.isEmpty()) { asked.add(turn); first=false; }
             if(cut.isEmpty() && !olderCursor().isEmpty())cut=turn;
         }
@@ -2270,6 +2276,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         gap();
         int first=lines.size();
         long seq=row.has("sourceSeqEnd")?number(row,"sourceSeqEnd"):-1;
+        if(AgentModels.text(row,"role").equals("user") && ChatTimeline.fromGame(AgentModels.text(row,"text"))) { gameNote(row,inset); return; }
         if(AgentModels.text(row,"role").equals("user")) { userMessage(row); messageSpans.add(new MessageSpan(first,lines.size(),seq)); return; }
         // Collapsed activity and off-page replies are never marked as read.
         long reply=inset==0 && AgentModels.text(row,"id").equals(lastReplyId())
@@ -2283,6 +2290,20 @@ public final class AgentChatScreen extends PlainInputScreen {
         lines.add(new Line(Component.empty().getVisualOrderText(),0,0));
         if(!text.isBlank())messageActions.add(new MessageActions(first,lines.size()-1,inset,false,text.strip(),
             side!=null && AgentModels.text(row,"role").equals("assistant")));
+    }
+
+    /** A note from the game: a dim line with its first sentence, as a system row, that opens to the whole note. */
+    private void gameNote(JsonObject row,int inset) {
+        String note=ChatTimeline.gameNote(AgentModels.text(row,"text")),id=AgentModels.text(row,"id");
+        var title=new ChatTimeline.Title("",ChatTimeline.firstSentence(note),List.of());
+        // One that its line shows whole doesn't open.
+        if(title.rest().equals(note.replaceAll("\\s+"," ")) && font.width(title.plain())<=contentWidth-24-inset)timelineLine(title,inset,TIMELINE_PAST,false);
+        else {
+            boolean open=expanded(id,false);
+            timelineHeader(title,inset,TIMELINE_PAST,false,open,()->toggle(id,open));
+            if(open)paragraph(note,DETAIL,0,inset+INDENT,contentWidth-24-inset-INDENT);
+        }
+        gap();
     }
 
     /** The hovered message's icons, as BB shows them; returns the tooltip of the one under the mouse once it rests there. */

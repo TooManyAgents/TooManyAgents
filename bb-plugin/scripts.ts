@@ -876,7 +876,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     // A turn the player stopped, or one that failed, isn't woken.
     if (await lastTurn(threadId) !== 'completed') return;
     if ((await bb.sdk.threads.interactions.list({ threadId })).some(interaction => interaction.status === 'pending')) return;
-    await agents.notice(agent, [KEEP_PLAYING], 'queue-if-active');
+    // Unseen by its player, like the bare "done" it is often answered with, which the chat leaves out.
+    await agents.notice(agent, [KEEP_PLAYING], 'queue-if-active', true);
   }
 
   async function superviseIdleScripts() {

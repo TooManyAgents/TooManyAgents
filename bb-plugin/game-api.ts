@@ -1,6 +1,6 @@
 import type { BbPluginApi, PluginAgentToolContext, PluginAgentToolResult } from "@get-bb/plugin-sdk";
 import { z } from "zod";
-import type { MinecraftAgents } from "./agents.js";
+import { fromGame, type MinecraftAgents } from "./agents.js";
 import type { MinecraftProjects } from "./projects.js";
 import type { MinecraftWorlds } from "./minecraft.js";
 import type { MinecraftThreads } from "./threads.js";
@@ -57,7 +57,7 @@ async function discoverReasoning(bb: BbPluginApi, listed: Listed, data: ObjectVa
  * How many turns the player asked for in this plugin's conversations finished, counting no further than `enough`.
  * A turn counts once for every ten minutes it worked, so one long build counts as much as several quick asks.
  * Time it spent waiting on the player, for an approval or an answer, isn't work.
- * The player's messages are the ones they can see: the game's own prompts are agent-only, and other agents' name their sender.
+ * The player's messages are the ones they can see, other than the game's notes, and other agents' name their sender.
  * Helpers an agent started work for their parent, so their threads don't count.
  */
 async function finishedPlayerTurns(bb: BbPluginApi, enough: number): Promise<number> {
@@ -80,7 +80,7 @@ async function finishedPlayerTurns(bb: BbPluginApi, enough: number): Promise<num
           });
           for (const event of events) {
             if (event.type === "client/turn/requested")
-              asked ||= !event.data.senderThreadId && event.data.input.some((part) => part.visibility !== "agent-only");
+              asked ||= !event.data.senderThreadId && event.data.input.some((part) => part.visibility !== "agent-only" && !fromGame(part));
             // A request BB turned away started nothing, unless it came into a turn already under way.
             else if (event.type === "client/turn/rejected") asked &&= startedAt > 0;
             else if (event.type === "turn/started") startedAt = event.createdAt;

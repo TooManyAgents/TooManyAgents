@@ -230,7 +230,11 @@ def fixture():
         message('user', '[bb message from thread:thr_other] The orchard survey is done; three trees need replanting.', turn=None),
         message('user', 'This one never went through.', turn=None, turnRequest={'kind': 'message', 'status': 'rejected'},
                 detail='The provider is offline.'),
+        # Notes from the game show as its own dim rows, folded to their first sentence.
+        message('user', '<game>Your script replant.js ended: it planted 12 of 14 saplings. The spots at 14 64 -30 and 15 64 -30 '
+                'have no dirt below them.\n\nIts last logs:\nplanted birch_sapling at 13 64 -30\nno dirt at 14 64 -30</game>', turn=None),
         message('user', 'Now plant them and check they grow.', turn='t2', turnRequest={'kind': 'message', 'status': 'accepted'}),
+        message('user', '<game>A husk is attacking you at 12 64 -30.</game>', turn='t2'),
         *live_turn(),
         message('user', 'Use birch, not oak.', turn=None, turnRequest={'kind': 'steer', 'status': 'pending'}),
     ]
@@ -244,6 +248,8 @@ def fixture():
             {'id': 'q1', 'updatedAt': START, 'content': [{'type': 'text', 'text': 'Then light the path with lanterns.'}]},
             {'id': 'q2', 'updatedAt': START, 'content': [{'type': 'text', 'text': 'And take a screenshot.'}, {'type': 'image', 'path': 'photo.jpg'}]},
             {'id': 'q3', 'updatedAt': START, 'failureReason': 'Thread busy', 'content': [{'type': 'text', 'text': 'Water them too.'}]},
+            # Not the player's to edit, so not listed.
+            {'id': 'q4', 'updatedAt': START, 'content': [{'type': 'text', 'text': '<game>Your idle script wander.js stopped.</game>'}]},
         ],
     }
     transcript = {'rows': rows, 'completedTurnDisplay': 'collapse',

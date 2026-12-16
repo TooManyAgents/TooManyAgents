@@ -42,6 +42,11 @@ function split(request: ObjectValue) {
 const inputText = (text: string, mentions: Json[] = []) => ({ type: "text" as const, text, mentions });
 // What the game tells an agent; the player doesn't see it.
 const gameText = (texts: string[]) => ({ ...inputText(texts.join("\n\n")), visibility: "agent-only" as const });
+// What the game tells an agent that its player sees too: the in-game chat shows it as the game's, by its tags.
+const gameMessage = (texts: string[]) => inputText(`<game>${texts.join("\n\n")}</game>`);
+/** Whether part of a message is such a note from the game, and not the player's words. */
+export const fromGame = (part: { type: string; text?: string }) =>
+  part.type === "text" && !!part.text?.startsWith("<game>") && part.text.endsWith("</game>");
 
 /** Why a provider can't run on a machine, and the one thing to do about it, short enough for a toast. */
 async function notReady(bb: BbPluginApi, state: ProviderState | undefined, providerId: string, host: { id: string; name: string; local: boolean }) {
@@ -374,12 +379,12 @@ export function minecraftAgents(
 
   /**
    * Tells an agent what happened to it in the game, as its own message: an idle agent starts a turn, and a working one
-   * hears it in its running turn (steer-if-supported) or after it (queue-if-active).
+   * hears it in its running turn (steer-if-supported) or after it (queue-if-active). Its player sees it too, unless hidden.
    */
-  function notice(agent: Agent, texts: string[], mode: "steer-if-supported" | "queue-if-active"): Promise<void> {
+  function notice(agent: Agent, texts: string[], mode: "steer-if-supported" | "queue-if-active", hidden = false): Promise<void> {
     if (!agent.threadId || !texts.length) return Promise.resolve();
     return inOrder(agent, async () => {
-      const input: ObjectValue[] = [gameText(texts)];
+      const input: ObjectValue[] = [hidden ? gameText(texts) : gameMessage(texts)];
       await withWaiting(agent, input, () => bb.sdk.threads.send({ threadId: agent.threadId, input, mode } as Args<Sdk["threads"]["send"]>));
     });
   }
@@ -393,7 +398,7 @@ export function minecraftAgents(
   async function quietNotice(agent: Agent, texts: string[], stopping = false) {
     if (!agent.threadId || !texts.length) return;
     const status = (await bb.sdk.threads.get({ threadId: agent.threadId })).status;
-    if (working(status) && !stopping) return notice(agent, texts, "steer-if-supported");
+    if (working(status) && !stopping) return notice(agent, texts, "steer-if-supported", true);
     const key = `notice:${agent.threadId}`;
     return inOrder(agent, async () => {
       const waiting = await bb.storage.kv.get<string>(key);

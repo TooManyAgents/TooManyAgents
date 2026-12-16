@@ -620,6 +620,25 @@ final class ChatTimeline {
         };
     }
 
+    /** A message the game sent the agent, which the chat shows as the game's and not the player's: all of it inside <game> tags. */
+    static boolean fromGame(String text) {
+        return text.startsWith("<game>") && text.endsWith("</game>");
+    }
+
+    /** What a game message says, without its tags. */
+    static String gameNote(String text) {
+        return text.substring("<game>".length(), text.length() - "</game>".length()).strip();
+    }
+
+    /** A game note's first sentence or line, whichever ends first: its title while folded. */
+    static String firstSentence(String note) {
+        int end = note.indexOf('\n');
+        if (end < 0) end = note.length();
+        var sentence = java.util.regex.Pattern.compile("[.!?](?=\\s)").matcher(note);
+        if (sentence.find() && sentence.start() < end) end = sentence.start() + 1;
+        return note.substring(0, end).strip();
+    }
+
     private static Title systemTitle(JsonObject row) {
         boolean pending = status(row).equals("pending");
         boolean compaction = text(row, "operationKind").equals("compaction");
