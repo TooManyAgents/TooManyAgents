@@ -338,12 +338,13 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(!TooManyAgentsClientSettings.get().reflexes()) return BodySettings.REFLEXES_OFF;
         return text(agent.settings,"swim").equals("off") ? "off" : "on";
     }
-    /** An agent's settings as its player and BB see them: with the game mode it plays with now, and reflexes off while its player has them off. */
+    /** An agent's settings as its player and BB see them: with the game mode it plays with now and the reflexes it has. */
     private JsonObject shown(Agent agent) {
         if(!agent.settings.has("mode")) return agent.settings;
         var shown=agent.settings.deepCopy();
         shown.addProperty("mode",mode(agent,modeCap).id);
-        if(!TooManyAgentsClientSettings.get().reflexes()) { shown.addProperty("reflex",BodySettings.REFLEXES_OFF); shown.addProperty("swim",BodySettings.REFLEXES_OFF); }
+        shown.addProperty("reflex",reflex(agent));
+        shown.addProperty("swim",swim(agent));
         return shown;
     }
     // What agents are to be told once BB is connected, by agent id: {text} with news, and {settings: {mode, reflex, swim}} with the

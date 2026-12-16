@@ -195,8 +195,7 @@ final class AgentActions {
         if (!(mob.getLastHurtByMob() instanceof Mob attacker) || !attacker.isAlive() || mob.tickCount - mob.getLastHurtByMobTimestamp() > 20
             || attacker.getPersistentData().contains("too_many_agents_agent")) return;
         interruptedAt = mob.tickCount;
-        finish("failed", String.format("attacked: %s is attacking you (health %.0f of %.0f), so this stopped; your attacked reflex ('%s') acts while no script of yours is doing something",
-            attacker.getName().getString().toLowerCase(java.util.Locale.ROOT), mob.getHealth(), mob.getMaxHealth(), reflex), null);
+        finish("failed", String.format("attacked: %s is attacking you (health %d of %.0f), so this stopped.", AmbientBehavior.a(attacker), AmbientBehavior.health(mob), mob.getMaxHealth()), null);
     }
 
     /** Whether the script has the body. A turn's script always does; an idle script that only waits leaves it to the agent's behavior until it acts. */

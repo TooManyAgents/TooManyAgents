@@ -23,7 +23,7 @@ final class AmbientBehavior {
     private final Flight flight;
     private int flightRest;
 
-    AmbientBehavior(Mob mob) { this.mob = mob; this.flight = new Flight(mob); }
+    AmbientBehavior(Mob mob) { this.mob = mob; this.flight = new Flight(mob); this.lastHealth = mob.getHealth(); }
 
     /** Run one tick of the behavior; it restarts whenever it was interrupted or changed. */
     void tick(BodyBox box, JsonElement behavior, ServerPlayer player) {
@@ -88,6 +88,7 @@ final class AmbientBehavior {
         if (closeOnly && threat.distanceToSqr(mob) > (reacting ? 10 * 10 : 6 * 6) && mob.tickCount - mob.getLastHurtByMobTimestamp() > 100) return stopReacting();
         if (!reacting) { reacting = true; armed = false; }
         foe = threat;
+        reactedAt = mob.tickCount;
         // The behavior starts over once the threat is gone.
         lastTick = -2;
         fleeing = (reflex.equals("flee") || mob.getHealth() < mob.getMaxHealth() / 3) && runFrom(threat);
@@ -112,71 +113,86 @@ final class AmbientBehavior {
     record Note(String text, boolean wake) {}
     // The incident its agent hears of: the tick of its last damage or creature after it, or -1 with none going on.
     private int incidentAt = -1;
-    private boolean handled, warned;
-    // What the reflex did in it: the creature it last reacted to, whether it fled and fought, and whether it is fleeing now.
+    // Whether its agent was woken by it, and warned of low health in it.
+    private boolean woke, warned;
+    // What the reflex did in it: the creature it last reacted to, whether it fled and fought, and when it last acted and
+    // whether it was fleeing then.
     private LivingEntity foe;
     private boolean fled, fought, fleeing;
-    private float lastHealth = Float.MAX_VALUE;
+    private int reactedAt = -1;
+    private float lastHealth;
 
     /**
-     * What its agent hears of its character being hurt, from when a creature comes after it or it takes damage until
-     * 10 s pass with neither. When its attacked reflex deals with the creature, its agent hears what the reflex did once it
-     * is over, quietly, and at once if its health falls under a third; otherwise it hears at once, waking it. Players and
-     * other agents don't count, nor what a script of the agent's turn is doing something about: a creature that hurts it
-     * stops what the script does, unless the script fights for itself.
+     * What its agent hears of its character being hurt, from when its attacked reflex takes on a creature or it takes
+     * damage until 10 s pass with neither and no creature after it. While the reflex deals with it, its agent hears what
+     * the reflex did once it is over, quietly, and at once if its health falls under a third. Damage nothing deals with
+     * wakes it at once, as does the reflex no longer being able to act with a creature still after it. Players and other
+     * agents don't count, nor what a script of the agent's turn is doing something about: a creature that hurts it stops
+     * what the script does, unless the script fights for itself.
      * reflexHasBody: no script has the body, or its script only waits. scriptActs: the turn's script is doing something.
      */
     Note hurt(String reflex, boolean reflexHasBody, boolean scriptActs, boolean fightsItself) {
         float health = mob.getHealth();
-        boolean damaged = health < lastHealth;
+        var source = health < lastHealth ? mob.getLastDamageSource() : null;
         lastHealth = health;
-        var source = damaged ? mob.getLastDamageSource() : null;
         var by = source == null ? null : source.getEntity();
-        if (by instanceof net.minecraft.world.entity.player.Player || by != null && by.getPersistentData().contains("too_many_agents_agent")) damaged = false;
-        LivingEntity creature = threat();
-        if (creature == null && damaged && by instanceof Mob attacker) creature = attacker;
+        boolean byCreature = by instanceof Mob && !by.getPersistentData().contains("too_many_agents_agent");
         boolean reflexOn = reflex.equals("flee") || reflex.equals("fight");
+        // A script doing something is stopped by a creature's hit unless reflexes are off or 'none'.
+        boolean ownsIt = fightsItself || scriptActs && reflexOn;
+        boolean hit = source != null && !(by instanceof net.minecraft.world.entity.player.Player) && (by == null || byCreature) && !(byCreature ? ownsIt : scriptActs);
         // A script that takes the fight over knows how it ends: what the reflex did before goes untold.
-        if (fightsItself) handled = false;
-        boolean news = creature != null ? !fightsItself && (!reflexOn || reflexHasBody || !scriptActs) : damaged && !scriptActs;
-        if (!news) {
-            if (incidentAt < 0 || mob.tickCount - incidentAt < 200) return null;
+        if (fightsItself) { foe = null; fled = fought = false; }
+        boolean acting = reactedAt == mob.tickCount;
+        boolean canReact = reflexOn && reflexHasBody && !mob.isPassenger() && !mob.isSleeping() && !failed;
+        LivingEntity creature = threat();
+        if (creature == null && byCreature) creature = (Mob) by;
+        if (acting || hit || incidentAt >= 0 && creature != null) incidentAt = mob.tickCount;
+        if (incidentAt < 0) return null;
+        if (mob.tickCount - incidentAt >= 200) {
+            var note = !woke && foe != null && (fled || fought) ? new Note(String.format("%s came after you, and your character %s %s.", upper(a(foe)),
+                fought && !foe.isAlive() ? "killed it at" : fled ? "fled to" : "fought it off at", where()), false) : null;
             incidentAt = -1;
-            if (!handled || !fled && !fought) return null;
-            String what = fought && foe != null && !foe.isAlive() ? "killed it at" : fled ? "fled to" : "fought it off at";
-            return new Note(String.format("%s came after you, and your character %s %s.", a(foe), what, where()), false);
-        }
-        boolean starts = incidentAt < 0;
-        incidentAt = mob.tickCount;
-        if (starts) {
-            handled = creature != null && reflexOn && reflexHasBody;
-            warned = fled = fought = false;
+            woke = warned = fled = fought = false;
             foe = null;
-            if (!handled) return new Note(creature != null ? String.format("%s is attacking you at %s.", a(creature), where())
+            return note;
+        }
+        if (woke) return null;
+        // Nothing deals with what hurt it, or the reflex stopped dealing with a creature still after it.
+        boolean unhandled = hit && (byCreature ? !canReact : !acting) || foe != null && !canReact && creature != null && !ownsIt;
+        if (unhandled) {
+            woke = true;
+            return new Note(creature != null ? String.format("%s is attacking you at %s.", upper(a(creature)), where())
                 : String.format("You are taking damage from %s at %s.", cause(source), where()), true);
         }
-        if (!handled || warned || foe == null || health >= mob.getMaxHealth() / 3) return null;
+        if (warned || !acting || health >= mob.getMaxHealth() / 3) return null;
         warned = true;
-        return new Note(String.format("%s is attacking you at %s. Your character is %s.", a(foe), where(), fleeing ? "fleeing" : "fighting back"), true);
+        return new Note(String.format("%s is attacking you at %s. Your character is %s.", upper(a(foe)), where(), fleeing ? "fleeing" : "fighting back"), true);
     }
 
     private String where() {
         var at = mob.blockPosition();
-        return String.format("%d,%d,%d (health %.0f of %.0f)", at.getX(), at.getY(), at.getZ(), mob.getHealth(), mob.getMaxHealth());
+        return String.format("%d,%d,%d (health %d of %.0f)", at.getX(), at.getY(), at.getZ(), health(mob), mob.getMaxHealth());
     }
 
-    /** "A husk", "An enderman". */
-    private static String a(LivingEntity creature) {
+    /** Health as told: rounded down, so a hurt character never reads as whole, and never 0 while alive. */
+    static int health(LivingEntity body) { return Math.max(1, (int) body.getHealth()); }
+
+    /** "a husk", "an enderman". */
+    static String a(LivingEntity creature) {
         String name = creature.getName().getString().toLowerCase(java.util.Locale.ROOT);
-        return ("aeiou".indexOf(name.isEmpty() ? 'x' : name.charAt(0)) >= 0 ? "An " : "A ") + name;
+        return (name.matches("[aeiou].*") ? "an " : "a ") + name;
     }
+
+    private static String upper(String text) { return Character.toUpperCase(text.charAt(0)) + text.substring(1); }
 
     /** What is hurting it, by the game's name for the damage. */
     private static String cause(net.minecraft.world.damagesource.DamageSource source) {
-        String id = source == null ? "generic" : source.getMsgId();
+        String id = source.getMsgId();
         return switch (id) {
             case "drown" -> "drowning";
             case "inFire", "onFire", "campfire" -> "fire";
+            case "lava" -> "lava";
             case "fall" -> "a fall";
             case "flyIntoWall" -> "hitting a wall";
             case "starve" -> "starving";
@@ -184,14 +200,17 @@ final class AmbientBehavior {
             case "cramming" -> "crowding";
             case "hotFloor" -> "a magma block";
             case "freeze" -> "freezing";
-            case "cactus" -> "a cactus";
             case "sweetBerryBush" -> "a berry bush";
             case "lightningBolt" -> "lightning";
             case "outOfWorld" -> "the void";
-            case "explosion", "explosion.player" -> "an explosion";
+            case "explosion", "explosion.player", "badRespawnPoint" -> "an explosion";
+            case "magic", "indirectMagic" -> "magic";
+            case "wither", "thorns" -> id;
+            case "dragonBreath" -> "dragon breath";
+            case "dryout" -> "drying out";
             case "generic", "genericKill" -> "something";
-            // fallingBlock reads as "falling block".
-            default -> id.replaceAll("([a-z])([A-Z])", "$1 $2").replace('.', ' ').toLowerCase(java.util.Locale.ROOT);
+            // fallingBlock reads as "a falling block", arrow as "an arrow".
+            default -> { String words = id.replaceAll("([a-z])([A-Z])", "$1 $2").replace('.', ' ').toLowerCase(java.util.Locale.ROOT); yield (words.matches("[aeiou].*") ? "an " : "a ") + words; }
         };
     }
 
@@ -215,22 +234,24 @@ final class AmbientBehavior {
         return sum[0];
     }
 
-    // Whether its agent was told it is hungry, until its food is back to 18.
-    private boolean toldHungry;
-    /** Once its character is too hungry to heal, or hungry and hurt, its agent is told to eat, once: it doesn't eat by itself. */
+    // Whether its agent was told it is hungry, until its food is back to 18; null until first seen, when a body already
+    // hungry counts as told, so a reloaded one isn't told again.
+    private Boolean toldHungry;
+    /** Once its character's food is 14 or less, its agent is told to eat, once: it doesn't eat by itself. */
     String hunger(AgentHands hands) {
         int food = hands.getFoodData().getFoodLevel();
+        if (toldHungry == null) toldHungry = food <= 14;
         if (food >= 18) toldHungry = false;
-        if (toldHungry || food > 14 && !(food < 18 && mob.getHealth() < mob.getMaxHealth())) return null;
+        if (toldHungry || food > 14) return null;
         toldHungry = true;
-        return String.format("You are hungry (food %d of 20, health %.0f of %.0f). Eat something.", food, mob.getHealth(), mob.getMaxHealth());
+        return String.format("You are hungry (food %d of 20, health %d of %.0f). Eat something.", food, health(mob), mob.getMaxHealth());
     }
 
     private LivingEntity threat;
     private int lookedAt = -5;
     /** The creature after this body, looked for every five ticks; one it found is let go once dead or 24 blocks off. */
     private LivingEntity threat() {
-        if (mob.tickCount - lookedAt >= 5 || mob.tickCount < lookedAt) { lookedAt = mob.tickCount; threat = findThreat(); }
+        if (mob.tickCount - lookedAt >= 5) { lookedAt = mob.tickCount; threat = findThreat(); }
         if (threat != null && (!threat.isAlive() || threat.distanceToSqr(mob) > 24 * 24)) threat = null;
         return threat;
     }
