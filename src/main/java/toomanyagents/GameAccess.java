@@ -2400,10 +2400,14 @@ final class GameAccess {
                             try { controller.ambient.react(state.reflex(), controller.hands, true); }
                             catch (RuntimeException | LinkageError | StackOverflowError failure) { controller.ambient.failed = true; }
                         }
-                        // Left standing in deep water or lava, a walking body keeps its head up rather than sink and drown.
-                        if (reflexes && (!controller.drivesBody() || controller.waits()) && mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation
-                            && (mob.isInWater() && mob.getFluidHeight(net.minecraft.tags.FluidTags.WATER) > mob.getFluidJumpThreshold() || mob.isInLava()))
-                            mob.setJumping(true);
+                        // Left standing in deep water or lava, a walking body keeps its head up rather than sink and drown,
+                        // and stops jumping once out of it.
+                        if (!controller.drivesBody() || controller.waits()) {
+                            boolean up = reflexes && sinks(mob);
+                            if (up) mob.setJumping(true);
+                            else if (controller.ambient.swamUp) mob.setJumping(false);
+                            controller.ambient.swamUp = up;
+                        }
                         cacheBody(body,mob);
                     }
                 } catch (RuntimeException | LinkageError | StackOverflowError failure) {

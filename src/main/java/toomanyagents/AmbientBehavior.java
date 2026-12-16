@@ -101,6 +101,8 @@ final class AmbientBehavior {
         return true;
     }
 
+    // Whether the body was last kept jumping to hold its head above deep water (GameAccess).
+    boolean swamUp;
     private int buried;
     /** Buried by falling gravel or sand, a body clears the block at its head as a player would, in the half second that takes by hand. */
     void unbury() {
