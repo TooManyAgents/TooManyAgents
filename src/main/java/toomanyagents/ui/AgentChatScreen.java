@@ -2236,7 +2236,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         return id;
     }
 
-    private static final java.util.regex.Pattern DONE=java.util.regex.Pattern.compile("\\W*done\\W*",java.util.regex.Pattern.CASE_INSENSITIVE);
+    private static final java.util.regex.Pattern DONE=java.util.regex.Pattern.compile("\\W*done\\W*",java.util.regex.Pattern.CASE_INSENSITIVE|java.util.regex.Pattern.UNICODE_CHARACTER_CLASS);
     // The bare "done" replies left out of the transcript.
     private Set<String> doneReplies=Set.of();
 
