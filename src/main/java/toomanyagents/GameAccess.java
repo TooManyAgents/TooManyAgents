@@ -2380,8 +2380,6 @@ final class GameAccess {
                         // Only a finished turn read after the latest physical work ends the hold.
                         if (state.finishedAt() > controller.heldSince()) controller.releaseBehavior();
                         boolean defends = state.minecraftAccess() && mortal(mob);
-                        var done = controller.ambient.takeReport();
-                        if (done != null) tell(mob, agent, done, false);
                         var hungry = defends ? controller.ambient.hunger(controller.hands) : null;
                         if (hungry != null) tell(mob, agent, hungry, true);
                         AgentEdits.as(controller.hands, state.active(), () -> {
@@ -2401,6 +2399,11 @@ final class GameAccess {
                             if (up) mob.setJumping(true);
                             else if (controller.ambient.swamUp) mob.setJumping(false);
                             controller.ambient.swamUp = up;
+                        }
+                        if (defends) {
+                            boolean waits = controller.waits();
+                            var hurt = controller.ambient.hurt(state.reflex(), !controller.drivesBody() || waits, controller.turnScripted() && !waits, controller.fightsItself());
+                            if (hurt != null) tell(mob, agent, hurt.text(), hurt.wake());
                         }
                         cacheBody(body,mob);
                     }

@@ -174,7 +174,7 @@ final class AgentActions {
     boolean holdsScript(String id) { expireScript(); return controlsScript(id); }
     // In mob ticks: when a script last had an action running, last attacked something itself, and was last stopped for an attack.
     private int actedAt = -1000, foughtAt = -1000, interruptedAt = -1000;
-    private boolean fightsItself() { return mob.tickCount - foughtAt < 100; }
+    boolean fightsItself() { return mob.tickCount - foughtAt < 100; }
 
     /**
      * A script that is only waiting, as for a furnace, leaves the body to its reflex. One that fights for itself, steers
