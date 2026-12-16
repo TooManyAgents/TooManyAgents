@@ -340,6 +340,21 @@ test('a minecart takes the agent and lets it off', ['bot.mount', 'bot.dismount',
     return { vehicle, riders, after: bot.vehicle, passengersAfter: cart.passengers.length };
   });
 
+test('mount is refused by a minecart someone is in', ['bot.mount', 'bot.vehicle'],
+  { setup: [...clear, 'fill ~3 ~ ~-6 ~3 ~ ~-1 minecraft:rail', 'summon minecraft:minecart ~3 ~ ~-2 {Tags:["conf"]}',
+    'summon minecraft:chicken ~3 ~ ~-2 {Tags:["conf"],NoAI:1b}',
+    'ride @e[type=minecraft:chicken,tag=conf,limit=1] mount @e[type=minecraft:minecart,tag=conf,limit=1]'] }, async t => {
+    await bot.creative.clearInventory();
+    const cart = near('minecart', 3, -2);
+    await bot.approach(cart);
+    bot.mount(cart);
+    // A control the game refused is reported at the next call.
+    const refused = await bot.waitForTicks(5).then(() => null, error => [error.code, error.reason]);
+    t.oracle(riding('minecraft:minecart'), false);
+    t.oracle(`execute as ${cart.uuid} on passengers if entity @s[type=minecraft:chicken]`);
+    return { refused, vehicle: bot.vehicle, riders: cart.passengers.map(e => e.name) };
+  });
+
 test('elytraFly glides from a height and a rocket boosts it', ['bot.elytraFly', 'Entity.elytraFlying', 'bot.fireworkRocketDuration'],
   { setup: clear }, async t => {
     await hold('firework_rocket', 4);
@@ -366,7 +381,8 @@ test('elytraFly glides from a height and a rocket boosts it', ['bot.elytraFly', 
 
 test('sleep in a bed at night, wake, and be refused by day', ['bot.sleep', 'bot.wake', 'Entity.isSleeping'],
   { setup: [...clear, 'setblock ~3 ~ ~ minecraft:red_bed[facing=east,part=foot]', 'setblock ~4 ~ ~ minecraft:red_bed[facing=east,part=head]',
-    'time set 18000'] }, async t => {
+    // A thunderstorm would let it sleep by day.
+    'time set 18000', 'weather clear'] }, async t => {
     try {
       const bed = bot.blockAt(at(3, 0, 0));
       await bot.approach(bed);

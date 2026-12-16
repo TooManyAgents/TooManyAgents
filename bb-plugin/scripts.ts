@@ -9,6 +9,7 @@ import type { MinecraftAgents } from './agents.js';
 import { ApiError, object, describe, working, type Agent, type ObjectValue, type Session } from './protocol.js';
 import { closeSpare, openContext, type ScriptContext } from './scripting/runner.mjs';
 import { environmentFolder } from './screens.js';
+import { explain } from './notices.js';
 import { saveImage } from './images.js';
 import { hostPath, isAbsolutePath, pathStyle, relativeInside } from './paths.js';
 import { encodeItemTransport, decodeItemTransport } from './scripting/item-transport.mjs';
@@ -19,6 +20,9 @@ import { flattenLoot } from './scripting/loot.mjs';
 const HEARTBEAT_LAPSED = 'Minecraft heard nothing from this script for 10 s and ended it, freeing your character. The game or its connection to BB was overloaded, '
   + 'often by many scripts running at once. Blocks placed before this remain; check what landed before running again.';
 
+// The world stopped telling the script what happens, as when a host closes the world a guest's agent is in.
+const STREAM_CLOSED = 'The connection to the world closed while this script was running, so look at the world before doing again what it may or may not have done.';
+
 // Here the plugin gave up waiting on Minecraft rather than the game ending the script.
 const HEARTBEAT_UNANSWERED = 'Minecraft didn\'t answer this script\'s heartbeat for 10 s, so the script was stopped. The game or its connection to BB was overloaded, '
   + 'often by many scripts running at once. Blocks placed before this remain; check what landed before running again.';
@@ -26,8 +30,9 @@ const HEARTBEAT_UNANSWERED = 'Minecraft didn\'t answer this script\'s heartbeat 
 const KEEP_PLAYING = 'Your turn ended, and your character is standing idle. If there is more to do - what you were working on, what you said you would do next, '
   + 'or the next thing worth doing when no one has given you a job - carry on with it now. An unanswered question is no reason to wait when you can decide for yourself. '
   + 'If the rest has to wait or should go on without you, leave it to an idle script: it can wait, or keep your character working, and return to wake you when there is something for you. '
-  + 'If you were told to stop, finished a job you were given, or truly cannot go on without an answer from the player who spawned you, reply with only the word done: '
-  + 'you have already said what there was to say, and it is not shown again.';
+  + 'If nothing is left to do now - you were told to stop, already finished the job you were given, or truly cannot go on without an answer from the player who spawned you - '
+  + 'reply with only the word done: you have already said what there was to say, and it is not shown again. '
+  + 'If you do carry on, end with your usual reply to your player and never add done to it.';
 const WORLD_BACK = 'The Minecraft world is connected again. Your last script may have been cut off partway: check where you are and what you hold, '
   + 'then carry on with what you were doing.';
 // Scripts use files in the agent's working folder, or its extra folders, through BB, whose daemon refuses any real path
@@ -227,6 +232,9 @@ const WORLD_GONE = new Set(['world_disconnected', 'world_session_changed', 'loca
 const CHARACTER_GONE = new Set(['character_dead', 'character_unloaded', 'character_missing_or_unloaded', 'script_no_longer_controls_character', ...WORLD_GONE]);
 const goneCode = (error: unknown) => error instanceof ApiError
   ? [error.nativeCode, error.code].find(code => code !== undefined && CHARACTER_GONE.has(code)) : undefined;
+// The game's word for a script it ended for its player's Stop, which reaches the game before the plugin hears of it:
+// the code of its stream's end, or the message of a call it refused.
+const interrupted = (error: unknown) => error instanceof ApiError && (error.nativeCode === 'interrupted' || error.message === explain('interrupted'));
 
 // How long a call waits on its script: under BB's 5 minutes for any one tool call, which also stops the script.
 const WAIT_MS = 4 * 60_000;
@@ -447,6 +455,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const broke: string[] = [];
     // The code the game gave once the body or its world was gone, from a refused call, the stream's end or an action's end.
     let gone: string | undefined;
+    // The game ended it for its player's Stop.
+    let stoppedByPlayer = false;
+    const observe = (error: unknown) => { gone ??= goneCode(error); stoppedByPlayer ||= interrupted(error); };
     const observeAction = (state: Record<string, unknown>) => {
       const record = actions.find(action => action.id === state.id);
       if (!record) return;
@@ -492,7 +503,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         return object(await worlds.toolCallback(live, { threadId, signal: callSignal }, 'script', {
           agentId, arguments: { ...values, operation, scriptId },
         }), 'script response');
-      } catch (error) { gone ??= goneCode(error); throw error; }
+      } catch (error) { observe(error); throw error; }
     };
     // Aborting is how anything ends the context; the lease is released once, whatever ended it.
     const released = new Promise<string>(resolve => signal.addEventListener('abort', () => {
@@ -765,9 +776,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
             await worlds.toolCallback(live, { threadId, signal: streamSignal }, 'script', {
               agentId, arguments: { operation: 'stream', scriptId },
             }, async value => { await send(changes(prepareSnapshot(object(value)))); framed?.(); });
-            if (!streamSignal.aborted) throw new Error('Minecraft state stream closed while the script was running');
+            if (!streamSignal.aborted) throw new Error(STREAM_CLOSED);
           } catch (error) {
-            gone ??= goneCode(error);
+            observe(error);
             throw error instanceof ApiError && error.nativeCode === 'script_heartbeat_lapsed' ? new Error(HEARTBEAT_LAPSED) : error;
           } finally { streaming = false; }
         },
@@ -783,6 +794,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       scriptId, state, actions, broke, signal, released, runner, idle,
       watch: (listener: (status: string) => void) => { onAction = listener; },
       get gone() { return gone; },
+      get stoppedByPlayer() { return stoppedByPlayer; },
       look: (source: string) => look(source),
       close: (reason: Error) => controller.abort(reason),
     };
@@ -838,6 +850,12 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         .catch(error => bb.log.warn(`Could not tell agent ${agent.agentId} the world is back: ${describe(error)}`));
     }
   }
+  // How the thread's last finished turn ended, as 'completed' or 'interrupted'.
+  async function lastTurn(threadId: string) {
+    const [ended] = await bb.sdk.threads.events.list({ threadId, types: ['turn/completed'], order: 'desc', limit: '1' });
+    return ended?.type === 'turn/completed' ? ended.data.status : undefined;
+  }
+
   async function keepPlaying(threadId: string) {
     if (!acted.delete(threadId)) return;
     const identity = await worlds.identify(threadId);
@@ -845,12 +863,13 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const live = worlds.session(identity.worldId);
     const agent = await agents.get(live, identity.agentId);
     if (!agent.minecraftAccess || agent.conversation !== 'active' || agent.bodyState !== 'present') return;
-    if (agent.settings.keepGoing !== true || agent.settings.idleScript) return;
+    if (agent.settings.keepGoing !== true) return;
+    // An idle script that will run carries on for it; one switched off after stopping too often or failing to read doesn't.
+    if (agent.settings.idleScript && !idleScripts.get(`${live.worldSessionId}:${agent.agentId}`)?.off) return;
     // A script still running in the background wakes its agent itself.
     for (const run of runs.values()) if (run.agent.threadId === threadId && !run.report) return;
     // A turn the player stopped, or one that failed, isn't woken.
-    const [ended] = await bb.sdk.threads.events.list({ threadId, types: ['turn/completed'], order: 'desc', limit: '1' });
-    if (ended?.type !== 'turn/completed' || ended.data.status !== 'completed') return;
+    if (await lastTurn(threadId) !== 'completed') return;
     if ((await bb.sdk.threads.interactions.list({ threadId })).some(interaction => interaction.status === 'pending')) return;
     await agents.notice(agent, [KEEP_PLAYING], 'queue-if-active');
   }
@@ -933,12 +952,16 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   async function tellIdleStopped(agent: Agent, state: IdleScript, what: string) {
     state.stopped = what;
     const logs = state.logs.slice(-10);
-    await agents.notice(agent, [
+    const texts = [
       `Your idle script ${state.file} ${what}.`
         + (!state.off ? ' It starts again from the top when this turn ends, and stops the same way at once if nothing has changed.'
           : (state.quickStops >= QUICK_STOPS ? ` That's ${QUICK_STOPS} quick stops in a row, so it` : ' It') + ` won't start again until you set your idle script again.`),
       ...(logs.length ? [`Its last logs:\n${logs.join('\n')}`] : []),
-    ], 'queue-if-active').catch(error => {
+    ];
+    // An agent its player stopped stays stopped: it hears this with whatever next starts its turn.
+    await lastTurn(agent.threadId).then(status =>
+      status === 'interrupted' ? agents.quietNotice(agent, texts) : agents.notice(agent, texts, 'queue-if-active')
+    ).catch(error => {
       bb.log.warn(`Could not tell agent ${agent.agentId} its idle script stopped: ${describe(error)}`);
       // Nothing will end the turn it is waiting for.
       if (!state.off) state.stopped = undefined;
@@ -965,7 +988,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     if (typeof input.code === 'string') {
       file = `idle-${agent.name.replace(/[^\w-]/g, '_')}.js`;
       const own = await ownIdleFile(bb, threadId, file);
-      await bb.sdk.files.write({ ...own, content: input.code, contentEncoding: 'utf8', createParents: true, expectedSha256: null });
+      // Replaces the code it saved before.
+      await bb.sdk.files.write({ ...own, content: input.code, contentEncoding: 'utf8', createParents: true });
       saved = own.path;
     } else if (typeof input.file === 'string') {
       file = input.file;
@@ -1148,13 +1172,11 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       if (!unread() || !run.report) return;
       // Nobody to tell: its world or the plugin went away, or its own agent stopped it.
       if (stopping.signal.aborted || run.report.worldGone || run.stopped === 'agent') { runs.delete(key); return; }
-      if (run.stopped === 'player') {
-        runs.delete(key);
-        return await agents.quietNotice(run.agent, [run.report.said]);
-      }
-      if (working((await bb.sdk.threads.get({ threadId: run.agent.threadId })).status) || !unread()) return;
+      if (run.stopped !== 'player' && (working((await bb.sdk.threads.get({ threadId: run.agent.threadId })).status) || !unread())) return;
       runs.delete(key);
-      await agents.notice(run.agent, [run.report.said], 'queue-if-active');
+      // Its player's Stop may have come while that was looked up.
+      if (run.stopped === 'player') await agents.quietNotice(run.agent, [run.report.said], true);
+      else await agents.notice(run.agent, [run.report.said], 'queue-if-active');
     } catch (error) { bb.log.warn(`Could not tell agent ${run.agent.agentId} its script ended: ${describe(error)}`); }
   }
 
@@ -1172,9 +1194,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
 
   /** The player stopped this agent: so ends its script, and between turns turns off its idle script if that has the body. */
   async function stopped(threadId: string) {
-    for (const run of runs.values()) if (run.agent.threadId === threadId && !run.report) {
+    // One that has already ended unread is told with the agent's next message too, so the Stop doesn't wake it.
+    for (const run of runs.values()) if (run.agent.threadId === threadId) {
       run.stopped = 'player';
-      run.stop.abort(new Error('Stopped by the player who spawned you'));
+      if (!run.report) run.stop.abort(new Error('Stopped by the player who spawned you'));
     }
     // A stopped turn leaves the idle script as it is: the player stopped the turn, and its next Stop is for the script.
     const status = await bb.sdk.threads.get({ threadId }).then(thread => thread.status, () => 'unknown');
@@ -1269,13 +1292,15 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       ...(release ? { controlRelease: release } : {}),
       recentActions: context?.actions ?? [],
       ...idle,
-      ...(failure ? { outcome: 'Stopped. Completed mutations remain. Last observed action states may be stale; no automatic retry was attempted.' } : {}),
+      // A script that never asked the world for anything, as one with a syntax error, changed nothing in it.
+      ...((failure as { requests?: number } | undefined)?.requests ? { outcome: 'Stopped. Completed mutations remain. Last observed action states may be stale; no automatic retry was attempted.' } : {}),
     };
     const said = `Your script${run.file ? ` ${run.file}` : ''} `
       + (failure ? `stopped (${describe(failure)})` : `returned ${JSON.stringify(result?.value ?? null)}`) + ` after ${duration(elapsedMs)}.`
       + (context?.broke.length ? ` Worn out, these broke and are gone: ${context.broke.join(', ')}.` : '')
       + (logs.length ? `\nIts last logs:\n${logs.slice(-10).join('\n')}` : '');
     const gone = context?.gone ?? goneCode(failure);
+    if (context?.stoppedByPlayer || interrupted(failure)) run.stopped ??= 'player';
     return { body, failed: failure !== undefined, said, worldGone: gone !== undefined && WORLD_GONE.has(gone) };
   }
   return Object.assign(execute, { idle, idleStatus, stopped, cutOff });

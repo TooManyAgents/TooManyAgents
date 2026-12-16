@@ -62,6 +62,7 @@ public final class AgentNameTags {
     private static final List<String> WORKING = List.of("Working...");
     // New speech shows by itself within this many blocks, about as far as it can be read; the crosshair brings it back from this near.
     private static final double LEGIBLE = 20, AIM = 6;
+    private static final float NEAREST = 2;
     // The name plate's top is about this far above the tag's anchor, in blocks.
     private static final float NAME_TOP = 0.6F;
     private static final int BARS = 4;
@@ -108,6 +109,8 @@ public final class AgentNameTags {
     private Map<UUID, NameTag> agents = Map.of();
     private Map<UUID, Layout> byBody = Map.of();
     private Map<NameTag, Layout> layouts = Map.of();
+    // The same tags laid out with room for the slot, for those hearing you, talking or archivable, as they are drawn.
+    private final Map<NameTag, Layout> slotted = new HashMap<>();
     // How far each tag's line plate rose above its name in the last frame, in blocks.
     private final Map<UUID, Float> lifts = new HashMap<>();
     // What each agent last said, and when it began to. Kept after it stops saying it, for the crosshair to bring back.
@@ -185,7 +188,9 @@ public final class AgentNameTags {
             } else if (last == null || !last.kind().equals(tag.speechKind()) || !last.text().equals(tag.speechText())) {
                 // News is from after you came in; when its time isn't known, it is what a body you had already seen starts to say.
                 boolean news = tag.speechAt() == 0 ? known.contains(id) : tag.speechAt() >= entered;
-                said.put(id, new Said(tag.speechKind(), tag.speechText(), !tag.interaction().isEmpty(), news ? time : 0));
+                // It shows from when it was said, so an old reply on a body back from the archive or a new mob isn't news again.
+                long since = !news ? 0 : tag.speechAt() == 0 ? time : Math.min(time, tag.speechAt());
+                said.put(id, new Said(tag.speechKind(), tag.speechText(), !tag.interaction().isEmpty(), since));
             }
         });
         known = java.util.Set.copyOf(agents.keySet());
@@ -201,6 +206,7 @@ public final class AgentNameTags {
         if (!now.equals(measured)) {
             measured = now;
             layouts = Map.of();
+            slotted.clear();
         }
         // A tag is laid out again only when it changes.
         var nextByBody = new HashMap<UUID, Layout>();
@@ -213,6 +219,7 @@ public final class AgentNameTags {
         }
         byBody = nextByBody;
         layouts = nextLayouts;
+        slotted.keySet().retainAll(layouts.keySet());
     }
 
     /**
@@ -234,9 +241,9 @@ public final class AgentNameTags {
         boolean hearing = listening.contains(entity.getUUID());
         boolean talking = !hearing && entity.getUUID().equals(speaking) && System.currentTimeMillis() < speakingUntil;
         float[] levels = hearing ? voice : talking ? chatter() : null;
-        // A voice or the archive box needs the slot even on a tag with nothing else to put there, so it is laid out afresh; it is only ever a few tags.
+        // A voice or the archive box needs the slot even on a tag with nothing else to put there, so it has a layout with room for it.
         boolean archive = BowCasting.archivable(entity);
-        var layout = hearing || talking || archive ? Layout.of(agent, true) : byBody.get(entity.getUUID());
+        var layout = hearing || talking || archive ? slotted.computeIfAbsent(agent, tag -> Layout.of(tag, true)) : byBody.get(entity.getUUID());
         // A tag with no kind of speech only repeats what the agent said before.
         var last = said.get(entity.getUUID());
         boolean fresh = !agent.speechKind().isEmpty() && dispatcher.distanceToSqr(entity) <= LEGIBLE * LEGIBLE
@@ -265,8 +272,10 @@ public final class AgentNameTags {
     private static Matrix4f frame(PoseStack pose, Vec3 anchor, Quaternionf camera) {
         pose.pushPose();
         pose.translate(anchor.x, anchor.y + 0.5, anchor.z);
+        // Nearer than NEAREST blocks a tag stops growing, so a body in your face doesn't fill the screen with it.
+        float unit = UNIT * Math.min(1, pose.last().pose().getTranslation(new org.joml.Vector3f()).length() / NEAREST);
         Draw.turn(pose.last(), camera);
-        pose.scale(UNIT, -UNIT, UNIT);
+        pose.scale(unit, -unit, unit);
         var matrix = new Matrix4f(pose.last().pose());
         pose.popPose();
         return matrix;

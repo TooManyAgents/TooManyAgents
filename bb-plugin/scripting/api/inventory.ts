@@ -13,7 +13,7 @@ export interface InventoryAPI {
   unequip(destination: EquipDestination): Promise<void>;
   /** count default 1; flies the way you look, and you pick it up again 2 s later if it lands within a block of you, as when thrown at a wall @core */
   toss(itemType: number | string, metadata: number | null, count?: number): Promise<void>;
-  /** walk up to a player, or an agent in view (its name or id), and toss matching items, default all; count is the total across every match @core */
+  /** walk up to a player, or an agent in view (its name or id), and toss matching items, default all; count is the total across every match. Rejects when they don't reach that player, as when they hit a wall and fall back @core */
   give(player: Entity | string, items: ItemMatch, count?: number): Promise<{ name: string; count: number }[]>;
   /** doesn't walk; approach first @core */
   openContainer(target: Block | Entity, direction?: Vec3, cursorPos?: Vec3): Promise<Window>;

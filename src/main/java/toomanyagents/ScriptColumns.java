@@ -52,12 +52,20 @@ final class ScriptColumns {
     void changed(ScriptChunkChangeEvent event) {
         if (event.level != level) return;
         if (event.block != null && sight != null) sight.changed();
-        if (event.block != null && sent.contains(ChunkPos.pack(event.block))) {
-            // Too many changes at once (an explosion, /fill): send the whole chunk again instead.
-            if (blocks.size() < CHANGES_PER_FRAME) blocks.add(event.block);
-            else sent.remove(ChunkPos.pack(event.block));
+        if (event.block != null) {
+            changed(event.block);
+            // A change can lower its column's ground and open up the blocks beside it, which then show as they are
+            // with nothing else to say so: the shaft floor under a body that dug down to it.
+            if (sight != null) for (var side : net.minecraft.core.Direction.values()) changed(event.block.relative(side));
         }
         if (event.light != null && sent.contains(Compat.key(event.light.chunk()))) light.add(event.light);
+    }
+
+    private void changed(BlockPos pos) {
+        if (!sent.contains(ChunkPos.pack(pos)) || level.isOutsideBuildHeight(pos)) return;
+        // Too many changes at once (an explosion, /fill): send the whole chunk again instead.
+        if (blocks.size() < CHANGES_PER_FRAME) blocks.add(pos);
+        else sent.remove(ChunkPos.pack(pos));
     }
 
     /** sight is what the body knows of the ground around it, or null for a body that sees all of it. */

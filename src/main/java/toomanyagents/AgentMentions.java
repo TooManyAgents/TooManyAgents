@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
@@ -35,6 +36,8 @@ import toomanyagents.ui.Keys;
 final class AgentMentions {
     // The world refuses longer messages to another player's agent.
     private static final int OTHERS_LIMIT = 256;
+    // Compiled once, since candidates are built every tick while chat is open.
+    private static final Pattern BARE_NAME = Pattern.compile("[\\p{L}\\p{N}_-]+"), SPACES = Pattern.compile("\\s+");
     private final Supplier<AgentService> service;
     private ChatScreen chat;
     private AgentService openedService;
@@ -58,7 +61,7 @@ final class AgentMentions {
     }
     /** qualifier: what follows # in a mention, an owner's name or the start of an id. */
     private record Address(int start, String name, String qualifier, int end) {}
-    /** A typed message and the agents it goes to, or why it can't. */
+    /** A typed message and the agents it goes to, none for ordinary chat, or why it can't. */
     private record Resolved(List<Candidate> candidates, String body, String problem) {}
 
     AgentMentions(Supplier<AgentService> service) {
@@ -121,7 +124,7 @@ final class AgentMentions {
         all.sort(Comparator.comparing(c -> c.name.toLowerCase(Locale.ROOT)));
         List<Candidate> result = new ArrayList<>();
         for (var candidate : all) {
-            String token = "@" + (candidate.name.matches("[\\p{L}\\p{N}_-]+") ? candidate.name : new JsonPrimitive(candidate.name));
+            String token = "@" + (BARE_NAME.matcher(candidate.name).matches() ? candidate.name : new JsonPrimitive(candidate.name));
             var same = all.stream().filter(c -> c.name.equalsIgnoreCase(candidate.name)).toList();
             // A name several players' agents share goes by its owner's; only one player's same-named agents need ids.
             // Your own keeps its plain name: another player's agent taking it shouldn't change how you call yours.
@@ -145,7 +148,7 @@ final class AgentMentions {
 
     private static String name(JsonObject agent) {
         // Vanilla normalizes chat whitespace before dispatch.
-        return agent.get("name").getAsString().trim().replaceAll("\\s+", " ");
+        return SPACES.matcher(agent.get("name").getAsString().trim()).replaceAll(" ");
     }
 
     private void refresh(EditBox edit) {
@@ -170,7 +173,7 @@ final class AgentMentions {
         String partial = prefix.startsWith("\"") ? prefix.substring(1) : prefix;
         String lowered = partial.toLowerCase(Locale.ROOT);
         // An agent already named in the line isn't offered again.
-        var taken = addresses(value).stream().filter(a -> a.start != at.start).map(this::named)
+        var taken = addresses(value, candidates()).stream().filter(a -> a.start != at.start).map(a -> named(a, candidates()))
             .filter(named -> named.size() == 1).map(named -> named.getFirst().id()).toList();
         matches = candidates().stream().filter(c -> !taken.contains(c.id()))
             .filter(c -> c.name.toLowerCase(Locale.ROOT).startsWith(lowered)
@@ -182,8 +185,8 @@ final class AgentMentions {
     }
 
     /** The mention the cursor is in: one the line opens with, or one started after them that may not parse yet ("@", or an open quote). */
-    private static Address typing(String value, int cursor) {
-        var run = addresses(value);
+    private Address typing(String value, int cursor) {
+        var run = addresses(value, candidates());
         for (var address : run) if (cursor > address.start && cursor <= address.end) return address;
         int start = run.isEmpty() ? 0 : nextWord(value, run.getLast().end);
         if (cursor <= start || !value.startsWith("@", start)) return null;
@@ -199,7 +202,7 @@ final class AgentMentions {
         if (edit == null) return;
         refresh(edit);
         int key = event./*? if >=26.3 {*/getKey/*?} else {*//*getKeyCode*//*?}*/();
-        if ((key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) && edit.getValue().startsWith("@") && !toPlayer(edit.getValue().trim())) {
+        if ((key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) && edit.getValue().startsWith("@")) {
             // A message that can't go stays in the box, with the reason above it.
             String problem = resolve(edit.getValue().trim()).problem;
             if (problem != null) {
@@ -298,21 +301,24 @@ final class AgentMentions {
     }
 
     /** The mentions a line opens with, "@Hazel @Ivy", up to the first that isn't one. */
-    private static List<Address> addresses(String value) {
+    private static List<Address> addresses(String value, List<Candidate> agents) {
         List<Address> run = new ArrayList<>();
-        for (var address = address(value, 0); address != null; address = address(value, nextWord(value, address.end))) run.add(address);
+        for (var address = address(value, 0, agents); address != null; address = address(value, nextWord(value, address.end), agents)) run.add(address);
         return run;
     }
 
-    /** Where the next word starts. */
+    /** Where the word after the one at `at` starts, past any punctuation left after a mention. */
     private static int nextWord(String value, int at) {
+        while (at < value.length() && !Character.isWhitespace(value.charAt(at))) at++;
         while (at < value.length() && Character.isWhitespace(value.charAt(at))) at++;
         return at;
     }
 
-    private static Address address(String value, int start) {
+    private static Address address(String value, int start, List<Candidate> agents) {
         if (!value.startsWith("@", start) || value.length() == start + 1) return null;
         int end = start + 1;
+        // Where the mention's last unquoted part starts, its name or its qualifier.
+        int part = end;
         String name;
         if (value.charAt(start + 1) == '"') {
             boolean escaped = false;
@@ -325,6 +331,7 @@ final class AgentMentions {
             if (end == value.length()) return null;
             try { name = JsonParser.parseString(value.substring(start + 1, ++end)).getAsString(); }
             catch (RuntimeException invalid) { return null; }
+            part = end;
         } else {
             while (end < value.length() && !Character.isWhitespace(value.charAt(end)) && value.charAt(end) != '#') end++;
             name = value.substring(start + 1, end);
@@ -332,22 +339,28 @@ final class AgentMentions {
         }
         String qualifier = "";
         if (end < value.length() && value.charAt(end) == '#') {
-            int from = ++end;
+            part = ++end;
             while (end < value.length() && !Character.isWhitespace(value.charAt(end))) end++;
-            qualifier = value.substring(from, end);
+            qualifier = value.substring(part, end);
             if (qualifier.isEmpty()) return null;
         }
-        if (end < value.length() && !Character.isWhitespace(value.charAt(end))) return null;
-        return new Address(start, name, qualifier, end);
+        // '@"Big Al", hi': punctuation may follow a quoted name's closing quote.
+        int after = end;
+        if (part == end) while (after < value.length() && ",:;!?.".indexOf(value.charAt(after)) >= 0) after++;
+        if (after < value.length() && !Character.isWhitespace(value.charAt(after))) return null;
+        var typed = new Address(start, name, qualifier, end);
+        // "@Hazel, hi": punctuation after a mention isn't part of it, unless an agent is called that.
+        int cut = end;
+        while (cut > part && ",:;!?.".indexOf(value.charAt(cut - 1)) >= 0) cut--;
+        if (cut == end || cut == part || !named(typed, agents).isEmpty()) return typed;
+        return qualifier.isEmpty() ? new Address(start, value.substring(part, cut), "", cut) : new Address(start, name, value.substring(part, cut), cut);
     }
 
     private void send(ClientChatEvent event) {
         var client = Minecraft.getInstance();
         if (speaking || !active(client.gui.screen()) || !event.getMessage().startsWith("@")) return;
-        // "@alpha look" to a friend is ordinary chat, unless an agent has the name.
-        if (toPlayer(event.getMessage())) return;
         var resolved = resolve(event.getMessage());
-        // A line that reaches no agent isn't said.
+        // A line naming an agent it can't reach isn't said.
         if (resolved.problem != null) {
             event.setCanceled(true);
             error(resolved.problem, event.getMessage());
@@ -364,7 +377,7 @@ final class AgentMentions {
         // Side by side, since text appended to a mention would take its colour too.
         var line = Component.empty();
         int done = 0;
-        for (var address : addresses(text)) {
+        for (var address : addresses(text, candidates(current))) {
             String mention = text.substring(address.start, address.end);
             var named = candidates(current).stream().filter(c -> c.name.equalsIgnoreCase(address.name)).toList();
             // A plain name is the speaker's own agent before anyone else's.
@@ -380,11 +393,6 @@ final class AgentMentions {
         if (done > 0) event.setMessage(/*? if >=26.4 {*/line/*?} else {*//*event.getBoundChatType().decorate(line)*//*?}*/);
     }
 
-    private boolean toPlayer(String message) {
-        var address = address(message, 0);
-        return address != null && player(address);
-    }
-
     /** Whether a mention is of a player by name, and no agent has that name. */
     private boolean player(Address address) {
         var connection = Minecraft.getInstance().getConnection();
@@ -395,18 +403,26 @@ final class AgentMentions {
 
     /** Where a typed message goes, or why it can't. */
     private Resolved resolve(String message) {
+        var run = addresses(message, candidates());
+        // '@"Big Al come' was meant for an agent, so it isn't sent to everyone as chat.
+        if (run.isEmpty() && message.startsWith("@\"")) return refused("Close the quote after the agent's name, or use Tab to complete it.");
+        // "@everyone hello" names no agent, so it's ordinary chat; "@Big Al hi" starts an agent's name, so it isn't.
+        if (run.stream().noneMatch(a -> candidates().stream().anyMatch(c -> c.name.equalsIgnoreCase(a.name)) || longer(a) != null && !player(a)))
+            return new Resolved(List.of(), message, null);
         List<Candidate> found = new ArrayList<>();
         int end = 0;
-        for (var address : addresses(message)) {
-            var named = named(address);
-            // "@Hazel @Steve needs wood" tells Hazel about a player.
-            if (!found.isEmpty() && named.isEmpty() && player(address)) break;
+        for (var address : run) {
+            var named = named(address, candidates());
+            // "@Hazel @Steve needs wood" tells Hazel about a player; "@Steve @Hazel" would leave Hazel out.
+            if (named.isEmpty() && player(address)) {
+                if (!found.isEmpty()) break;
+                return refused("Mention the agents first, then " + address.name + ".");
+            }
             if (named.size() != 1)
-                return refused(named.isEmpty() ? "No agent here is called " + address.name + "." : "Several agents are called " + address.name + ". Use Tab to choose one.");
+                return refused(named.isEmpty() ? "No agent here is called " + address.name + "." + hint(address) : "Several agents are called " + address.name + ". Use Tab to choose one.");
             if (found.stream().noneMatch(c -> c.id().equals(named.getFirst().id()))) found.add(named.getFirst());
-            end = address.end;
+            end = nextWord(message, address.end);
         }
-        if (found.isEmpty()) return refused("Use Tab to complete an agent mention.");
         String body = message.substring(end).trim();
         if (body.isBlank()) return refused("Add a message after the agent mention.");
         for (var candidate : found) {
@@ -416,9 +432,22 @@ final class AgentMentions {
         return new Resolved(found, body, null);
     }
 
+    /** An agent whose name has more words and starts with the mention's, as "Big Al" does "@Big", or null. */
+    private Candidate longer(Address address) {
+        if (!address.qualifier.isEmpty()) return null;
+        String start = address.name.toLowerCase(Locale.ROOT) + " ";
+        return candidates().stream().filter(c -> c.name.toLowerCase(Locale.ROOT).startsWith(start)).findFirst().orElse(null);
+    }
+
+    /** How to reach that agent instead, or blank. */
+    private String hint(Address address) {
+        var longer = longer(address);
+        return longer == null ? "" : " For " + longer.name + ", type " + longer.token + ".";
+    }
+
     /** The agents a mention could mean. */
-    private List<Candidate> named(Address address) {
-        var found = candidates().stream().filter(c -> c.name.equalsIgnoreCase(address.name)).toList();
+    private static List<Candidate> named(Address address, List<Candidate> agents) {
+        var found = agents.stream().filter(c -> c.name.equalsIgnoreCase(address.name)).toList();
         if (!address.qualifier.isEmpty()) {
             var owned = found.stream().filter(c -> c.owner.equalsIgnoreCase(address.qualifier)).toList();
             return !owned.isEmpty() ? owned : found.stream().filter(c -> c.id().startsWith(address.qualifier)).toList();
@@ -436,7 +465,8 @@ final class AgentMentions {
         if (others.isEmpty()) return body;
         String names = others.size() == 1 ? "the agent " + others.getFirst()
             : "the agents " + String.join(", ", others.subList(0, others.size() - 1)) + " and " + others.getLast();
-        return "To you and " + names + ": " + body;
+        // Another player's agent is given it after "<player> says:".
+        return (to.other == null ? "Your player said this to you" : "To you") + " and also to " + names + ", who will answer separately: " + body;
     }
 
     /** Why another player's agent won't take this, or null; your own always do. */

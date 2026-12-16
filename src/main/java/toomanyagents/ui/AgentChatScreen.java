@@ -33,6 +33,8 @@ import toomanyagents.BodySettings;
 /** Chat stays live while the integrated server and agent work. */
 public final class AgentChatScreen extends PlainInputScreen {
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
+    // Tool input and output as the agent wrote them: = < > & and ' stay as they are.
+    private static final com.google.gson.Gson PRETTY = new com.google.gson.GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private final AgentUiAccess access;
     private String agentId;
     private JsonObject creationSettings;
@@ -66,6 +68,8 @@ public final class AgentChatScreen extends PlainInputScreen {
     private String feedback = "";
     private boolean feedbackError;
     private long feedbackUntil;
+    // The mob the feedback says there's no room for, while it does.
+    private String noRoomFor;
     // Shown above the composer while nothing newer is: why there are no models, and why the conversation didn't load.
     private String modelsError = "", historyError = "";
     // Failures the player isn't shown, logged once each time they start.
@@ -109,6 +113,9 @@ public final class AgentChatScreen extends PlainInputScreen {
     private final List<RichPanel> richPanels = new ArrayList<>();
     private record RichMedia(ChatMarkdown.Media media,int lineOffset,int inset) {}
     private final List<RichMedia> richMedia = new ArrayList<>();
+    // The last rebuild's Markdown, reused for text laid out the same way, so unchanged messages aren't parsed again.
+    private record LayoutKey(net.minecraft.client.gui.Font font, int pixels, String text, int width, int maxImageHeight, int imageVersion) {}
+    private java.util.Map<LayoutKey, ChatMarkdown.Layout> lastLayouts = new java.util.HashMap<>(), layouts = new java.util.HashMap<>();
     private final ChatImages chatImages = new ChatImages(this::loadChatAsset, this::textPixels);
     private VisualCards visualCards;
     private RichMedia pressedMedia;
@@ -708,7 +715,8 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     private boolean backendAvailable() {
-        return preview == null && !Set.of("disconnected", "unavailable").contains(AgentModels.text(state, "status"));
+        String status = AgentModels.text(state, "status");
+        return preview == null && !status.equals("disconnected") && !status.equals("unavailable");
     }
 
     /** Whether choices and queued messages respond: BB is there, or a preview settles them itself. */
@@ -914,6 +922,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         composer.setValueListener(this::draftChanged);
         controls = controls();
         disclosures.clear();
+        // After a resource reload the same font can measure text differently.
+        layouts.clear();
         transcriptKey = "";
         rebuildTranscript();
         requestTranscript();
@@ -1047,10 +1057,10 @@ public final class AgentChatScreen extends PlainInputScreen {
         result.archive(new Composer.Control("Archive")
             .label(() -> archiving ? "Archiving…" : armed(archiveArmedAt) ? "Click again to archive" : "Archive")
             .color(() -> armed(archiveArmedAt) ? 0xFFFF6858 : Composer.SOFT)
-            .shown(() -> !draft() && !AgentModels.text(state, "threadId").isBlank()).locked(() -> archiving || working())
+            .shown(() -> !draft() && activeAgent() && !AgentModels.text(state, "threadId").isBlank()).locked(() -> archiving || working())
             .action(() -> { if (confirmable(archiveArmedAt)) archive(); else if (!armed(archiveArmedAt)) archiveArmedAt = System.currentTimeMillis(); }));
         result.undo(new Composer.Control("Undo")
-            .label(() -> undoing ? "Undoing…" : armed(undoArmedAt) ? "Click again to undo\nWARNING: this will undo everything this agent did in its last turn" : "Undo " + blocks(undoable()))
+            .label(() -> undoing ? "Undoing…" : armed(undoArmedAt) ? "Click again to undo " + blocks(undoable()) + "\nWARNING: this will undo everything this agent did in its last turn you have not undone" : "Undo " + blocks(undoable()))
             .color(() -> armed(undoArmedAt) ? 0xFFFF6858 : Composer.SOFT)
             .shown(() -> !draft() && worldAgent() && (undoable() > 0 || undoing)).locked(() -> undoing || working() || !availableHere())
             .action(() -> { if (confirmable(undoArmedAt)) undo(); else if (!armed(undoArmedAt)) undoArmedAt = System.currentTimeMillis(); }));
@@ -1135,21 +1145,21 @@ public final class AgentChatScreen extends PlainInputScreen {
 
     private void rename(String name) {
         if (draft()) { creationSettings.addProperty("name", name); return; }
-        var changes = BodySettings.copy(AgentModels.settings(state));
+        var changes = new JsonObject();
         changes.addProperty("name", name);
         saveIdentity(changes);
     }
 
     private void setMob(String mob) {
         if (draft()) { creationSettings.addProperty("mob", mob); autoMobProvider = null; return; }
-        var changes = BodySettings.copy(AgentModels.settings(state));
+        var changes = new JsonObject();
         changes.addProperty("mob", mob);
         saveIdentity(changes);
     }
 
     private void behaviorsChanged() {
         if (draft()) { behaviors.write(creationSettings); return; }
-        var changes = BodySettings.copy(AgentModels.settings(state));
+        var changes = new JsonObject();
         behaviors.write(changes);
         saveIdentity(changes);
     }
@@ -1157,27 +1167,31 @@ public final class AgentChatScreen extends PlainInputScreen {
     /** Whether this world agent is woken to carry on when its turn ends; a draft starts from the player's default. */
     private boolean keepGoing() {
         if (draft()) return creationSettings.has("keepGoing") ? AgentModels.flag(creationSettings, "keepGoing") : toomanyagents.TooManyAgentsClientSettings.get().keepGoing();
-        return AgentModels.flag(AgentModels.settings(state), "keepGoing");
+        return AgentModels.flag(AgentModels.object(state, "settings"), "keepGoing");
     }
 
     private void toggleKeepGoing() {
         boolean on = !keepGoing();
         if (draft()) { creationSettings.addProperty("keepGoing", on); return; }
-        // Only this setting, so nothing else the screen last saw is written back.
         var changes = new JsonObject();
         changes.addProperty("keepGoing", on);
         saveIdentity(changes);
     }
 
+    // Saves only what changed, so two saves close together, as a name kept by clicking another setting, don't undo each other.
     private void saveIdentity(JsonObject changes) {
         BodySettings.forProject(changes, worldAgent());
         savingIdentity++;
         access.updateSettings(agentId, changes).whenComplete((unused, failure) -> executeUi(() -> {
             savingIdentity--;
-            if (failure != null) fail(Errors.couldNot("save", failure));
             if (savingIdentity == 0 && !controls.behaviorsOpen) behaviors = null;
+            // A save that works clears an earlier one's failure, and nothing else that is showing.
+            if (failure != null) fail(saveFailure = Errors.couldNot("save", failure));
+            else if (saveFailure.equals(feedback)) note("");
+            refreshButtons();
         }));
     }
+    private String saveFailure = "";
 
     private List<String> images() { return draftImages; }
 
@@ -1537,6 +1551,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         requestEarlier();
         rebuildTranscript();
         if (feedbackUntil > 0 && System.currentTimeMillis() > feedbackUntil) note("");
+        // No room lasts until there is, as a ghost then shows, or another mob is chosen. Room is looked for once a second, as the ghost does.
+        if (noRoomFor != null && (!noRoomFor.equals(mob()) || minecraft.level != null && minecraft.level.getGameTime() % 20 == 0 && SpawnGhost.room(creationSettings))) note("");
         // The support card is off for now: this line opens it.
         // if (supportShown()) supportCard.tick(access, backendAvailable() && !showStop() && !hasDraft() && !sending);
         if (sideChat != null) sideChat.tick();
@@ -1580,12 +1596,21 @@ public final class AgentChatScreen extends PlainInputScreen {
     private boolean canStop() { return availableHere() && backendAvailable() && !sending && !stopping && showStop(); }
 
     private boolean activeAgent() {
-        return !AgentModels.text(state, "bodyState").equals("removed") && !AgentModels.text(state, "conversation").equals("archived");
+        return !isRemoved() && !isArchived();
     }
+
+    private boolean isArchived() { return AgentModels.text(state, "conversation").equals("archived"); }
+    private boolean isRemoved() { return AgentModels.text(state, "bodyState").equals("removed"); }
 
     private void send() {
         if (!canSend()) {
             if (draft() && AgentModels.text(creationSettings, "projectId").isBlank() && hasDraft()) fail("Choose a project first.");
+            return;
+        }
+        if (draft() && !SpawnGhost.room(creationSettings)) {
+            String mob = Composer.mobLabel(mob()).toLowerCase(java.util.Locale.ROOT);
+            fail("There's no room here for " + ("aeiou".indexOf(mob.charAt(0)) < 0 ? "a " : "an ") + mob + ".");
+            noRoomFor = mob();
             return;
         }
         String message = draft;
@@ -1748,9 +1773,10 @@ public final class AgentChatScreen extends PlainInputScreen {
     private int undoable() { return state.has("undoable") ? state.get("undoable").getAsInt() : 0; }
     private static String blocks(int count) { return count + (count == 1 ? " block" : " blocks"); }
 
-    private static boolean armed(long at) { return System.currentTimeMillis() - at < 5000; }
+    // Armed long enough to read the warning and click again; then the row goes back to how it was.
+    private static boolean armed(long at) { return System.currentTimeMillis() - at < 10_000; }
     // A double click arms but doesn't confirm.
-    private static boolean confirmable(long at) { long since = System.currentTimeMillis() - at; return since > 400 && since < 5000; }
+    private static boolean confirmable(long at) { return armed(at) && System.currentTimeMillis() - at > 400; }
 
     /** Archives the agent and its BB thread, as the sidebar does; restore lives in Mod settings. */
     private void archive() {
@@ -1924,6 +1950,9 @@ public final class AgentChatScreen extends PlainInputScreen {
 
     private void disclosure(String label,Runnable action) { disclosure(label,action,0); }
 
+    /** Lit while pointed at, or focused from the keyboard: a row clicked keeps focus but not its hover look, on every version. */
+    private boolean lit(AbstractWidget widget) { return widget.isHovered() || widget.isFocused() && minecraft.getLastInputType().isKeyboard(); }
+
     private void disclosure(String label,Runnable action,int inset) {
         int line=lines.size();
         int labelWidth=Math.min(font.width(label),contentWidth-24-inset);
@@ -1934,7 +1963,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             @Override protected void extractContents(GuiGraphicsExtractor graphics/*? if <26.4 {*//*,int mouseX,int mouseY,float partialTick*//*?}*/) {
             //?} else
             //@Override protected void renderWidget(GuiGraphicsExtractor graphics,int mouseX,int mouseY,float partialTick) {
-                int color=isHighlighted()?0xFFEEEEEE:0xFF999999;
+                int color=lit(this)?0xFFEEEEEE:0xFF999999;
                 graphics.text(font,font.plainSubstrByWidth(getMessage().getString(),getWidth()),getX(),getY(),color, ChatFont.shadow(font));
             }
         });
@@ -1979,7 +2008,12 @@ public final class AgentChatScreen extends PlainInputScreen {
     private static String lineBreaks(String text) { return text.indexOf('\r') < 0 ? text : text.replace("\r\n", "\n").replace('\r', '\n'); }
 
     private void markdown(String text, int color, long replyVersion, int inset, int wrapWidth) {
-        appendMarkdown(ChatMarkdown.layout(font,textPixels(),text,wrapWidth,chatImages,maxImageHeight()),color,replyVersion,inset);
+        var key = new LayoutKey(font, textPixels(), text, wrapWidth, maxImageHeight(), chatImages.layoutVersion());
+        // Taken rather than shared, since its panels keep their own scroll: the same text twice gets a layout each.
+        var layout = lastLayouts.remove(key);
+        if (layout == null) layout = ChatMarkdown.layout(font, key.pixels(), text, wrapWidth, chatImages, key.maxImageHeight());
+        layouts.put(key, layout);
+        appendMarkdown(layout,color,replyVersion,inset);
     }
 
     private void appendMarkdown(ChatMarkdown.Layout layout,int color,long replyVersion,int inset) {
@@ -2060,7 +2094,7 @@ public final class AgentChatScreen extends PlainInputScreen {
                 if (!detail.isBlank()) markdown(detail, DETAIL, 0, inset, width);
                 var args = AgentModels.object(row, "toolArgs");
                 paragraph(AgentModels.text(row, "toolName"), TIMELINE, 0, inset, width);
-                if (!args.isEmpty()) paragraph(new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(args), TIMELINE_PAST, 0, inset, width);
+                if (!args.isEmpty()) paragraph(PRETTY.toJson(args), TIMELINE_PAST, 0, inset, width);
                 if (!output.isEmpty()) pagedOutput(id, output, inset, width, false);
                 outputPreview(row, inset, width);
             }
@@ -2127,7 +2161,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         String presentation = AgentModels.text(AgentModels.object(row, "presentation"), "detail");
         if (!presentation.isBlank()) parts.add(presentation);
         for (String key : new String[]{"toolArgs", "change", "steps", "payload", "answers"})
-            if (row.has(key) && !row.get(key).isJsonNull()) parts.add(new com.google.gson.GsonBuilder().setPrettyPrinting().create().toJson(row.get(key)));
+            if (row.has(key) && !row.get(key).isJsonNull()) parts.add(PRETTY.toJson(row.get(key)));
         return String.join("\n\n", parts);
     }
 
@@ -2148,8 +2182,13 @@ public final class AgentChatScreen extends PlainInputScreen {
         return "[@"+name.replaceAll("([\\\\\\[\\]`*_<>])","\\\\$1")+"](<"+ComposerMentions.SCHEME+"@thread:"+thread+">) "+text.substring(match.end());
     }
 
+    // What agents are told around their player's words and other agents', as AgentMentions.given and AgentService.told word it:
+    // the player sees what was said, and who said it without its id.
+    private static final java.util.regex.Pattern TOGETHER=java.util.regex.Pattern.compile("^Your player said this to you and also to the agents? .+?, who will answer separately: ");
+    private static final java.util.regex.Pattern AGENT_ID=java.util.regex.Pattern.compile("^([\\p{L}\\p{N} _'-]{1,32}) \\(agent [0-9a-f-]{36}\\)(?= (?:answers|says): )");
+
     private void userMessage(JsonObject row) {
-        String text=AgentModels.text(row,"text");
+        String text=AGENT_ID.matcher(TOGETHER.matcher(AgentModels.text(row,"text")).replaceFirst("")).replaceFirst("$1");
         String systemText=text.stripLeading();
         String systemPrefix="[bb system]";
         if(systemText.startsWith(systemPrefix) && (systemText.length()==systemPrefix.length()
@@ -2192,9 +2231,39 @@ public final class AgentChatScreen extends PlainInputScreen {
         String id="";
         for(var value:AgentModels.array(transcript,"rows")) {
             var row=value.getAsJsonObject();
-            if(AgentModels.text(row,"role").equals("assistant"))id=AgentModels.text(row,"id");
+            if(AgentModels.text(row,"role").equals("assistant") && !doneReplies.contains(AgentModels.text(row,"id")))id=AgentModels.text(row,"id");
         }
         return id;
+    }
+
+    private static final java.util.regex.Pattern DONE=java.util.regex.Pattern.compile("\\W*done\\W*",java.util.regex.Pattern.CASE_INSENSITIVE|java.util.regex.Pattern.UNICODE_CHARACTER_CLASS);
+    // The bare "done" replies left out of the transcript.
+    private Set<String> doneReplies=Set.of();
+
+    /**
+     * The bare "done" an agent answers a Keep going nudge with, as Minecraft's chat leaves it out: a reply in a turn
+     * that shows no message. A turn that may have begun before the loaded rows keeps its reply until they load.
+     */
+    private Set<String> doneReplies(JsonArray rows) {
+        var asked=new java.util.HashSet<String>();
+        String cut="";
+        // An agent's first message has no turn of its own: the turn that follows it is the one it asked for.
+        boolean first=false;
+        for(var value:rows) {
+            var row=value.getAsJsonObject();
+            String turn=AgentModels.text(row,"turnId");
+            if(ChatTimeline.kind(row).equals("conversation") && AgentModels.text(row,"role").equals("user")) { asked.add(turn); first=turn.isEmpty(); }
+            else if(first && !turn.isEmpty()) { asked.add(turn); first=false; }
+            if(cut.isEmpty() && !olderCursor().isEmpty())cut=turn;
+        }
+        var result=new java.util.HashSet<String>();
+        for(var value:rows) {
+            var row=value.getAsJsonObject();
+            String turn=AgentModels.text(row,"turnId");
+            if(ChatTimeline.kind(row).equals("conversation") && AgentModels.text(row,"role").equals("assistant") && !turn.isEmpty()
+                && !turn.equals(cut) && !asked.contains(turn) && DONE.matcher(AgentModels.text(row,"text")).matches()) result.add(AgentModels.text(row,"id"));
+        }
+        return result;
     }
 
     private void conversationRow(JsonObject row,int inset) {
@@ -2389,7 +2458,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             @Override protected void extractContents(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {
             //?} else
             //@Override protected void renderWidget(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-                boolean hot = isHighlighted();
+                boolean hot = lit(this);
                 int tint = hot ? TIMELINE_HOVER : color;
                 var text = titleText(fitted, tint, true).append(Component.literal(open ? " ▾" : hot ? " ▸" : "").withStyle(style -> style.withColor(tint)));
                 if (!shimmer || !working() || fitted.verb().isEmpty()) { graphics.text(font, text, getX(), getY(), Draw.ink(tint), ChatFont.shadow(font)); return; }
@@ -2432,8 +2501,10 @@ public final class AgentChatScreen extends PlainInputScreen {
             if (disclosures.get(i).button() == previousFocus) focusedDisclosure = i;
         boolean follow=!hasSelection() && !preserveScroll && scroll>=maxScroll-4;
         preserveScroll=false;transcriptKey=key;
+        lastLayouts=layouts;layouts=new java.util.HashMap<>();
         for(var entry:disclosures)removeWidget(entry.button());
         var previousPanels = new ArrayList<>(richPanels);
+        var previousScroll = richPanels.stream().mapToInt(entry -> entry.panel().scroll).toArray();
         disclosures.clear();lines.clear();messageBubbles.clear();richPanels.clear();richMedia.clear();shimmerLines.clear();messageSpans.clear();messageActions.clear();
         rebuildQueue();
         hasRunningGroup=false;
@@ -2445,8 +2516,11 @@ public final class AgentChatScreen extends PlainInputScreen {
         }
         if (side != null && !side.anchor().isBlank()) replyingTo();
         if (!olderCursor().isEmpty()) { paragraph("Loading earlier messages…", TIMELINE_PAST, 0, 0); gap(); }
-        var rows = earlier.deepCopy();
+        var rows = new JsonArray();
+        rows.addAll(earlier);
         rows.addAll(AgentModels.array(transcript, "rows"));
+        doneReplies = doneReplies(rows);
+        rows.asList().removeIf(row -> doneReplies.contains(AgentModels.text(row.getAsJsonObject(), "id")));
         timelineRows(rows,false,working(),0,false);
         if (leaving != null && leaving.row() != null) conversationRow(leaving.row(), 0);
         var thinking=AgentModels.object(transcript,"activeThinking");
@@ -2464,9 +2538,11 @@ public final class AgentChatScreen extends PlainInputScreen {
             gap();
             timelineLine(new ChatTimeline.Title("Working…","",List.of()),0,TIMELINE,true);
         }
-        for (int i = 0; i < Math.min(previousPanels.size(), richPanels.size()); i++) {
-            var old = previousPanels.get(i).panel(); var current = richPanels.get(i).panel();
-            if (old.source.equals(current.source)) current.scroll = Math.min(old.scroll, current.maxScroll());
+        // A panel keeps the scroll of the one in its place before, if it shows the same source; a reused one doesn't keep its own.
+        for (int i = 0; i < richPanels.size(); i++) {
+            var current = richPanels.get(i).panel();
+            boolean same = i < previousPanels.size() && previousPanels.get(i).panel().source.equals(current.source);
+            current.scroll = same ? Math.min(previousScroll[i], current.maxScroll()) : 0;
         }
         maxScroll=Math.max(0,lines.size()*LINE_HEIGHT-(transcriptBottom-transcriptTop-12));
         // Older history loaded above keeps the reader's place, measured from the bottom.
@@ -2586,10 +2662,10 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     /** Shows progress or a notice above the composer. */
-    private void note(String text) { feedback = text; feedbackError = false; feedbackUntil = 0; }
+    private void note(String text) { feedback = text; feedbackError = false; feedbackUntil = 0; noRoomFor = null; }
 
     /** Shows a failure above the composer. */
-    private void fail(String text) { feedback = text; feedbackError = !text.isBlank(); feedbackUntil = 0; }
+    private void fail(String text) { feedback = text; feedbackError = !text.isBlank(); feedbackUntil = 0; noRoomFor = null; }
 
     /** The status above the composer: the latest note or failure, else what couldn't load, else the agent's own error. */
     private String composerFeedback() {
@@ -2770,7 +2846,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         return null;
     }
 
-    private int maxImageHeight() { return Math.max(120,transcriptBottom-transcriptTop-24); }
+    // From the screen's height rather than the transcript's, which changes as the queue, approvals and message grow, so images keep their size meanwhile.
+    private int maxImageHeight() { return Math.max(120,height-61-transcriptTop-24); }
 
     /** Media inside a panel scroll sideways with it. */
     private int mediaX(RichMedia entry) {
@@ -2929,7 +3006,9 @@ public final class AgentChatScreen extends PlainInputScreen {
     /** The message, its settings and the status above it. */
     private void renderBar(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         String name = nameOr("your agent");
-        String prompt = draft() ? "What should " + name + " do?" : working() ? (steerOnEnter ? "Steer " : "Queue a message for ") + name : "Message " + name;
+        // An archived agent's chat, or one whose body was removed, can be read but not written in.
+        String prompt = draft() ? "What should " + name + " do?" : isArchived() ? name + " is archived. Restore it from Mod settings."
+            : isRemoved() ? name + "'s body was removed, so its chat can only be read." : working() ? (steerOnEnter ? "Steer " : "Queue a message for ") + name : "Message " + name;
         String send = sending ? "sending…" : !hasDraft() ? "" : draft() ? "create" : working() ? steering() ? "steer" : "queue" : "send";
         String message = composerFeedback();
         boolean error = feedback.isBlank() ? !message.isBlank() : feedbackError;

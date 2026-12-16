@@ -57,7 +57,7 @@ public final class ScriptVehicleControls {
 
     /** Why the body can't steer this vehicle as a player would, or null when it can. */
     static String ineligible(Mob body, AgentHands hands, Entity vehicle) {
-        if (vehicle == null) return "not_mounted";
+        if (vehicle == null) return "not_mounted: you aren't riding anything, so mount a boat, minecart or saddled animal first";
         if (vehicle.isRemoved() || !vehicle.isAlive() || vehicle.level() != body.level()
             || body.getVehicle() != vehicle || vehicle.getFirstPassenger() != body || !body.canControlVehicle())
             return "not_vehicle_controller";

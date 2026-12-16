@@ -14,8 +14,10 @@ import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+import org.joml.Vector2i;
 import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
 
@@ -60,8 +62,9 @@ final class ChatDetails {
     private final Supplier<Carried> carried;
     private final Supplier<String> tradeBlocked;
     private final Runnable openInventory, toggleKeepGoing;
-    // A row's tooltip under the pointer, drawn once the column's clipping ends.
+    // A row's tooltip under the pointer, drawn once the column's clipping ends, and the row's top and bottom.
     private String tip = "";
+    private int tipTop, tipBottom;
     // The item under the pointer, whose tooltip draws once the column's clipping ends.
     private ItemStack hovered = ItemStack.EMPTY;
     private int hoverX, hoverY;
@@ -278,7 +281,7 @@ final class ChatDetails {
         }
         g.disableScissor();
         if (!hovered.isEmpty()) g.setTooltipForNextFrame(font, hovered, hoverX, hoverY);
-        if (!tip.isEmpty()) g.setTooltipForNextFrame(font, font.split(Component.literal(tip), 170), mouseX, mouseY);
+        if (!tip.isEmpty()) g.setTooltipForNextFrame(font, font.split(Component.literal(tip), 170), beside(tipTop, tipBottom), mouseX, mouseY/*? if >=1.21.6 {*/, false/*?}*/);
         int height = y + scroll - TOP;
         maxScroll = Math.max(0, height + 8 - (bottom - TOP));
         scroll = Math.clamp(scroll, 0, maxScroll);
@@ -349,11 +352,13 @@ final class ChatDetails {
 
     /**
      * Whether Keep going mode wakes this world agent when it stops. One with an idle script runs that instead, so the
-     * row stays hidden. Clicking turns it on or off for this agent.
+     * row stays hidden, as it does for an archived agent or one whose body was removed. Clicking turns it on or off for
+     * this agent.
      */
     private int keptGoing(GuiGraphicsExtractor g, int x, int y, int x1, int at, int mouseX, int mouseY) {
-        if (!worldAgent()) return y;
-        var settings = AgentModels.settings(state.get());
+        if (!worldAgent() || AgentModels.text(state.get(), "conversation").equals("archived")
+            || AgentModels.text(state.get(), "bodyState").equals("removed")) return y;
+        var settings = AgentModels.object(state.get(), "settings");
         if (!AgentModels.text(settings, "idleScript").isBlank()) return y;
         boolean kept = AgentModels.flag(settings, "keepGoing");
         String label = kept ? "Kept going" : "Not kept going";
@@ -361,12 +366,25 @@ final class ChatDetails {
         if (over) {
             g.fill(x - 3, y - 2, x1 + 3, y + 10, 0x0CFFFFFF);
             tip = "Gives automatic nudges to finish what they are doing. Click to turn " + (kept ? "off." : "on.");
+            tipTop = y - 2;
+            tipBottom = y + 10;
         }
         rowHit(x - 3, y - 2, x1 + 3, y + 10, toggleKeepGoing);
         int ink = over ? WHITE : kept ? SOFT : PAST;
         Draw.pattern(g, KEPT_GOING, x, y, 1, ink);
         text(g, label, at, y, ink);
         return y + ROW;
+    }
+
+    /**
+     * Left of the column, level with the row it explains, so the row stays readable; below or above it when there is no
+     * room on the left. Docked, the chat's panel starts at the column, so the tip can't go left of it.
+     */
+    private ClientTooltipPositioner beside(int top, int bottom) {
+        int edge = x0, start = docked ? dockX0 : 0;
+        return (screenWidth, screenHeight, x, y, w, h) -> edge - 8 - w >= start + 4
+            ? new Vector2i(edge - 8 - w, Math.max(4, Math.min(top + 2, screenHeight - h - 4)))
+            : new Vector2i(Math.max(start + 4, Math.min(x - w / 2, screenWidth - w - 4)), bottom + 4 + h + 4 <= screenHeight ? bottom + 4 : Math.max(4, top - h - 4));
     }
 
     private int row(GuiGraphicsExtractor g, String[] icon, String value, int x, int y, int x1, int at) {
@@ -386,7 +404,10 @@ final class ChatDetails {
         y = header(g, CHEST, "Inventory", List.of(), inventoryOpen, () -> inventoryOpen = !inventoryOpen, x, y, x1, at, mouseX, mouseY);
         if (!inventoryOpen) return y;
         y += 4;
-        if (!carried.unread().isBlank()) { text(g, Draw.ellipsis(carried.unread(), x1 - x), x, y, PAST); return y + LINE; }
+        if (!carried.unread().isBlank()) {
+            for (var line : font.split(Component.literal(carried.unread()), x1 - x)) { g.text(font, line, x, y, PAST, false); y += LINE; }
+            return y;
+        }
         String blocked = tradeBlocked.get();
         int cell = Math.min(18, (x1 - x) / 9), gridHeight = cell * 4 + 3;
         boolean over = blocked.isBlank() && Composer.within(mouseX, mouseY, x, y, x + cell * 9, y + gridHeight);

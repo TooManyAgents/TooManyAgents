@@ -24,7 +24,7 @@ interface Bot {
   foodSaturation: number;   // used up before food falls
   time: Time;
   isRaining: boolean;
-  spawnPoint: Vec3 | null;   // the world's spawn; null until observed
+  spawnPoint: Vec3 | null;   // the world's spawn point, shared by everyone, not a bed you slept in; null until observed
   registry: Registry;
   blockAtCursor(maxDistance?: number, matcher?: (block: Block) => boolean, entity?: Entity): Block | null;   // first block (or first matching one) along entity's line of sight, default yours; maxDistance default 256; throws if the ray meets an unloaded cell first
   canSeeBlock(block: Block): boolean;   // clear line from your eyes to the block's center

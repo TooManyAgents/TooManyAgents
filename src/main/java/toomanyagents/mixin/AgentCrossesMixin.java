@@ -1,5 +1,6 @@
 package toomanyagents.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import java.util.EnumSet;
 import java.util.Set;
 import net.minecraft.core.BlockPos;
@@ -14,8 +15,6 @@ import net.minecraft.world.level.pathfinder.PathfindingContext;
 import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import toomanyagents.AgentRules;
 
 /**
@@ -26,23 +25,24 @@ import toomanyagents.AgentRules;
  */
 @Mixin(WalkNodeEvaluator.class)
 abstract class AgentCrossesMixin extends NodeEvaluator {
-    @Inject(method = "getPathType(Lnet/minecraft/world/level/pathfinder/PathfindingContext;III)Lnet/minecraft/world/level/pathfinder/PathType;",
-        at = @At("RETURN"), cancellable = true)
-    private void crossing(PathfindingContext context, int x, int y, int z, CallbackInfoReturnable<PathType> result) {
+    @ModifyReturnValue(method = "getPathType(Lnet/minecraft/world/level/pathfinder/PathfindingContext;III)Lnet/minecraft/world/level/pathfinder/PathType;",
+        at = @At("RETURN"))
+    private PathType crossing(PathType type, PathfindingContext context, int x, int y, int z) {
         // Vanilla keeps off a gate as a fence, and off a bush and the air over it as damaging; most cells it doesn't.
-        if (result.getReturnValue().getMalus() >= 0 || !AgentRules.plansWalk(mob)) return;
+        if (type.getMalus() >= 0 || !AgentRules.plansWalk(mob)) return type;
         var pos = new BlockPos(x, y, z);
         var state = context.getBlockState(pos);
-        if (state.getBlock() instanceof FenceGateBlock && !state.getValue(FenceGateBlock.OPEN)) result.setReturnValue(PathType.DOOR_WOOD_CLOSED);
-        else if (state.is(Blocks.SWEET_BERRY_BUSH)) result.setReturnValue(PathType.STICKY);
-        else if (state.isAir() && context.getBlockState(pos.below()).is(Blocks.SWEET_BERRY_BUSH)) result.setReturnValue(PathType.OPEN);
+        if (state.getBlock() instanceof FenceGateBlock && !state.getValue(FenceGateBlock.OPEN)) return PathType.DOOR_WOOD_CLOSED;
+        if (state.is(Blocks.SWEET_BERRY_BUSH)) return PathType.STICKY;
+        if (state.isAir() && context.getBlockState(pos.below()).is(Blocks.SWEET_BERRY_BUSH)) return PathType.OPEN;
+        return type;
     }
 
-    @Inject(method = "getPathTypeWithinMobBB", at = @At("RETURN"), cancellable = true)
-    private void footing(PathfindingContext context, int x, int y, int z, CallbackInfoReturnable<Set<PathType>> result) {
-        if (!AgentRules.plansWalk(mob)) return;
+    @ModifyReturnValue(method = "getPathTypeWithinMobBB", at = @At("RETURN"))
+    private Set<PathType> footing(Set<PathType> types, PathfindingContext context, int x, int y, int z) {
+        if (!AgentRules.plansWalk(mob)) return types;
         // Vanilla's mobs keep off rails unless already on one.
-        if (result.getReturnValue().remove(PathType.UNPASSABLE_RAIL)) result.getReturnValue().add(PathType.RAIL);
+        if (types.remove(PathType.UNPASSABLE_RAIL)) types.add(PathType.RAIL);
         // A closed trapdoor underfoot in the top of its block is a step; overhead, it blocks a body that reaches its underside.
         for (int dy = 0; dy < Mth.ceil(mob.getBbHeight()); dy++) {
             var cell = new BlockPos(x, y + dy, z);
@@ -50,10 +50,9 @@ abstract class AgentCrossesMixin extends NodeEvaluator {
             if (!(state.getBlock() instanceof TrapDoorBlock) || state.getValue(TrapDoorBlock.OPEN)) continue;
             boolean top = state.getValue(TrapDoorBlock.HALF) == Half.TOP;
             boolean hatch = context.getBlockState(cell.below()).is(Blocks.LADDER);
-            if (dy == 0 ? (hatch ? state.is(Blocks.IRON_TRAPDOOR) : top) : !hatch && mob.getBbHeight() > dy + (top ? 0.8125 : 0)) {
-                result.setReturnValue(EnumSet.of(PathType.BLOCKED));
-                return;
-            }
+            if (dy == 0 ? (hatch ? state.is(Blocks.IRON_TRAPDOOR) : top) : !hatch && mob.getBbHeight() > dy + (top ? 0.8125 : 0))
+                return EnumSet.of(PathType.BLOCKED);
         }
+        return types;
     }
 }

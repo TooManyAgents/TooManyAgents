@@ -528,7 +528,10 @@ public final class AgentHands extends FakePlayer {
         // A player can't target a fluid; mining one would only run until the action times out.
         if (state.getBlock() instanceof LiquidBlock) throw error("mine_target_is_fluid");
         if (!isCreative() && state.getDestroySpeed(level(), pos) < 0) throw error("block_is_unbreakable");
-        if (blockActionRestricted(level(), pos, gameMode.getGameModeForPlayer())) throw error("block_action_restricted");
+        if (blockActionRestricted(level(), pos, gameMode.getGameModeForPlayer())) throw error("block_action_restricted: Adventure mode doesn't let you break this block, so ask your player to change your mode if you need it gone");
+        // A ward, on or off, is never an agent's to break.
+        if (state.getBlock() instanceof toomanyagents.wards.GuardianWardBlock)
+            throw error("ward_is_players_only: agents can't break a ward, on or off, and only a player can remove one");
         requireUnwarded(pos);
         var event = CommonHooks.onLeftClickBlock(this, pos, hit.getDirection(), ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
         if (event.isCanceled() || event.getUseItem().isFalse()) throw error("mining_denied_by_event");
@@ -628,7 +631,8 @@ public final class AgentHands extends FakePlayer {
             miningState = null;
             save();
         }
-        if (!accepted || serverLevel().getBlockState(pos) == before) throw error("block_break_rejected");
+        if (!accepted || serverLevel().getBlockState(pos) == before) throw error("block_break_rejected: the game refused to break it"
+            + (mode().creative ? ", as it does in creative for a held weapon such as a sword, so hold something else and dig again" : ""));
         var result = status("completed");
         result.add("position", Observations.position(Vec3.atLowerCornerOf(pos)));
         result.addProperty("progress", 1);
@@ -690,10 +694,12 @@ public final class AgentHands extends FakePlayer {
     /** Within a player's reach, less this margin, with nothing solid in the way. */
     boolean canReach(Entity target, double margin) {
         syncBody();
-        return target != body && target.isAlive() && target.level() == level()
-            && isWithinEntityInteractionRange(target, -margin) && clearLine(target.getBoundingBox().getCenter(),
-                // A leash knot sits inside its fence post, which mustn't hide it.
-                target instanceof net.minecraft.world.entity.decoration.BlockAttachedEntity attached ? attached.getPos() : null);
+        // A leash knot sits inside its fence post, which mustn't hide it.
+        var within = target instanceof net.minecraft.world.entity.decoration.BlockAttachedEntity attached ? attached.getPos() : null;
+        var box = target.getBoundingBox();
+        // Its middle, or else its top, as a player clicks the top of a boat below a bank that hides the rest.
+        return target != body && target.isAlive() && target.level() == level() && isWithinEntityInteractionRange(target, -margin)
+            && (clearLine(box.getCenter(), within) || clearLine(new Vec3(box.getCenter().x, box.maxY - 0.01, box.getCenter().z), within));
     }
 
     JsonObject useBlock(BlockPos pos, Direction face, boolean secondaryUse) {
@@ -723,7 +729,7 @@ public final class AgentHands extends FakePlayer {
             checkBlockAccess(placement.getClickedPos());
             // Vanilla Adventure passes on the use; say why instead.
             if (!getAbilities().mayBuild && !getItemInHand(hand).canPlaceOnBlockInAdventureMode(new net.minecraft.world.level.block.state.pattern.BlockInWorld(level(), hit.getBlockPos(), false)))
-                throw error("block_action_restricted");
+                throw error("block_action_restricted: Adventure mode doesn't let you place blocks here, so ask your player to change your mode if you need to build");
             requireUnwarded(placement.getClickedPos());
             // Against a block a placed one replaces, such as air, water or grass, it goes in that block's own cell.
             if (expectedDestination != null && !placement.getClickedPos().equals(expectedDestination))
@@ -1304,8 +1310,8 @@ public final class AgentHands extends FakePlayer {
             //?} else {
             /*result = CommonHooks.onInteractEntityAt(this, target, at, InteractionHand.MAIN_HAND);
             if (result == null) result = target.interactAt(this, at, InteractionHand.MAIN_HAND);
-            // Then, with no point chosen, the creature as a whole.
-            if (localHit == null && !result.consumesAction()) result = interactOn(target, InteractionHand.MAIN_HAND);
+            // Then the creature as a whole, as a player's click goes on to when the point took nothing.
+            if (!result.consumesAction()) result = interactOn(target, InteractionHand.MAIN_HAND);
             *///?}
         }
         finally {

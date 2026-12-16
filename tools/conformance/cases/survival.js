@@ -92,6 +92,22 @@ test('a totem of undying saves the agent from a fall', ['bot.event:entityTotemUs
     return { used: before - after, alive: bot.health > 0, effects: Object.values(bot.entity.effects).map(e => e.name).sort() };
   });
 
+// A ring two blocks out and two high around the agent's cell, with no gap: built on foot from inside, it shuts the agent in.
+test('a build done on foot that shuts the agent in says so', ['bot.build', 'BuildResult.stopped', 'BuildResult.placed', 'BuildResult.note'],
+  { setup: [...fresh, drop('cobblestone', 33)] }, async t => {
+    await bot.collect({ matching: 'cobblestone' });
+    await bot.moveTo(at(0, 0, 0));
+    const outside = await bot.build([[origin.x + 3, origin.y, origin.z, 'cobblestone']]);
+    const ring = [];
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++)
+      if (Math.abs(dx) === 2 || Math.abs(dz) === 2) for (const dy of [0, 1]) ring.push([dx, dy, dz]);
+    const inside = await bot.build(ring.map(([dx, dy, dz]) => [origin.x + dx, origin.y + dy, origin.z + dz, 'cobblestone']));
+    for (const [dx, dy, dz] of ring) t.oracle(`execute if block ~${dx} ~${dy} ~${dz} minecraft:cobblestone`);
+    t.oracle(`execute as ${bot.entity.uuid} if entity @s[x=${origin.x - 1},y=${origin.y},z=${origin.z - 1},dx=2,dy=0,dz=2]`);
+    return { outside: [outside.stopped, outside.note ?? null],
+      inside: [inside.stopped, inside.placed, typeof inside.note === 'string' && inside.note.length > 0] };
+  });
+
 test('experience orbs raise the level', ['bot.experience', 'Experience.level', 'Experience.points', 'Experience.progress'],
   { setup: [...fresh, 'summon minecraft:experience_orb ~3 ~ ~ {Value:30}'] }, async t => {
     const before = { ...bot.experience };

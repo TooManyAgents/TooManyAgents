@@ -170,8 +170,10 @@ export function minecraftAgents(
     // Other players' stations may share a name with this player's own.
     const found = rows.find((row) => row.id === idOrName) ?? rows.find((row) => named(row) && row.mine === true) ?? rows.find(named);
     if (!found) throw new ApiError("station_missing", `No station is named ${idOrName}.`);
+    // One placed by a command has no owner.
     if (found.mine !== true)
-      throw new ApiError("station_not_yours", `Station ${found.name} is another player's; you can only spawn at stations of the player who spawned you.`);
+      throw new ApiError("station_not_yours", found.owner ? `Station ${found.name} is another player's; you can only spawn at stations of the player who spawned you.`
+        : `Station ${found.name} has no owner, so no agent can spawn at it. Ask your player to break it and place it again.`);
     if (!found.projectId)
       throw new ApiError("station_without_project", `Station ${found.name} has no project yet.`);
     return found;
@@ -382,16 +384,20 @@ export function minecraftAgents(
   /**
    * News from the game, never worth a turn of its own: a working agent hears it now, or after its turn where its
    * provider can't take a message mid-turn without stopping it; an idle one with whatever next starts its turn from
-   * the game, its player's message or a notice, after any news that waited before it.
+   * the game, its player's message or a notice, after any news that waited before it. One whose turn is being stopped
+   * (stopping) isn't told now either, since that would start the turn its player just stopped.
    */
-  async function quietNotice(agent: Agent, texts: string[]) {
+  async function quietNotice(agent: Agent, texts: string[], stopping = false) {
     if (!agent.threadId || !texts.length) return;
     const status = (await bb.sdk.threads.get({ threadId: agent.threadId })).status;
-    if (working(status)) return notice(agent, texts, "steer-if-supported");
+    if (working(status) && !stopping) return notice(agent, texts, "steer-if-supported");
     const key = `notice:${agent.threadId}`;
     return inOrder(agent, async () => {
       const waiting = await bb.storage.kv.get<string>(key);
-      await bb.storage.kv.set(key, [...(waiting ? [waiting] : []), ...texts].join("\n\n"));
+      let news = [...(waiting ? [waiting] : []), ...texts].join("\n\n");
+      // An agent left idle for long keeps only the latest news: the store takes 256 KB, and old news is of no use to it.
+      while (news.length > 20_000 && news.includes("\n\n")) news = news.slice(news.indexOf("\n\n") + 2);
+      await bb.storage.kv.set(key, news);
     });
   }
   bb.events.on("thread.deleted", ({ thread }) => bb.storage.kv.delete(`notice:${thread.id}`));

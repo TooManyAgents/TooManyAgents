@@ -79,14 +79,16 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   }
   // A message to an agent that its script didn't wait for: what the script does next waits for it instead.
   let speaking: Promise<void> = Promise.resolve();
+  // Refused in a look as it is called, so a call the look doesn't wait for is refused too and never acts for it later.
   async function native(operation: string, args: object) {
-    await speaking;
     noLook('act');
+    await speaking;
     ready();
     try { return await request(operation, args); }
     catch (error) { if (!isKnownActionError(error)) poisoned = error; throw error; }
   }
   async function perform(args: object) {
+    noLook('act');
     await speaking;
     ready(); await drainControls(); ready();
     let result;
@@ -167,6 +169,8 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     start?: (active: Active) => Promise<object>; verify?: () => void; cleanup?: (active: Active) => void;
   };
   function nativeAction({ kind, noun, aborted, failed, start, verify, cleanup }: NativeAction) {
+    // Before it touches what the running script is doing.
+    noLook('act');
     const previous = running[kind];
     cancel(previous);
     const active: Active = { id: null, terminal: false, cancelRequested: false, control: null, done: Promise.resolve() };
@@ -205,6 +209,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     return active.done;
   }
   const stopDigging: Bot['stopDigging'] = () => {
+    noLook('act');
     const active = running.mine;
     if (!active || active.terminal || active.stopTracked) return;
     active.stopTracked = true; cancel(active);
@@ -326,7 +331,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     while (lines.length < 4) lines.push('');
     control({ type: 'update_sign', ...observed(block), lines, front: !back });
   };
-  const mount: Bot['mount'] = entity => { control({ type: 'interact', entity: entityId(entity), forceLook: 'ignore' }); };
+  const mount: Bot['mount'] = entity => { control({ type: 'interact', entity: entityId(entity), forceLook: 'ignore', mount: true }); };
   const moveVehicle: Bot['moveVehicle'] = (left, forward) => {
     need(Number.isFinite(left) && Number.isFinite(forward), 'InvalidVehicleInput', 'Vehicle inputs must be finite numbers');
     control({ type: 'vehicle_control', left: Math.max(-1, Math.min(1, left)), forward: Math.max(-1, Math.min(1, forward)) });
@@ -337,6 +342,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   };
   const activateItem: Bot['activateItem'] = (offhand = false) => { control({ type: 'use', offhand: !!offhand }); };
   const deactivateItem: Bot['deactivateItem'] = () => {
+    noLook('act');
     const active = running.consume;
     if (!active || active.terminal) { control({ type: 'release' }); return; }
     cancel(active);
@@ -354,6 +360,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   function moveTo(destination: Vec3 | null, type: 'walk' | 'approach' | 'creative_fly', extra = {}) {
     let position;
     try {
+      noLook('act');
       ready(); position = destination === null ? undefined : vector(destination, 'movement destination');
       need(!activeMovement, 'MovementAlreadyRunning', 'Await or stop the current movement first');
     } catch (error) { return Promise.reject(error); }
@@ -410,6 +417,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     return { status: reply.status, path: reply.path.map(cell), end: cell(reply.end), distance: reply.distance };
   };
   const stopMoving: Bot['stopMoving'] = async () => {
+    noLook('act');
     ready();
     const active = activeMovement;
     if (active) active.stopRequested = true;
@@ -488,12 +496,18 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   const sleep: Bot['sleep'] = async block => {
     need(!bot.entity.isSleeping, 'AlreadySleeping', 'already sleeping');
     need(!bedOccupied(block), 'BedOccupied', 'the bed is occupied');
-    const storm = bot.isRaining && (bot.thunderState ?? 0) > 0;
+    // A thunderstorm as the game counts one: thunder times rain over 0.9, not one fading in or out.
+    const storm = bot.isRaining && (bot.thunderState ?? 0) * (bot.rainState ?? 0) > 0.9;
     need(storm || bot.time.timeOfDay >= 12541 && bot.time.timeOfDay <= 23458, 'SleepTime', "it's not night and it's not a thunderstorm");
     const target = observed(block);
     bot.clearControlStates();
-    await perform({ type: 'interact', ...target });
-    need(bot.entity.isSleeping, 'SleepRejected', 'You did not fall asleep');
+    // The game says above the hotbar why a bed turned the body away, such as monsters nearby.
+    let why = '';
+    const heard = (text: string, position: string) => { if (position === 'game_info') why = text; };
+    bot.on('messagestr', heard);
+    try { await perform({ type: 'interact', ...target }); }
+    finally { bot.off('messagestr', heard); }
+    need(bot.entity.isSleeping, 'SleepRejected', why ? `You did not fall asleep: ${why}` : 'You did not fall asleep');
   };
   const wake: Bot['wake'] = async () => {
     need(bot.entity.isSleeping, 'AlreadyAwake', 'already awake');

@@ -62,9 +62,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private BodySettings.Mode seenCap, toldCap;
     private int seenTicks;
     private String toldSession;
-    // The agent lists as last built, or null to build them when next read: once a client tick and after each saved change,
+    // The agent lists and nametags as last built, or null to build them when next read: once a client tick and after each saved change,
     // rather than copying every agent's BB view for each of the panels that read them every tick.
     private JsonArray listed, worldListed;
+    private Map<UUID, NameTag> tagged;
 
     /** Where an agent's body is. Present and lost bodies belong in the world; a stored one is kept in the world's data while archived. */
     enum BodyState { PRESENT, LOST, STORED, REMOVED }
@@ -344,7 +345,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     private synchronized CompletableFuture<Void> save() {
         // A screen rebuilt once a change completes reads the lists as they are now.
-        listed=null; worldListed=null;
+        listed=null; worldListed=null; tagged=null;
         if(records==null) return CompletableFuture.completedFuture(null);
         var rows=new JsonArray();
         for(var agent:agents.values()) {
@@ -532,8 +533,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             || !Set.of("idle","error").contains(text(view,"status"))) return 0;
         return JsonState.time(view,"observedAt");
     }
-    /** Client thread, each tick: the agent lists are built afresh when next read. */
-    synchronized void tick() { listed=null; worldListed=null; }
+    /** Client thread, each tick: the agent lists and nametags are built afresh when next read. */
+    synchronized void tick() { listed=null; worldListed=null; tagged=null; }
     @Override public synchronized JsonArray list() {
         if(listed==null) { listed=new JsonArray(); if(currentSession(loadedSession)) for(var agent:agents.values()) if(!agent.deleted()) listed.add(snapshot(agent.id)); }
         return listed;
@@ -556,9 +557,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var project = ownsConnection(agent) ? projectLabel(agent.projectId) : null;
         return new toomanyagents.ui.AgentChatLines.Who(agent.id, agent.name, project == null ? text(agent.remote, "projectColor") : project.color(), text(agent.settings, "mob"));
     }
-    /** Only the fields drawn above bodies. Read once per client tick for both nametags and what agents say. */
+    /** Only the fields drawn above bodies. Built once per client tick for nametags, what agents say and other players. */
     synchronized Map<UUID, NameTag> nameTags() {
         if (!currentSession(loadedSession)) return Map.of();
+        if (tagged != null) return tagged;
         var tags = new HashMap<UUID, NameTag>();
         for (var agent : agents.values()) {
             if (agent.removed() || agent.archived() || !game.get().belongsToCurrentWorld(agent.body) || agent.body.entityUuid() == null) continue;
@@ -578,7 +580,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 kind, said == null ? "" : said.text(), said != null && said.more(), saidAt, waiting == null ? "" : text(waiting, "id"), idleScripts.containsKey(agent.id) || runScripts.containsKey(agent.id));
             try { tags.put(UUID.fromString(agent.body.entityUuid()), tag); } catch (IllegalArgumentException ignored) {}
         }
-        return tags;
+        return tagged = Collections.unmodifiableMap(tags);
     }
     /** What other players see of these agents: the nametag and speech, without the task or a pending approval or question. */
     JsonObject publicTags() {
@@ -605,7 +607,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     @Override public synchronized JsonObject snapshot(String id) {
         var agent=agents.get(id); if(agent==null || !currentSession(loadedSession)) return object("id",id,"status","unavailable");
         String agentError=text(agent.remote,"error");
-        var state=agent.remote.deepCopy();
+        // Only the top level is copied: remote's nested values are only ever replaced, never changed, and no reader changes them.
+        var state=new JsonObject();
+        for(var entry:agent.remote.entrySet()) state.add(entry.getKey(),entry.getValue());
         var project=ownsConnection(agent) ? projectLabel(agent.projectId) : null;
         if(project!=null) {
             state.addProperty("projectColor",project.color());
@@ -649,6 +653,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     /** Shows an agent read or unread at once. BB's own word on it follows with the next sync and replaces this. */
     private synchronized void showRead(String id,boolean read) {
         var agent=agents.get(id); if(agent==null) return;
+        tagged=null;
         agent.remote.addProperty("lastReadAt",read ? Math.max(System.currentTimeMillis(),JsonState.time(agent.remote,"latestAttentionAt")) : 0);
         // An unread reply is what the agent says; once read it says nothing.
         if(read && text(obj(agent.remote,"speech"),"kind").equals("reply")) agent.remote.add("speech",JsonNull.INSTANCE);
@@ -884,6 +889,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         // Settings sent back as shown carry the mode the agent plays with, which leaves what was chosen as it is.
         if(physical.has("mode") && BodySettings.mode(text(physical,"mode"))==mode(agent,cap)) physical.remove("mode");
         if(physical.has("mode") && BodySettings.mode(text(physical,"mode")).above(cap)) return failed(BodySettings.aboveCap(cap));
+        // Only name, mob and mode need the body. The rest are the record's alone, saved while the body is dead, far away or put away.
+        if(List.of("name","mob","mode").stream().noneMatch(physical::has)) {
+            synchronized(this) { requireCurrent(agent,session); for(var entry:physical.entrySet()) agent.settings.add(entry.getKey(),entry.getValue()); }
+            return save();
+        }
         return game.get().updateSettings(agent.body,session,physical).thenCompose(body -> {
             synchronized(this) {
                 requireCurrent(agent,session); agent.body=body;
@@ -1013,7 +1023,14 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var request=arguments.deepCopy(); request.addProperty("sideChatId",sideChatId);
         return agentRpc(op,id,request);
     }
-    @Override public synchronized CompletableFuture<JsonObject> undo(String id) { return guarded(() -> { require(id); return game.get().undo(id,loadedSession); }); }
+    @Override public synchronized CompletableFuture<JsonObject> undo(String id) { return guarded(() -> { require(id); return game.get().undo(id,loadedSession).thenApply(result -> { undone(id,result); return result; }); }); }
+    /** Tells an agent that its player undid one of its turns, so it doesn't take the blocks' going for someone else's doing. */
+    private void undone(String id,JsonObject result) {
+        // Blocks someone had already put back count too, so the number is all of them the agent will find as before.
+        int undone=result.get("undone").getAsInt(), back=undone+(result.has("back") ? result.get("back").getAsInt() : 0), left=result.get("left").getAsInt();
+        if(undone>0) notice(id,"Your player pressed Undo on one of your turns, so "+(back==1 ? "the block you changed in it is back as it was" : "the "+back+" blocks you changed in it are back as they were")+" before it"
+            +(left>0 ? ", apart from "+left+" changed again since" : "")+".");
+    }
     @Override public synchronized CompletableFuture<Void> interrupt(String id) { return guarded(() -> {
         var agent=require(id);
         closeScopes(id,"interrupted");

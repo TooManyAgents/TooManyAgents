@@ -51,15 +51,17 @@ export type BuildDiff = {
 
 export type BuildResult = {
   /** done; time (it ran out of action time: build again to carry on); or what is waiting on you */
-  stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'covered' | 'unreachable' | 'occupied' | 'unsupported' | 'unanchored';
+  stopped: 'done' | 'time' | 'needMaterials' | 'blocked' | 'protected' | 'covered' | 'unpaired' | 'unreachable' | 'occupied' | 'unsupported' | 'unanchored';
   /** cells set this run, cleared ones included, and cells left */
   placed: number; remaining: number;
-  /** cells left, by why they wait: materials, blocked (another block there), protected (a ward), covered (shut in by blocks on every side, so you can't see it: dig one away), unreachable (nowhere to stand with it in reach and in view), occupied (an entity), unsupported (nothing to place against yet), unanchored (nothing in the world or the rest of this plan can ever hold them: they wait on another build, or the plan must change) */
+  /** cells left, by why they wait: materials, blocked (another block there), protected (a ward), covered (shut in by blocks on every side, so you can't see it: dig one away), unpaired (a bed's, door's or tall plant's two halves don't line up in the plan, so neither goes in), unreachable (nowhere to stand with it in reach and in view), occupied (an entity), unsupported (nothing to place against yet), unanchored (nothing in the world or the rest of this plan can ever hold them: they wait on another build, or the plan must change) */
   waiting: Record<string, number>;
-  /** a few cells per reason; why: what stopped you reaching an unreachable cell; by: who is in an occupied cell */
+  /** a few cells per reason; why: what an unreachable, covered, unpaired, unsupported or unanchored cell needs, once for cells that share it; by: who is in an occupied cell */
   examples: Record<string, { at: Vec3; has?: string; wants: string; why?: string; by?: string }[]>;
   /** items to fetch for the cells waiting on materials */
   need?: Record<string, { need: number; have: number }>;
+  /** said when a build done on foot leaves you shut inside it */
+  note?: string;
 };
 
 export interface BuildingAPI {
@@ -72,6 +74,6 @@ export interface BuildingAPI {
   };
   /** compare a plan with the world where target puts it; changes nothing @core */
   diff(target: BuildTarget | [number, number, number, string][]): Promise<BuildDiff>;
-  /** place what's missing (a bare [x, y, z, 'block'] list builds where it says), lowest first and furnishings last, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory and towers up on a spare block it digs back (dirt is best); creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) replaces anything @core */
+  /** place what's missing (a bare [x, y, z, 'block'] list builds where it says), lowest first, each block once what it rests on is there, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory and towers up on a spare block it digs back (dirt is best); creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) replaces anything @core */
   build(target: BuildTarget | [number, number, number, string][], options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;
 }

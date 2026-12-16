@@ -18,6 +18,7 @@
     "VehicleLivingMixin",
     "VehicleMinecartMixin",
     "VehicleMovementMixin",
+    "AgentBoatLookMixin",
     "HuntAgentsMixin",
     "HuntAgentsPiglinMixin",
     "HuntAgentsPiglinBruteMixin",

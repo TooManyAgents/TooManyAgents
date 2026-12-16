@@ -163,6 +163,12 @@ function guestError(handle) {
     const what = loadingState ? `an event listener ran ${stateSliceMs} ms` : `code ran ${cpuSliceMs} ms`;
     return `CpuLimit: ${what} without awaiting. Do less work between awaits, e.g. a smaller findBlocks maxDistance or await bot.waitForTicks(1) inside long loops${scriptLocation(value.stack)}`;
   }
+  // A syntax error past the agent's last line is at the brackets wrapped around its code: its own code ended too soon.
+  const at = /run-\d+\.js:(\d+):/.exec(String(value.stack));
+  if (value.name === 'SyntaxError' && at && Number(at[1]) - sourceStart >= sourceLines.length) {
+    const last = Math.max(sourceLines.findLastIndex(line => line.trim()), 0);
+    return `SyntaxError: the script ends before an expression or block in it is complete (at line ${last + 1}: ${sourceLines[last].trim().slice(0, 160)})`;
+  }
   return `${value.name ?? 'Error'}: ${value.message ?? 'Script failed'}${scriptLocation(value.stack)}`;
 }
 
@@ -209,13 +215,14 @@ function pump() {
     }
     const looked = look?.main && vm.getPromiseState(look.main);
     if (looked?.type === 'rejected') {
-      const error = guestError(looked.error);
+      // A refusal reads the same whether or not it stopped the look's own code.
+      const error = look.refused ?? guestError(looked.error);
       looked.error.dispose();
       finishLook({ error });
     } else if (looked?.type === 'fulfilled') {
       const payload = vm.getString(looked.value);
       looked.value.dispose();
-      finishLook(Buffer.byteLength(payload) > 64 * 1024 ? { error: 'Look result is over 64 KiB' } : { payload });
+      finishLook(look.refused ? { error: look.refused } : Buffer.byteLength(payload) > 64 * 1024 ? { error: 'Look result is over 64 KiB' } : { payload });
     }
     const state = current && vm.getPromiseState(current.main);
     if (state?.type === 'rejected') {
@@ -349,8 +356,11 @@ const request = vm.newFunction('__mcRequest', (operationHandle, payloadHandle) =
   const payload = vm.getString(payloadHandle);
   if (operation.length > 128 || Buffer.byteLength(payload) > 8 * 1024 * 1024 || pending.size >= 32)
     throw new Error('Invalid or excessive script request');
-  if (look && !LOOK_READS.has(operation))
-    throw new Error('A look only reads. Your script has control: to act, write a file or change a setting, replace it or wait for it');
+  if (look && !LOOK_READS.has(operation)) {
+    const refusal = 'A look only reads. Your script has control: to act, write a file or change a setting, replace it or wait for it';
+    look.refused ??= refusal;
+    throw new Error(refusal);
+  }
   const deferred = vm.newPromise();
   const id = ++nextId;
   deferred.operation = operation;
@@ -360,8 +370,11 @@ const request = vm.newFunction('__mcRequest', (operationHandle, payloadHandle) =
 });
 vm.setProp(vm.global, '__mcRequest', request);
 request.dispose();
-// The library refuses, as it is asked, what a look can't do.
-const looking = vm.newFunction('__mcLooking', () => look ? vm.true : vm.false);
+// The library refuses, as it is asked, what a look can't do. A refusal fails the look even when the look didn't wait for it.
+const looking = vm.newFunction('__mcLooking', refusal => {
+  if (look && refusal && vm.typeof(refusal) === 'string') look.refused ??= vm.getString(refusal);
+  return look ? vm.true : vm.false;
+});
 vm.setProp(vm.global, '__mcLooking', looking);
 looking.dispose();
 const logFunction = vm.newFunction('__mcLog', textHandle => {

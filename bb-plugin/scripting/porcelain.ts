@@ -239,6 +239,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     }
     await bot.lookAt(target()!.position.offset(0, 0.5, 0), true);
     const given = new Map();
+    const earlier = new Set(Object.values(bot.entities));
     let remaining = count ?? Infinity;
     for (let item; remaining > 0 && (item = bot.inventory.items().find(matches));) {
       const amount = Math.min(remaining, item.count);
@@ -246,6 +247,19 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       given.set(item.name, (given.get(item.name) ?? 0) + amount);
       remaining -= amount;
     }
+    // A toss can hit a wall and fall back, so watch the items until someone picks them up (none can for 40 ticks).
+    const left = counts(), what = [...given].map(([name, count]) => `${count} ${name}`).join(', ');
+    const thrown = () => Object.values(bot.entities).filter(entity => !earlier.has(entity) && isDrop(entity) && thrower(entity) === bot.entity.id);
+    for (let tick = 0, seen = false; tick < 60; tick++) {
+      await bot.waitForTicks(1);
+      const lying = thrown().length;
+      if (seen && !lying) break;
+      seen ||= lying > 0;
+    }
+    if ([...given.keys()].some(item => (counts().get(item) ?? 0) > (left.get(item) ?? 0)))
+      throw failure('GiveFailed', `the ${what} hit something on the way and came back to you, so ${name ?? 'the player'} didn't get them. Stand on their level with nothing between you and give again`);
+    const lying = thrown()[0];
+    if (lying) throw failure('GiveFailed', `the ${what} landed at ${at(lying.position.floored())} and ${name ?? 'the player'} hasn't picked them up, maybe because their inventory is full. Tell them, or collect the drop and give again from closer`);
     return [...given].map(([name, count]) => ({ name, count }));
   };
 
@@ -270,6 +284,8 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       const swing = await action({ type: 'attack', entity: foe.uuid }) as { detail?: string; result?: { recharge?: number } };
       // Ten landed swings in a row that did nothing: it can't be hurt this way.
       harmless = swing.detail === 'hit' ? 0 : swing.detail === 'no_damage' || swing.detail === 'denied' ? harmless + 1 : harmless;
+      if (harmless === 10 && foe.agent && bot.game.difficulty === 'peaceful')
+        throw failure('Unharmed', `${foe.displayName} is another agent and the world is on Peaceful, where one agent can't hurt another`);
       if (harmless === 10) return 'unharmed';
       await bot.waitForTicks(Math.max(1, swing.result?.recharge ?? 1));
     }
@@ -378,8 +394,8 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
   const SIDES = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]] as const;
 
   // Walk into reach of a block, digging toward it, a block at a time, when it is buried with nowhere to stand.
-  // Never opens a way to water or lava.
-  async function reachBuried(block: Block) {
+  // Never opens a way to water or lava. What it digs on the way goes to dig, so its drops are gathered as well.
+  async function reachBuried(block: Block, dig: (block: Block) => Promise<void>) {
     for (let dug = 0; ; dug++) {
       try { return await bot.approach(block); }
       catch (error) {
@@ -390,7 +406,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
         const wall = inTheWay(block);
         if (!wall?.diggable || SIDES.some(([x, y, z]) => fluid(wall.position.offset(x, y, z)))) throw error;
         await bot.approach(wall);
-        await bot.dig(bot.blockAt(wall.position)!);
+        await dig(bot.blockAt(wall.position)!);
       }
     }
   }
@@ -401,25 +417,42 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     collect: async targets => {
       const queue = [targets].flat();
       if (!queue.length) return { collected: [], missed: [] };
-      const before = counts(), missed = [];
+      const before = counts(), missed = [], dug = new Set<string>();
       let failures = 0, firstError;
+      // Only what the block drops is gathered, not whatever else lies about.
+      const digAndGather = async (block: Block) => {
+        const lying = new Set(Object.values(bot.entities).filter(isDrop));
+        await bot.dig(block);
+        dug.add(block.position.toString());
+        await bot.waitForTicks(5);   // let the drops land
+        missed.push(...(await collect(Object.values(bot.entities).filter(entity =>
+          isDrop(entity) && !lying.has(entity) && entity.position.distanceTo(block.position) <= 6))).missed);
+      };
       while (queue.length) {
         const here = bot.entity.position;
         const target = queue.reduce((a, b) => a.position.distanceTo(here) <= b.position.distanceTo(here) ? a : b);
         queue.splice(queue.indexOf(target), 1);
         try {
           if (hasDroppedItem(target)) { missed.push(...(await collect(target)).missed); continue; }
-          let block = bot.blockAt(target.position);
-          if (!block || block.type !== target.type) continue;   // already gone or changed
+          // Ground not yet reached reads as rock, and shows what it is a few ticks after it is reached; that may not be what was asked for.
+          const rock = ['stone', 'deepslate', 'netherrack', 'end_stone'].includes(target.name);
+          // A block that isn't what was asked for any more is missed, saying what it is now, unless this call dug it on the way.
+          const changed = () => {
+            const now = bot.blockAt(target.position);
+            if (now?.type === target.type) return false;
+            if (!dug.has(target.position.toString())) missed.push({ name: target.name, position: target.position.clone(),
+              reason: !now ? 'it is out of sight now' : /^(cave_|void_)?air$/.test(now.name) ? 'it was gone when you got there'
+                : `it is ${now.name} now` + (rock ? `: ground you haven't reached reads as ${target.name}` : '') });
+            return true;
+          };
+          if (changed()) continue;
+          const block = bot.blockAt(target.position)!;
           await bot.tool.equipForBlock(block, { requireHarvest: true });
-          await reachBuried(block);
-          block = bot.blockAt(target.position);
-          // Only what this block drops is gathered, not whatever else lies about.
-          const lying = new Set(Object.values(bot.entities).filter(isDrop));
-          await bot.dig(block!);
-          await bot.waitForTicks(5);   // let the drops land
-          missed.push(...(await collect(Object.values(bot.entities).filter(entity =>
-            isDrop(entity) && !lying.has(entity) && entity.position.distanceTo(target.position) <= 6))).missed);
+          const buried = rock && SIDES.every(([x, y, z]) => bot.blockAt(target.position.offset(x, y, z))?.boundingBox === 'block');
+          await reachBuried(block, digAndGather);
+          if (buried) await bot.waitForTicks(6);
+          if (changed()) continue;
+          await digAndGather(bot.blockAt(target.position)!);
         } catch (error) {
           if (!(error as { code?: string }).code || attacked(error)) throw error;
           failures++; firstError ??= error;
@@ -430,7 +463,8 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       if (failures && failures === [targets].flat().length) throw firstError;
       const collected = [];
       for (const [name, count] of counts()) if (count > (before.get(name) ?? 0)) collected.push({ name, count: count - (before.get(name) ?? 0) });
-      return { collected, missed: missed.filter(stillMissed) };
+      // A block missed and then dug on the way to another isn't missed: what it dropped is under collected, or missed as a drop.
+      return { collected, missed: missed.filter(miss => stillMissed(miss) && (missedDrops.has(miss) || !dug.has(miss.position.toString()))) };
     },
   };
   const methods = { collect, pillarUp, placeAt, store, take, give, fight, slice, craft: wrappedCraft, collectBlock } satisfies Pick<Bot, 'collect' | 'pillarUp' | 'placeAt' | 'store' | 'take' | 'give' | 'fight' | 'slice' | 'craft' | 'collectBlock'>;

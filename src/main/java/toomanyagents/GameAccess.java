@@ -470,7 +470,13 @@ final class GameAccess {
         }
     }
 
-    JsonObject cached(Body body) { var value = bodySnapshots.get(body); return value == null ? new JsonObject() : value.deepCopy(); }
+    /** The body as last cached, its top level copied: a cached body is replaced whole, never changed, and no reader changes what is in it. */
+    JsonObject cached(Body body) {
+        var copy = new JsonObject();
+        var value = bodySnapshots.get(body);
+        if (value != null) for (var entry : value.entrySet()) copy.add(entry.getKey(), entry.getValue());
+        return copy;
+    }
 
     /** A body's dimension and position, its top when loaded; an unloaded body has only its last chunk's x and z. */
     JsonObject position(Body body) { var value = bodyPositions.get(body.entityUuid()); return value == null ? null : value.deepCopy(); }
@@ -967,7 +973,7 @@ final class GameAccess {
         result.addProperty("mob",BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString());
         result.addProperty("variant",Nbt.string(mob.getPersistentData(), "too_many_agents_variant"));
         result.addProperty("mode",state.mode().id);
-        // Shared, not copied: no one changes an agent state's behaviors, and cached() copies the whole on the way out.
+        // Shared, not copied: no one changes an agent state's behaviors.
         result.add("behaviors",state.behaviors());
         result.addProperty("behavior",state.behavior());
         result.addProperty("reflex",state.reflex());
@@ -1449,7 +1455,7 @@ final class GameAccess {
         var ready = prepareBody(parent, expectedSession, callerScope, expiresAt, target == null ? 16 : 0);
         if (target != null) ready = ready.thenCompose(loaded -> schedule(expectedSession, expiresAt, current -> {
             var anchor = body(current, parent);
-            if (anchor.position().distanceToSqr(Vec3.atBottomCenterOf(target)) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk goes at most 64 blocks. Go there in steps");
+            if (anchor.position().distanceToSqr(Vec3.atBottomCenterOf(target)) > 64 * 64) throw error(AgentActions.tooFar(false, 64));
             return RemoteChunks.get(current).prepare((ServerLevel) anchor.level(), target, 16, ownerKey(actor),
                 () -> live(current, expectedSession, expiresAt, callerScope));
         }).thenCompose(Function.identity()));
@@ -1845,8 +1851,7 @@ final class GameAccess {
                 boolean flight = "creative_fly".equals(JsonState.text(action, "type"));
                 int radius = flight ? FlightRoute.RANGE : 64;
                 if (mob.position().distanceToSqr(target) > radius * radius)
-                    throw ScriptRequestRejection.beforeStart("target_outside_" + (flight ? "flight" : "navigation") + "_radius_" + radius
-                        + ": " + (flight ? "a flight goes at most " + radius + " blocks" : "a walk's goal is at most " + radius + " blocks away") + "; go there in steps");
+                    throw ScriptRequestRejection.beforeStart(AgentActions.tooFar(flight || Gait.flies(mob), radius));
                 var point = BlockPos.containing(target);
                 var from = mob.blockPosition();
                 var min = new BlockPos(Math.min(from.getX(), point.getX()) - 2, Math.min(from.getY(), point.getY()), Math.min(from.getZ(), point.getZ()) - 2);
@@ -1859,7 +1864,8 @@ final class GameAccess {
 
     /** Explicit block commands have bounded coordinates. Selectors and execute redirects retain vanilla semantics. */
     private CompletableFuture<Void> prepareCommand(MinecraftServer current, Mob mob, String command, BooleanSupplier valid) {
-        if (!agentState(mob).mode().commands) throw error("world_commands_disabled");
+        // Nothing has started yet, so a script can catch this and go on.
+        if (!agentState(mob).mode().commands) throw ScriptRequestRejection.beforeStart(NO_COMMANDS);
         String text = command.strip();
         if (text.startsWith("/")) text = text.substring(1);
         String root = text.split(" ", 2)[0];
@@ -3192,6 +3198,14 @@ final class GameAccess {
         deaths.put(mob.getUUID(), new Death(ownerId(mob), Nbt.string(mob.getPersistentData(), "too_many_agents_agent"),
             Nbt.compound(mob.getPersistentData(), "too_many_agents_hands").copy(), Variants.of(mob), respawn == null ? null : respawn.newLevel().dimension(),
             respawn == null ? null : respawn./*? if >=1.21.2 {*/position()/*?} else {*//*pos()*//*?}*/, where, told));
+        // An agent that killed another, which looks like any mob of its kind, is told whom it killed; its script's hits and shots come from its hands.
+        Entity credit = mob.getKillCredit() instanceof AgentHands its ? its.body() : mob.getKillCredit();
+        if (credit instanceof Mob killer && killer != mob && AgentRules.isAgent(killer) && owner(killer) instanceof Owner whose)
+            whose.told.accept(Nbt.string(killer.getPersistentData(), "too_many_agents_agent"), null, "You killed " + mob.getName().getString() + ", another agent's character"
+                // The mod's own character looks like no creature.
+                + (BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getNamespace().equals("too_many_agents") ? ""
+                    : " that looks like any other " + mob.getType().getDescription().getString().toLowerCase(java.util.Locale.ROOT))
+                + ", so it drops no creature loot. An entity with entity.agent set is an agent.");
         // A script of the turn's own hears of it as it ends.
         if (!(byMob.get(mob) instanceof AgentActions controller && controller.turnScripted()) && "working".equals(agentState(mob).activity()))
             unheard.put(mob.getUUID(), new Unheard(told, System.currentTimeMillis()));
@@ -3535,8 +3549,11 @@ final class GameAccess {
             .withHoverEvent(Compat.showText(whose)));
     }
 
+    private static final String NO_COMMANDS = "world_commands_disabled: your game mode doesn't let you run commands,"
+        + " so do it without one or ask your player to change your mode to Creative + commands";
+
     private JsonObject command(MinecraftServer current, Mob mob, JsonObject args) {
-        if (!agentState(mob).mode().commands) throw error("world_commands_disabled");
+        if (!agentState(mob).mode().commands) throw error(NO_COMMANDS);
         var text = string(args, "command", 4096).strip();
         if (text.startsWith("/")) text = text.substring(1);
         if (text.isBlank() || text.contains("\n") || text.contains("\r")) throw error("invalid_command");

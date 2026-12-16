@@ -31,8 +31,8 @@ final class ChatImages implements AutoCloseable {
         int width, height;
         boolean loading = true;
     }
-    /** Diagrams carry their texels per chat unit; images have none. */
-    private record Pixels(int width, int height, int[] rgba, int density) {}
+    /** Diagrams carry their texels per chat unit; images have none. The image is null when there was no memory for it. */
+    private record Pixels(NativeImage image, int density) {}
     private final LinkedHashMap<String, Image> images = new LinkedHashMap<>(16, 0.75f, true);
     private final java.util.Map<String, Size> dimensions = new java.util.HashMap<>();
     private int layoutVersion;
@@ -78,18 +78,18 @@ final class ChatImages implements AutoCloseable {
         try { request = load.load(kind, source, pixels.getAsInt()); }
         catch (Exception failure) { request = CompletableFuture.failedFuture(failure); }
         request.thenApplyAsync(ChatImages::decode, DECODER).whenComplete((pixels, failure) -> { pending.decrementAndGet(); Minecraft.getInstance().execute(() -> {
-            if (generation != requestedGeneration) return;
+            var nativeImage = pixels == null ? null : pixels.image();
+            if (generation != requestedGeneration) { if (nativeImage != null) nativeImage.close(); return; }
             target.loading = false;
             if (failure != null) { target.error = reason(failure); trim(target); return; }
+            // Filling it failed, as logged: the slot stays empty.
+            if (nativeImage == null) return;
             try {
-                var nativeImage = new NativeImage(pixels.width(), pixels.height(), false);
                 try {
-                    for (int y = 0; y < pixels.height(); y++) for (int x = 0; x < pixels.width(); x++)
-                        nativeImage.setPixelABGR(x, y, pixels.rgba()[y * pixels.width() + x]);
                     var texture = Identifier.fromNamespaceAndPath("too_many_agents", "chat_image_" + ++uploads);
                     Textures.register(texture, nativeImage);
                     target.texture = texture;
-                    target.width = pixels.width(); target.height = pixels.height();
+                    target.width = nativeImage.getWidth(); target.height = nativeImage.getHeight();
                     int density = Math.max(1, pixels.density());
                     dimensions.put(key, new Size(target.width / density, target.height / density));
                     layoutVersion++;
@@ -165,6 +165,24 @@ final class ChatImages implements AutoCloseable {
         return Errors.reasonOr(failure, "Could not load image.");
     }
 
+    /** Fills the texture's image here, off the render thread, which only uploads it: ABGR, from Java's ARGB. */
+    private static NativeImage filled(int width, int height, int[] argb) {
+        try {
+            var image = new NativeImage(width, height, false);
+            try {
+                for (int y = 0; y < height; y++) for (int x = 0; x < width; x++) {
+                    int color = argb[y * width + x];
+                    image.setPixelABGR(x, y, color & 0xFF00FF00 | (color >>> 16 & 255) | (color & 255) << 16);
+                }
+                return image;
+            } catch (Throwable error) { image.close(); throw error; }
+        } catch (Exception error) {
+            // Out of memory, say.
+            com.mojang.logging.LogUtils.getLogger().warn("Could not upload a chat image", error);
+            return null;
+        }
+    }
+
     private static Pixels decode(JsonObject result) {
         try {
             String encoded = AgentModels.text(result, "base64");
@@ -190,12 +208,9 @@ final class ChatImages implements AutoCloseable {
                         throw new Errors.Told("Image too large to show.");
                     var buffered = reader.read(0); // Animated images display their first frame.
                     int[] pixels = buffered.getRGB(0,0,width,height,null,0,width);
-                    for (int i = 0; i < pixels.length; i++) {
-                        int color = pixels[i];
-                        pixels[i] = color & 0xFF00FF00 | (color >>> 16 & 255) | (color & 255) << 16;
-                    }
                     buffered.flush();
-                    return new Pixels(width,height,pixels,result.has("density") ? result.get("density").getAsInt() : 1);
+                    int density = result.has("density") ? result.get("density").getAsInt() : 1;
+                    return new Pixels(filled(width,height,pixels),density);
                 } finally { reader.dispose(); }
             }
         } catch (Errors.Told refused) { throw new java.util.concurrent.CompletionException(refused); }

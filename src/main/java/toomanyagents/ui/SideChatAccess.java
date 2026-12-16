@@ -72,7 +72,8 @@ final class SideChatAccess implements AgentUiAccess {
             if (!error.isBlank()) state.addProperty("error", error);
             return state;
         }
-        for (var entry : view.entrySet()) state.add(entry.getKey(), entry.getValue().deepCopy());
+        // Shared, not copied: the view is replaced whole, and no reader changes it.
+        for (var entry : view.entrySet()) state.add(entry.getKey(), entry.getValue());
         return state;
     }
 

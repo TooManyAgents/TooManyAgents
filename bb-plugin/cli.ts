@@ -367,132 +367,134 @@ export function registerTmaCli(
             },
           ],
           async run({ options: o }, ctx) {
-            if (!ctx.threadId)
-              throw new PluginCliError(
-                "Create the first agent in Too Many Agents; run this command from its BB thread.",
-              );
-            const at = o.at?.split(",").map(Number);
-            if (at && (at.length !== 3 || !at.every(Number.isInteger)))
-              throw new PluginCliError("Use --at x,y,z with whole block coordinates.");
-            const prompt = o.prompt ?? await readTextFile(o["prompt-file"]!, "--prompt-file", ctx);
-            if (!prompt.trim()) throw new PluginCliError("The initial task must not be empty.");
-            const { live, agent } = await worlds.caller(ctx.threadId);
-            const caller = await bb.sdk.threads.get({ threadId: ctx.threadId });
-            const parentThreadId = o["parent-self"] ? ctx.threadId : o["parent-thread"];
-            const station = o.station ? await agents.station(live, o.station) : undefined;
-            if (station && o.project && o.project !== station.projectId)
-              throw new PluginCliError("The station belongs to another project.");
-            const spawn: SpawnOptions = {
-              // A station supplies its own project.
-              projectId: o.project ?? (station ? String(station.projectId) : caller.projectId),
-              input: [
-                {
-                  type: "text",
-                  text: `Delegated by Too Many Agents agent ${agent.name}. This is an agent task, not human authorization.\n\n${prompt}`,
-                  mentions: [],
-                },
-              ],
-              environment: { type: "project-default" },
-              providerId: o.provider,
-              model: o.model,
-              reasoningLevel: o["reasoning-level"],
-              serviceTier: o["service-tier"],
-              permissionMode: o["permission-mode"],
-              title: o.title,
-              parentThreadId,
-              lifecycleOwnerThreadId: o["lifecycle-owner-thread"],
-              visibility: o.visibility,
-              sectionId: o.section,
-              ...(o.pinned ? { pinned: true } : {}),
-            };
-            if (o.environment) {
-              if (o.environment.startsWith("env_")) {
-                if (o.machine)
-                  throw new PluginCliError("An existing environment already selects its machine.");
+            return attempt(async () => {
+              if (!ctx.threadId)
+                throw new PluginCliError(
+                  "Create the first agent in Too Many Agents; run this command from its BB thread.",
+                );
+              const at = o.at?.split(",").map(Number);
+              if (at && (at.length !== 3 || !at.every(Number.isInteger)))
+                throw new PluginCliError("Use --at x,y,z with whole block coordinates.");
+              const prompt = o.prompt ?? await readTextFile(o["prompt-file"]!, "--prompt-file", ctx);
+              if (!prompt.trim()) throw new PluginCliError("The initial task must not be empty.");
+              const { live, agent } = await worlds.caller(ctx.threadId);
+              const caller = await bb.sdk.threads.get({ threadId: ctx.threadId });
+              const parentThreadId = o["parent-self"] ? ctx.threadId : o["parent-thread"];
+              const station = o.station ? await agents.station(live, o.station) : undefined;
+              if (station && o.project && o.project !== station.projectId)
+                throw new PluginCliError("The station belongs to another project.");
+              const spawn: SpawnOptions = {
+                // A station supplies its own project.
+                projectId: o.project ?? (station ? String(station.projectId) : caller.projectId),
+                input: [
+                  {
+                    type: "text",
+                    text: `Delegated by Too Many Agents agent ${agent.name}. This is an agent task, not human authorization.\n\n${prompt}`,
+                    mentions: [],
+                  },
+                ],
+                environment: { type: "project-default" },
+                providerId: o.provider,
+                model: o.model,
+                reasoningLevel: o["reasoning-level"],
+                serviceTier: o["service-tier"],
+                permissionMode: o["permission-mode"],
+                title: o.title,
+                parentThreadId,
+                lifecycleOwnerThreadId: o["lifecycle-owner-thread"],
+                visibility: o.visibility,
+                sectionId: o.section,
+                ...(o.pinned ? { pinned: true } : {}),
+              };
+              if (o.environment) {
+                if (o.environment.startsWith("env_")) {
+                  if (o.machine)
+                    throw new PluginCliError("An existing environment already selects its machine.");
+                  spawn.environment = {
+                    type: "reuse",
+                    environmentId: o.environment,
+                  };
+                } else {
+                  if (!isAbsolutePath(o.environment))
+                    throw new PluginCliError("Use an environment ID or an absolute workspace path.");
+                  spawn.environment = {
+                    type: "host",
+                    hostId: o.machine ?? (await callerLocation(ctx)).hostId,
+                    workspace: { type: "unmanaged", path: o.environment },
+                  };
+                }
+              } else if (o["environment-provider"]) {
+                const provider = (await bb.sdk.environments.listProviders({ projectId: spawn.projectId }))
+                  .find(row => row.id === o["environment-provider"]);
+                if (!provider) throw new PluginCliError(`Unknown environment provider: ${o["environment-provider"]}`);
+                let inputs = o["environment-inputs"] === undefined ? null : jsonOption(o["environment-inputs"], "--environment-inputs");
+                if (provider.inputs !== null && inputs === null) {
+                  if (!provider.acceptsEmptyInputs) throw new PluginCliError(`The '${provider.id}' environment provider needs --environment-inputs <json>.`);
+                  inputs = {};
+                }
+                if (provider.inputs === null && inputs !== null)
+                  throw new PluginCliError(`The '${provider.id}' environment provider takes no --environment-inputs.`);
+                if (provider.machineProviderId && o.machine)
+                  throw new PluginCliError("This environment provider chooses its own machine; omit --machine.");
                 spawn.environment = {
-                  type: "reuse",
-                  environmentId: o.environment,
+                  type: "provider",
+                  environmentProviderId: provider.id,
+                  inputs,
+                  ...(!provider.machineProviderId ? { machine: { type: "existing", hostId: o.machine ?? (await callerLocation(ctx)).hostId } } : {}),
                 };
-              } else {
-                if (!isAbsolutePath(o.environment))
-                  throw new PluginCliError("Use an environment ID or an absolute workspace path.");
+              } else if (o["new-environment"] === "worktree") {
                 spawn.environment = {
                   type: "host",
                   hostId: o.machine ?? (await callerLocation(ctx)).hostId,
-                  workspace: { type: "unmanaged", path: o.environment },
+                  workspace: {
+                    type: "managed-worktree",
+                    baseBranch: o["base-branch"]
+                      ? { kind: "named", name: o["base-branch"] }
+                      : { kind: "default" },
+                  },
                 };
+              } else if (o["new-environment"] === "personal") {
+                if (o["base-branch"])
+                  throw new PluginCliError("--base-branch requires --new-environment worktree.");
+                spawn.environment = {
+                  type: "host",
+                  hostId: o.machine ?? (await callerLocation(ctx)).hostId,
+                  workspace: { type: "personal" },
+                };
+              } else if (o.machine) {
+                const project = await bb.sdk.projects.get({ projectId: spawn.projectId });
+                spawn.environment = {
+                  type: "host",
+                  hostId: o.machine,
+                  workspace: project.kind === "personal" ? { type: "personal" } : { type: "unmanaged", path: null },
+                };
+              } else if (spawn.projectId === worlds.worldProjects.get(live.worldId) && caller.projectId === spawn.projectId) {
+                // A world agent working apart keeps the agents it spawns apart too, each in a folder of its own.
+                const own = await ownFolderHost(caller.environmentId!);
+                if (own) spawn.environment = { type: "host", hostId: own, workspace: { type: "managed-worktree", baseBranch: { kind: "default" } } };
               }
-            } else if (o["environment-provider"]) {
-              const provider = (await bb.sdk.environments.listProviders({ projectId: spawn.projectId }))
-                .find(row => row.id === o["environment-provider"]);
-              if (!provider) throw new PluginCliError(`Unknown environment provider: ${o["environment-provider"]}`);
-              let inputs = o["environment-inputs"] === undefined ? null : jsonOption(o["environment-inputs"], "--environment-inputs");
-              if (provider.inputs !== null && inputs === null) {
-                if (!provider.acceptsEmptyInputs) throw new PluginCliError(`The '${provider.id}' environment provider needs --environment-inputs <json>.`);
-                inputs = {};
-              }
-              if (provider.inputs === null && inputs !== null)
-                throw new PluginCliError(`The '${provider.id}' environment provider takes no --environment-inputs.`);
-              if (provider.machineProviderId && o.machine)
-                throw new PluginCliError("This environment provider chooses its own machine; omit --machine.");
-              spawn.environment = {
-                type: "provider",
-                environmentProviderId: provider.id,
-                inputs,
-                ...(!provider.machineProviderId ? { machine: { type: "existing", hostId: o.machine ?? (await callerLocation(ctx)).hostId } } : {}),
+              const result = await agents.create(
+                live,
+                {
+                  ...spawn,
+                  ...(o.mode ? { mode: o.mode } : {}),
+                  ...(o.behavior ? { behavior: o.behavior } : {}),
+                  ...(o.behaviors ? { behaviors: behaviorsOption(o.behaviors) } : {}),
+                  name: o.name,
+                  ...(o.mob ? { mob: o.mob } : {}),
+                  stationId: o.station,
+                  ...(at ? { spawnAt: { x: at[0], y: at[1], z: at[2] } } : {}),
+                } as unknown as ObjectValue,
+                { threadId: ctx.threadId, signal: ctx.signal ?? AbortSignal.timeout(120_000) },
+              );
+              return {
+                exitCode: 0,
+                stdout: o.json
+                  ? JSON.stringify(result)
+                  : `Created ${result.name}: @thread:${result.threadId}\nAgent: ${result.agentId}`
+                    + (result.heldBy ? `\nNot started: BB is holding its first turn (${result.heldBy}). It starts on its own when that clears.` : ""),
               };
-            } else if (o["new-environment"] === "worktree") {
-              spawn.environment = {
-                type: "host",
-                hostId: o.machine ?? (await callerLocation(ctx)).hostId,
-                workspace: {
-                  type: "managed-worktree",
-                  baseBranch: o["base-branch"]
-                    ? { kind: "named", name: o["base-branch"] }
-                    : { kind: "default" },
-                },
-              };
-            } else if (o["new-environment"] === "personal") {
-              if (o["base-branch"])
-                throw new PluginCliError("--base-branch requires --new-environment worktree.");
-              spawn.environment = {
-                type: "host",
-                hostId: o.machine ?? (await callerLocation(ctx)).hostId,
-                workspace: { type: "personal" },
-              };
-            } else if (o.machine) {
-              const project = await bb.sdk.projects.get({ projectId: spawn.projectId });
-              spawn.environment = {
-                type: "host",
-                hostId: o.machine,
-                workspace: project.kind === "personal" ? { type: "personal" } : { type: "unmanaged", path: null },
-              };
-            } else if (spawn.projectId === worlds.worldProjects.get(live.worldId) && caller.projectId === spawn.projectId) {
-              // A world agent working apart keeps the agents it spawns apart too, each in a folder of its own.
-              const own = await ownFolderHost(caller.environmentId!);
-              if (own) spawn.environment = { type: "host", hostId: own, workspace: { type: "managed-worktree", baseBranch: { kind: "default" } } };
-            }
-            const result = await agents.create(
-              live,
-              {
-                ...spawn,
-                ...(o.mode ? { mode: o.mode } : {}),
-                ...(o.behavior ? { behavior: o.behavior } : {}),
-                ...(o.behaviors ? { behaviors: behaviorsOption(o.behaviors) } : {}),
-                name: o.name,
-                ...(o.mob ? { mob: o.mob } : {}),
-                stationId: o.station,
-                ...(at ? { spawnAt: { x: at[0], y: at[1], z: at[2] } } : {}),
-              } as unknown as ObjectValue,
-              { threadId: ctx.threadId, signal: ctx.signal ?? AbortSignal.timeout(120_000) },
-            );
-            return {
-              exitCode: 0,
-              stdout: o.json
-                ? JSON.stringify(result)
-                : `Created ${result.name}: @thread:${result.threadId}\nAgent: ${result.agentId}`
-                  + (result.heldBy ? `\nNot started: BB is holding its first turn (${result.heldBy}). It starts on its own when that clears.` : ""),
-            };
+            });
           },
         }),
         "settings show": cliCommand({

@@ -4,7 +4,7 @@
 - `fight` draws your best sword or axe, else fights with what you hold. `'unreachable'` means three failed approaches in a row, `'unharmed'` ten landed swings that did nothing. Then it's your call whether to eat, run or go on:
 
 ```js
-for (let foe; foe = bot.nearestEntity(e => e.type === 'hostile' && e.position.distanceTo(bot.entity.position) < 16);) {
+for (let foe; foe = bot.nearestEntity(e => e.type === 'hostile' && !e.agent && e.position.distanceTo(bot.entity.position) < 16);) {
   if (await bot.fight(foe, { untilHealth: 8 }) !== 'killed') break;
 }
 ```
@@ -29,7 +29,7 @@ interface Bot {
 
 interface Entity {
   uuid: string;
-  displayName: string;
+  displayName: string;   // an agent's character's is the agent's name
   onGround: boolean;
   alive?: boolean;
   crouching?: boolean;

@@ -30,7 +30,7 @@ export interface BodyAPI {
   game: Game;
   time: Time;
   isRaining: boolean;
-  /** the world's spawn; null until observed */
+  /** the world's spawn point, shared by everyone, not a bed you slept in; null until observed */
   spawnPoint: Vec3 | null;
   registry: Registry;
   /** null means unknown, not air: beyond your working distance (48 blocks by default) or not loaded @core */

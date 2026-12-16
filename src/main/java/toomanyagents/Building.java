@@ -183,13 +183,16 @@ final class Building {
         // World position to wanted state, for cells that don't match yet.
         private final Map<BlockPos, BlockState> pending = new HashMap<>();
         private final Map<BlockPos, net.minecraft.nbt.CompoundTag> data = new HashMap<>();
+        // Items as last counted for hanging(), which runs for many spots; placing and moving on count them again.
+        private final Map<Item, Integer> stock = new HashMap<>();
         // Cells given up this run, with why.
         private final Map<BlockPos, String> unreachable = new HashMap<>();
-        // The lowest layer with a cell ready to place, from next(); placing stays within it and the one above,
-        // so a floor is finished before walls close it in.
+        // Halves of a bed, door or tall plant whose other half the plan puts somewhere else, so neither goes in.
+        private final Set<BlockPos> unpaired = new HashSet<>();
+        // The lowest layer with a cell ready to place, from next(). Placing stays within it, so a floor is finished before
+        // walls close it in and a walker's eyes, level with the layer above, never look through it; a flyer, which can look
+        // down, places the layer above too.
         private int layer = Integer.MIN_VALUE;
-        // Set by next() once no structure is ready: then furnishings go in, as a player furnishes a room last.
-        private boolean furnishing;
         private int placed;
         // The cell set last and its item, which is in hand: building carries on from there with it.
         private BlockPos last;
@@ -201,21 +204,43 @@ final class Building {
             this.gameMaster = creative && gameMaster;
             if (clear == Clear.ALL && !creative) throw new IllegalStateException("survival_cannot_clear: dig what's in the way first (bot.dig), then build");
             requireInsideWorld(level, plan, placement);
+            var planned = new HashMap<BlockPos, BlockState>();
             for (int y = 0; y < plan.sizeY; y++) for (int z = 0; z < plan.sizeZ; z++) for (int x = 0; x < plan.sizeX; x++) {
                 int index = plan.index(x, y, z);
-                var planned = plan.at(index);
-                if (planned == null || ignoreAir && planned.isAir()) continue;
+                var state = plan.at(index);
+                if (state == null || ignoreAir && state.isAir()) continue;
                 var pos = placement.world(plan, x, y, z);
-                var want = placement.state(planned);
+                var want = placement.state(state);
+                planned.put(pos, want);
                 if (!level.hasChunkAt(pos)) throw new IllegalStateException("build_unloaded: " + at(pos) + " is in an unloaded chunk; move closer first");
                 if (matches(want, level.getBlockState(pos))) continue;
                 pending.put(pos, want);
                 // Survival builds place blocks, not their contents.
                 if (creative && plan.blockEntities.containsKey(index)) data.put(pos, plan.blockEntities.get(index));
             }
+            // The halves of a bed, door or tall plant must point at each other, and a second half goes in only with its first.
+            pending.forEach((pos, want) -> {
+                var other = pair(pos, want);
+                if (other == null) return;
+                var there = planned.get(other);
+                boolean agree = there == null ? !second(want) : there.getBlock() == want.getBlock() && second(there) != second(want)
+                    && pos.equals(pair(other, there)) && (!second(want) || pending.containsKey(other));
+                if (!agree) unpaired.add(pos);
+            });
+            // A first half alone goes in with its other half, unless a stray second half of the same block lies beside it.
+            pending.forEach((pos, want) -> {
+                var other = pair(pos, want);
+                if (other == null || second(want) || planned.containsKey(other)) return;
+                for (var side : Direction.values()) {
+                    var stray = pending.get(pos.relative(side));
+                    if (stray != null && stray.getBlock() == want.getBlock() && second(stray) && unpaired.contains(pos.relative(side))) unpaired.add(pos);
+                }
+            });
         }
 
         boolean finished() { return pending.isEmpty(); }
+
+        int placed() { return placed; }
 
         /** Creative with commands: writes the whole plan at once, like /place, leaving protected and blocked cells. */
         JsonObject writeAll() {
@@ -259,9 +284,9 @@ final class Building {
 
         /**
          * The cell ready to place next within reach and view of the eyes, or null. Up a tower, any layer goes. It builds as a
-         * player does, by these rules in turn: a cell still to fill is left a way in; the lowest goes first; then the
-         * farthest, a block at a time, so a near block never hides one beyond it; the block in hand stays in use; and it
-         * carries on beside the cell set last.
+         * player does, by these rules in turn: each column goes up from the bottom, so a cell still to fill keeps its top
+         * open to be placed from above; the lowest goes first; then the farthest, a block at a time, so a near block never
+         * hides one beyond it; the block in hand stays in use; and it carries on beside the cell set last.
          */
         BlockPos inReach(Vec3 eye, double range, boolean anyLayer) {
             int r = (int) Math.ceil(range);
@@ -270,39 +295,31 @@ final class Building {
             var ready = new ArrayList<Candidate>();
             for (var cell : BlockPos.betweenClosed(centre.offset(-r, -r, -r), centre.offset(r, r, r))) {
                 var want = pending.get(cell);
-                if (want == null || !anyLayer && cell.getY() > layer + 1 || !furnishing && furnishing(want)) continue;
+                if (want == null || !anyLayer && cell.getY() > layer + (creative ? 1 : 0)) continue;
                 double distance = new AABB(cell).distanceToSqr(eye);
                 if (distance >= range * range) continue;
                 var pos = cell.immutable();
-                if (ready(pos, want, null, counted) != null) continue;
-                ready.add(new Candidate(pos, shutsIn(pos, want), -(int) Math.sqrt(distance), takesAnother(want), last == null ? 0 : last.distSqr(pos)));
+                if (ready(pos, want, null, counted) != null || onOpenCell(pos, want, counted)) continue;
+                ready.add(new Candidate(pos, -(int) Math.sqrt(distance), takesAnother(want), last == null ? 0 : last.distSqr(pos)));
             }
-            ready.sort(Comparator.comparing(Candidate::shutsIn).thenComparingInt(candidate -> candidate.pos().getY())
+            ready.sort(Comparator.<Candidate>comparingInt(candidate -> candidate.pos().getY())
                 .thenComparingInt(Candidate::nearness).thenComparing(Candidate::takesAnother).thenComparingDouble(Candidate::fromLast));
             for (var candidate : ready) if (inView(eye, candidate.pos(), range)) return candidate.pos();
             return null;
         }
 
-        private record Candidate(BlockPos pos, boolean shutsIn, int nearness, boolean takesAnother, double fromLast) {}
+        private record Candidate(BlockPos pos, int nearness, boolean takesAnother, double fromLast) {}
 
         // Whether setting this state takes an item other than the one in hand.
         private boolean takesAnother(BlockState want) { return !want.isAir() && held != null && item(want) != held; }
 
-        // Whether placing want here would close the last open side of a cell still to fill.
-        private boolean shutsIn(BlockPos pos, BlockState want) {
-            if (!want.isCollisionShapeFullBlock(level, pos)) return false;
-            for (var side : Direction.values()) {
-                var cell = pos.relative(side);
-                var other = pending.get(cell);
-                if (other == null || other.isAir()) continue;
-                boolean open = false;
-                for (var around : Direction.values()) {
-                    var beside = cell.relative(around);
-                    if (!beside.equals(pos) && !level.getBlockState(beside).isCollisionShapeFullBlock(level, beside)) { open = true; break; }
-                }
-                if (!open) return true;
-            }
-            return false;
+        // Whether placing want here would cover a cell below still to fill that could be placed now. A cell that can't be
+        // placed yet, such as one hanging from this one, doesn't hold it up.
+        private boolean onOpenCell(BlockPos pos, BlockState want, Map<Item, Integer> counted) {
+            var below = pos.below();
+            var other = pending.get(below);
+            return !want.isAir() && other != null && !other.isAir() && !unreachable.containsKey(below)
+                && ready(below, other, hands.visibleBody(), counted) == null;
         }
 
         /** Where a player would click to set this cell: the middle of a face it is placed against, in view, or the cell itself. */
@@ -317,16 +334,18 @@ final class Building {
 
         /** The nearest cell that is ready to place and not given up on, lowest layer first; null if there is none. */
         BlockPos next(BlockPos from) {
+            stock.clear();
             BlockPos best = null;
             double bestOrder = Double.MAX_VALUE;
             var counted = new HashMap<Item, Integer>();
             for (var entry : pending.entrySet()) {
                 var pos = entry.getKey();
                 if (unreachable.containsKey(pos)) continue;
-                double order = (furnishing(entry.getValue()) ? 1e12 : 0) + pos.getY() * 100_000.0 + pos.distSqr(from);
-                if (order < bestOrder && ready(pos, entry.getValue(), hands.visibleBody(), counted) == null) { best = pos; bestOrder = order; }
+                double order = pos.getY() * 100_000.0 + pos.distSqr(from);
+                if (order >= bestOrder || ready(pos, entry.getValue(), hands.visibleBody(), counted) != null || onOpenCell(pos, entry.getValue(), counted)) continue;
+                best = pos; bestOrder = order;
             }
-            if (best != null) { layer = best.getY(); furnishing = furnishing(pending.get(best)); }
+            if (best != null) layer = best.getY();
             return best;
         }
 
@@ -342,11 +361,50 @@ final class Building {
             var want = pending.get(pos);
             // Clearing takes the block itself, as digging does, and so does any cell the build isn't setting, as its tower.
             if (want == null || want.isAir()) return hands.inView(eye, pos, null, range);
+            if (!fromAbove(eye, pos, want)) return false;
+            // Once this block is set, what hangs from it can be set only from below, so it is set with it, from where the
+            // eyes see its cell now through this one.
+            var hanging = hanging(pos);
+            if (hanging != null && !reaches(eye, hanging, range)) return false;
             // A placed block may replace one with an outline, as tall grass.
             if (!level.getBlockState(pos).getShape(level, pos).isEmpty() && hands.inView(eye, pos, null, range)) return true;
             for (var side : against(pos, want))
                 if (hands.inView(eye, pos.relative(side), side.getOpposite(), range)) return true;
             return false;
+        }
+
+        // A flyer sets a block from above, its feet at most half a block under the block's top, so it rises with the build
+        // and never roofs itself in. Furnishings, blocks that hang from the one above, and cells with a block already over
+        // them within a body's height, as under a ceiling or a roof built earlier, go in from beside or below.
+        private boolean fromAbove(Vec3 eye, BlockPos pos, BlockState want) {
+            return !creative || furnishing(want) || eye.y - hands.visibleBody().getEyeHeight() >= pos.getY() + 0.5
+                || against(pos, want).equals(List.of(Direction.UP)) || overhead(pos);
+        }
+
+        // The cell under this one when it holds a block still to set that nothing else will hold, and that could be set
+        // but for that, or null.
+        private BlockPos hanging(BlockPos pos) {
+            var below = pos.below();
+            var want = pending.get(below);
+            return want != null && !want.isAir() && against(below, want).isEmpty() && "unsupported".equals(ready(below, want, null, stock)) ? below : null;
+        }
+
+        // Whether eyes here have this empty cell in reach and in view.
+        private boolean reaches(Vec3 eye, BlockPos cell, double range) {
+            return new AABB(cell).distanceToSqr(eye) < range * range && hands.inView(eye, cell, null, range);
+        }
+
+        // Whether a block already stands where the body would hover to set this one from above.
+        private boolean overhead(BlockPos pos) {
+            for (int up = 1; up <= (int) (0.5 + hands.visibleBody().getBbHeight()); up++)
+                if (!level.getBlockState(pos.above(up)).getCollisionShape(level, pos.above(up)).isEmpty()) return true;
+            return false;
+        }
+
+        /** The cells the plan covers in the world. */
+        net.minecraft.world.level.levelgen.structure.BoundingBox bounds() {
+            var min = placement.origin();
+            return net.minecraft.world.level.levelgen.structure.BoundingBox.fromCorners(min, min.offset(placement.size(plan)).offset(-1, -1, -1));
         }
 
         // The sides of the cell a player can place want against: solid blocks, or the water below for a lily pad or frogspawn.
@@ -359,10 +417,13 @@ final class Building {
 
         void unreachable(BlockPos pos, String why) { unreachable.put(pos, why); }
 
-        /** Whether the body's box at these feet would sit in a cell still to be filled. */
+        /**
+         * Whether the body's box at these feet would sit in a cell still to be filled. A flyer may hover in the layers above
+         * those it places, to see straight down into a column still to fill.
+         */
         boolean inTheWay(AABB box) {
             for (var cell : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ), BlockPos.containing(box.maxX - 1e-6, box.maxY - 1e-6, box.maxZ - 1e-6)))
-                if (pending.containsKey(cell) && !pending.get(cell).isAir()) return true;
+                if (pending.containsKey(cell) && !pending.get(cell).isAir() && (!creative || cell.getY() <= layer + 1)) return true;
             return false;
         }
 
@@ -386,6 +447,7 @@ final class Building {
             if (!level.mayInteract(hands, pos) || toomanyagents.wards.Wards.locked(level, pos)) return "protected";
             if (covered(pos)) return "covered";
             if (want.isAir()) return null;
+            if (unpaired.contains(pos)) return "unpaired";
             // The second half of a door, bed or tall plant goes in with the first.
             if (second(want)) return "pair";
             var other = pair(pos, want);
@@ -419,6 +481,22 @@ final class Building {
         }
 
         void place(BlockPos pos) {
+            stock.clear();
+            // What hangs from this block alone goes in right after it, as far down as the eyes reach and see now: once it
+            // is set, they no longer see down through it. The rest goes in later from beside or below.
+            var eye = hands.getEyePosition();
+            double range = hands.blockInteractionRange();
+            var column = new ArrayList<BlockPos>();
+            if (!pending.get(pos).isAir())
+                for (var cell = hanging(pos); cell != null && reaches(eye, cell, range); cell = hanging(cell)) column.add(cell);
+            put(pos);
+            for (var cell : column) {
+                if (ready(cell, pending.get(cell), null, new HashMap<>()) != null) break;
+                put(cell);
+            }
+        }
+
+        private void put(BlockPos pos) {
             var want = pending.remove(pos);
             last = pos;
             if (!want.isAir()) held = item(want);
@@ -471,9 +549,17 @@ final class Building {
 
         // Where the other half of a two-block state goes, or null for single blocks.
         private static BlockPos pair(BlockPos pos, BlockState state) {
-            if (state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) return pos.above();
-            if (state.hasProperty(BlockStateProperties.BED_PART)) return pos.relative(state.getValue(BlockStateProperties.HORIZONTAL_FACING));
+            if (state.hasProperty(BlockStateProperties.DOUBLE_BLOCK_HALF)) return second(state) ? pos.below() : pos.above();
+            if (state.hasProperty(BlockStateProperties.BED_PART))
+                return pos.relative(state.getValue(BlockStateProperties.HORIZONTAL_FACING), second(state) ? -1 : 1);
             return null;
+        }
+
+        // The cell a half waits on: its first half, or itself.
+        private BlockPos first(BlockPos pos) {
+            var want = pending.get(pos);
+            var other = want != null && second(want) && !unpaired.contains(pos) ? pair(pos, want) : null;
+            return other != null && pending.containsKey(other) ? other : pos;
         }
 
         private static BlockState paired(BlockState state) {
@@ -501,9 +587,12 @@ final class Building {
             var need = new HashMap<Item, Integer>();
             var held = new HashMap<Item, Integer>();
             for (var entry : pending.entrySet()) {
-                var reason = ready(entry.getKey(), entry.getValue(), hands.visibleBody(), held);
-                if (reason == null) reason = unreachable.containsKey(entry.getKey()) ? "unreachable" : "ready";
-                if (reason.equals("pair")) continue;
+                // A second half waits with its first.
+                var first = first(entry.getKey());
+                var reason = ready(first, pending.get(first), hands.visibleBody(), held);
+                if (reason == null) reason = unreachable.containsKey(first) ? "unreachable" : "ready";
+                // A second half whose first went in some other way can't go in alone.
+                if (reason.equals("pair")) reason = "unpaired";
                 reasons.computeIfAbsent(reason, key -> new ArrayList<>()).add(entry.getKey());
                 if (reason.equals("materials") && item(entry.getValue()) != null) need.merge(item(entry.getValue()), count(entry.getValue()), Integer::sum);
             }
@@ -519,7 +608,7 @@ final class Building {
                 if (!stranded.isEmpty()) reasons.put("unanchored", stranded);
             }
             if (stopped == null) stopped = pending.isEmpty() ? "done"
-                : Stream.of("materials", "blocked", "protected", "covered", "unreachable", "occupied", "unsupported", "unanchored").filter(reasons::containsKey).findFirst()
+                : Stream.of("materials", "blocked", "protected", "covered", "unpaired", "unreachable", "occupied", "unsupported", "unanchored").filter(reasons::containsKey).findFirst()
                     .map(reason -> reason.equals("materials") ? "needMaterials" : reason).orElse("unsupported");
             var result = new JsonObject();
             result.addProperty("stopped", stopped);
@@ -527,6 +616,8 @@ final class Building {
             result.addProperty("remaining", pending.size());
             var counts = new JsonObject();
             var examples = new JsonObject();
+            // Cells waiting for the same reason say it once.
+            var said = new HashSet<String>();
             reasons.forEach((reason, cells) -> {
                 counts.addProperty(reason, cells.size());
                 var rows = new JsonArray();
@@ -535,10 +626,27 @@ final class Building {
                     row.add("at", Observations.coordinates(pos.getX(), pos.getY(), pos.getZ()));
                     var have = level.getBlockState(pos);
                     if (!have.isAir()) row.addProperty("has", text(have));
-                    row.addProperty("wants", text(pending.get(pos)));
-                    if (reason.equals("unreachable")) row.addProperty("why", unreachable.get(pos));
+                    var want = pending.get(pos);
+                    row.addProperty("wants", text(want));
+                    // A second half's why is its first half's.
+                    var cell = first(pos);
+                    var wanted = pending.get(cell);
+                    String why = switch (reason) {
+                        case "unreachable" -> unreachable.get(cell);
+                        case "unpaired" -> want.hasProperty(BlockStateProperties.BED_PART)
+                            ? "a bed's head goes in the cell its foot faces, so with facing=" + want.getValue(BlockStateProperties.HORIZONTAL_FACING).getSerializedName()
+                                + " the head is one block " + want.getValue(BlockStateProperties.HORIZONTAL_FACING).getSerializedName() + " of the foot: swap the two halves or turn the facing"
+                            : "the upper half of " + name(want.getBlock()) + " goes right above its lower half, with the same settings, so line the two halves up in the plan";
+                        case "covered" -> "full blocks on all six sides hide every face to place it against, so it can go in only once one of them is gone: dig one away and build again, or leave this cell out of the plan";
+                        case "unanchored" -> "no face of it touches anything solid, in the world or through other blocks of this plan, so nothing can hold it as it goes in: put a temporary block beside or under it and dig that away after, or add a block to the plan that joins it to the rest";
+                        case "unsupported" -> against(cell, wanted).isEmpty() ? "nothing solid touches any face of it yet, so it goes in once a block of the plan beside it does: sort out the cells waiting for other reasons and build again, or put a temporary block beside or under it and dig that away after"
+                            : !wanted.canSurvive(level, cell) ? "this block can't stay here without the right block under or behind it, as a door needs ground and a torch a wall, so build that first or change the plan"
+                            : "it would fall, as sand and gravel do with nothing under them, so fill the cell under it first";
+                        default -> null;
+                    };
+                    if (why != null && said.add(why)) row.addProperty("why", why);
                     // Bodies in a crowd are often each other's obstacle; say whose.
-                    var occupant = reason.equals("occupied") ? occupant(pos, pending.get(pos), hands.visibleBody()) : null;
+                    var occupant = reason.equals("occupied") ? occupant(pos, want, hands.visibleBody()) : null;
                     if (occupant != null) row.addProperty("by", occupant.getName().getString());
                     rows.add(row);
                 });

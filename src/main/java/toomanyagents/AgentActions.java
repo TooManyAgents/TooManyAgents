@@ -39,7 +39,7 @@ final class AgentActions {
     private record PendingEntityEvent(JsonObject data, java.util.function.BooleanSupplier accepted) {}
     private final ArrayDeque<PendingEntityEvent> entityEvents = new ArrayDeque<>();
     private int entityEventSize;
-    private final ArrayDeque<Supplier<JsonObject>> sounds = new ArrayDeque<>();
+    private final ArrayDeque<JsonObject> sounds = new ArrayDeque<>();
     private final ArrayDeque<JsonObject> particles = new ArrayDeque<>();
     private final ArrayDeque<JsonObject> blockEvents = new ArrayDeque<>();
     private boolean creativeFlying;
@@ -405,20 +405,21 @@ final class AgentActions {
         return result;
     }
 
+    /** A sound played in the body's level, heard only within its range as a player would. Its listener runs last, so the volume is final. */
     void recordSound(net.neoforged.neoforge.event.PlayLevelSoundEvent event, Vec3 position) {
-        if (!scripted()) return;
-        if (sounds.size() >= 256) { failObservation("script_sound_event_overflow"); return; }
-        // Keep the event until snapshot time, after later listeners can cancel or modify it.
-        var listener = mob.position();
-        sounds.addLast(() -> {
-            if (event.isCanceled() || event.getSound() == null) return null;
-            float volume = event.getNewVolume(), pitch = event.getNewPitch();
+        if (!scripted() || event.isCanceled() || event.getSound() == null) return;
+        JsonObject value;
+        try {
+            float volume = event.getNewVolume();
             float range = event.getSound().value().getRange(volume);
-            if (!Float.isFinite(volume) || !Float.isFinite(pitch) || !Float.isFinite(range))
-                throw error("script_invalid_sound_event");
-            if (range <= 0 || listener.distanceToSqr(position) >= (double) range * range) return null;
-            return soundRecord(event.getSound(), position, volume, pitch);
-        });
+            if (!Float.isFinite(range)) throw error("script_invalid_sound_event");
+            if (range <= 0 || mob.position().distanceToSqr(position) >= (double) range * range) return;
+            value = soundRecord(event.getSound(), position, volume, event.getNewPitch());
+        } catch (RuntimeException malformed) {
+            failObservation("script_invalid_sound_event"); return;
+        }
+        if (sounds.size() >= 256) { failObservation("script_sound_event_overflow"); return; }
+        sounds.addLast(value);
     }
 
     private void recordSound(net.minecraft.network.protocol.Packet<?> packet) {
@@ -438,7 +439,7 @@ final class AgentActions {
             failObservation("script_invalid_sound_event"); return;
         }
         // Native recipient selection already happened; do not range-filter targeted packets again.
-        sounds.addLast(() -> value);
+        sounds.addLast(value);
     }
 
     private static JsonObject soundRecord(net.minecraft.core.Holder<net.minecraft.sounds.SoundEvent> sound,
@@ -454,10 +455,8 @@ final class AgentActions {
 
     JsonArray drainSounds() {
         var result = new JsonArray();
-        while (!sounds.isEmpty()) {
-            var value = sounds.removeFirst().get();
-            if (value != null) result.add(value);
-        }
+        sounds.forEach(result::add);
+        sounds.clear();
         return result;
     }
 
@@ -495,7 +494,7 @@ final class AgentActions {
     }
 
     JsonObject startScriptAction(JsonObject request) {
-        if (busy()) throw ScriptRequestRejection.beforeStart("action_already_running_cancel_or_wait");
+        if (busy()) throw ScriptRequestRejection.beforeStart("action_already_running_cancel_or_wait: your " + kind.replace('_', ' ') + " is still running, so await it or cancel it before starting another");
         String type = text(request, "type");
         if (!TYPES.contains(type)) throw ScriptRequestRejection.beforeStart("unknown_action_type");
         if (hands.mode() == BodySettings.Mode.ADVENTURE && NOT_IN_ADVENTURE.contains(type))
@@ -694,7 +693,14 @@ final class AgentActions {
                         if (!hands.canReach(entity)) throw error(hands.unreachable(entity));
                         if (!ignoreLook()) face(entity.getEyePosition());
                         Vec3 hit = args.has("entityAt") ? point(args.getAsJsonObject("entityAt")) : null;
-                        finish("completed", "interacted", hands.interact(entity, hit));
+                        var result = hands.interact(entity, hit);
+                        // A mount the game turned away, as from a sunk boat or a full vehicle, says so.
+                        if (booleanOption(args, "mount") && mob.getVehicle() != entity) throw error("not_mounted: the "
+                            + net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getPath()
+                            + (entity instanceof /*? if >=26.3 {*/ AbstractBoat /*?} else {*/ /*Boat*//*?}*/ && entity.isUnderWater()
+                                ? " is under water, where no one can get in it, so use a boat floating on the surface"
+                                : " didn't let you on, as it may be full or not something you can ride"));
+                        finish("completed", "interacted", result);
                     } else {
                         var pos = checkedBlockTarget();
                         if (!mob.level().getBlockState(pos).equals(original)) throw error("target_changed");
@@ -948,7 +954,7 @@ final class AgentActions {
     private void flightInRange(Vec3 wanted) {
         travelled = true;
         if (!flight.started() && mob.position().distanceToSqr(wanted) > 64 * 64)
-            throw error("target_outside_navigation_radius_64: a move goes at most 64 blocks. Go there in steps");
+            throw error(tooFar(true, 64));
     }
 
     // A flying body approaches an entity by flying to it.
@@ -1177,9 +1183,12 @@ final class AgentActions {
         if (Math.abs(pitchRadians) > Math.PI / 2) throw error("invalid_pitch");
         float yaw = Mth.wrapDegrees((float) (180 - Math.toDegrees(yawRadians)));
         float pitch = (float) -Math.toDegrees(pitchRadians);
-        boolean force = args.has("force") && args.get("force").getAsBoolean();
         // A normal look rotates at most 30 degrees per native tick. Forced looks
-        // update the same real body orientation immediately.
+        // update the same real body orientation immediately, as does a rider's:
+        // a boat turns its rider with it each tick and keeps the view within
+        // 105 degrees of its bow (AgentBoatLookMixin), so a gradual turn would
+        // never arrive.
+        boolean force = args.has("force") && args.get("force").getAsBoolean() || mob.isPassenger();
         float dy = Mth.wrapDegrees(yaw - mob.getYRot()), dp = pitch - mob.getXRot();
         boolean done = force || (Math.abs(dy) <= 30 && Math.abs(dp) <= 30);
         float nextYaw = done ? yaw : mob.getYRot() + Math.clamp(dy, -30, 30);
@@ -1203,7 +1212,7 @@ final class AgentActions {
         var moving = moving();
         boolean riding = moving != mob;
         if (mob.isPassenger() && !riding) throw error("dismount_before_navigation");
-        if (mob.position().distanceToSqr(target) > 64 * 64) throw error("target_outside_navigation_radius_64: a walk's goal is at most 64 blocks away. Go there in steps");
+        if (mob.position().distanceToSqr(target) > 64 * 64) throw error(tooFar(false, 64));
         var pos = BlockPos.containing(target);
         // A new walk, or one after a pause (a build placing between walks), is judged afresh. A chase's goal moves.
         if (ticks != walkedAt + 1 || accuracy == 0 && !pos.equals(walkingTo)) { windowTicks = 0; windowStart = mob.position(); }
@@ -1240,7 +1249,9 @@ final class AgentActions {
                     ? "no walking path to " + at(pos) : at(pos) + " is powder snow, which holds you up only in leather boots";
                 case BLOCKED -> at(pos) + " is " + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).getPath() + ", which isn't walkable";
                 default -> "no walking path to " + at(pos) + (planTooLong ? " within the " + WALK_LENGTH + " blocks a walk goes" : "");
-            }, pos, path));
+            }, pos, path)
+                // A walk's goal no one can stand in is usually somewhere to get near.
+                + ("walk".equals(kind) && !args.has("entity") ? ". To get near it, walk to that closest cell, or approach " + at(pos) + " to stop within reach of it" : ""));
         }
         var path = mob.getNavigation().getPath();
         if (path != null && !path.isDone() && !level.hasChunkAt(path.getNextNodePos())) throw error("path_enters_unloaded_chunk");
@@ -1573,7 +1584,7 @@ final class AgentActions {
         boolean survival = !hands.mode().creative;
         tower.removeIf(cell -> mob.level().getBlockState(cell) != towerBlock);
         // Stop before the action's time limit; running it again carries on. A body on a tower climbs down first.
-        if (ticks > 1100 && tower.isEmpty() || ticks > 1190) { finish("completed", "built", buildJob.result("time")); return; }
+        if (ticks > 1100 && tower.isEmpty() || ticks > 1190) { finish("completed", "built", built("time")); return; }
         var pace = flightPace();
         double range = hands.blockInteractionRange();
         hands.syncBody();
@@ -1584,7 +1595,7 @@ final class AgentActions {
             if (place) { buildJob.place(ready); Compat.swing(mob, InteractionHand.MAIN_HAND); }
             buildTarget = null;
             resetMovement();
-            if (buildJob.finished() && tower.isEmpty()) finish("completed", "built", buildJob.result(null));
+            if (buildJob.finished() && tower.isEmpty()) finish("completed", "built", built(null));
             return;
         }
         if (towerBase != null) { climbTower(); return; }
@@ -1596,7 +1607,7 @@ final class AgentActions {
             // jumps, or one up out of a hole would rise and fall back in.
             if (survival && !settled()) return;
             buildTarget = buildJob.next(mob.blockPosition());
-            if (buildTarget == null) { finish("completed", "built", buildJob.result(null)); return; }
+            if (buildTarget == null) { finish("completed", "built", built(null)); return; }
             resetMovement();
         }
         try {
@@ -1606,32 +1617,64 @@ final class AgentActions {
                 buildTarget = null;
             }
         } catch (RuntimeException unreachable) {
-            // Too high to reach from the ground: tower up beside it instead.
-            if (!survival || pace != null || !startTower(buildTarget, range))
-                buildJob.unreachable(buildTarget, Objects.requireNonNullElse(unreachable.getMessage(), "no way there").replaceFirst("^unreachable: ", ""));
+            var why = Objects.requireNonNullElse(unreachable.getMessage(), "no way there").replaceFirst("^unreachable: ", "");
+            // Too high to reach from the ground: tower up beside it instead, unless the build has shut the body in.
+            if (survival && pace == null && (why = startTower(buildTarget, range, why)) != null && shutIn()) why = "the build closed you in, so dig your way out and build again";
+            if (why != null) buildJob.unreachable(buildTarget, why);
             buildTarget = null;
             resetMovement();
         }
     }
 
+    // The build's result, saying so when it is done with a body on foot shut inside it.
+    private JsonObject built(String stopped) {
+        var result = buildJob.result(stopped);
+        if (result.get("stopped").getAsString().equals("done") && !hands.mode().creative && flightPace() == null && shutIn())
+            result.addProperty("note", "the build is done and you are shut inside it, so dig your way out");
+        return result;
+    }
+
+    // Whether a body on foot inside the plan's bounds has no walk out of them: to none of its four sides, from the ground
+    // under the plan to its top layer, can a walk be planned to the nearest spot to stand just beyond it.
+    private boolean shutIn() {
+        var box = buildJob.bounds();
+        var at = mob.blockPosition();
+        if (!box.isInside(at)) return false;
+        // Worked out once while the body stays put and the build places nothing.
+        if (shutIn != null && shutIn.job() == buildJob && shutIn.at().equals(at) && shutIn.placed() == buildJob.placed()) return shutIn.answer();
+        boolean answer = walledIn(box, at);
+        shutIn = new ShutIn(buildJob, at, buildJob.placed(), answer);
+        return answer;
+    }
+
+    private record ShutIn(Building.Job job, BlockPos at, int placed, boolean answer) {}
+    private ShutIn shutIn;
+
+    private boolean walledIn(net.minecraft.world.level.levelgen.structure.BoundingBox box, BlockPos at) {
+        boolean anySpot = false;
+        for (var side : Direction.Plane.HORIZONTAL) {
+            // The column of cells one step beyond this side.
+            int x0 = side == Direction.EAST ? box.maxX() + 1 : side == Direction.WEST ? box.minX() - 1 : box.minX();
+            int x1 = side == Direction.EAST ? box.maxX() + 1 : side == Direction.WEST ? box.minX() - 1 : box.maxX();
+            int z0 = side == Direction.SOUTH ? box.maxZ() + 1 : side == Direction.NORTH ? box.minZ() - 1 : box.minZ();
+            int z1 = side == Direction.SOUTH ? box.maxZ() + 1 : side == Direction.NORTH ? box.minZ() - 1 : box.maxZ();
+            BlockPos nearest = null;
+            for (var cell : BlockPos.betweenClosed(x0, box.minY() - 1, z0, x1, box.maxY(), z1))
+                if ((nearest == null || cell.distSqr(at) < nearest.distSqr(at)) && mob.level().hasChunkAt(cell)
+                    && standable(net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, cell))) nearest = cell.immutable();
+            if (nearest == null) continue;
+            anySpot = true;
+            var path = plan(nearest, 0);
+            if (path != null && path.canReach()) return false;
+        }
+        return anySpot;
+    }
+
     private static final int TOWER_MAX = 6;
 
-    // Picks where to tower up for a cell and the spare block to do it with; false if there is no spare block or spot.
-    private boolean startTower(BlockPos cell, double range) {
+    // Picks where to tower up for a cell and the spare blocks to do it with: null once it has, else why the cell stays out of reach.
+    private String startTower(BlockPos cell, double range, String why) {
         var level = (ServerLevel) mob.level();
-        BlockState filler = null;
-        float fastest = 0;
-        for (var stack : hands.getInventory()./*? if >=1.21.5 {*/ getNonEquipmentItems() /*?} else {*/ /*items*//*?}*/) {
-            if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem item)) continue;
-            var state = item.getBlock().defaultBlockState();
-            // A full, solid block the plan can spare, which the body can dig back up and keep.
-            if (!state.isCollisionShapeFullBlock(level, BlockPos.ZERO) || state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
-                || state.hasBlockEntity() || !hands.hasCorrectToolForDrops(state)) continue;
-            if (hands.getInventory().countItem(item) <= buildJob.needs(item) + TOWER_MAX) continue;
-            float speed = state.getDestroyProgress(hands, level, BlockPos.ZERO);
-            if (speed > fastest) { fastest = speed; filler = state; }
-        }
-        if (filler == null) return false;
         double eye = mob.getEyeHeight();
         var shape = mob.getDimensions(mob.getPose());
         int[] height = new int[1];
@@ -1651,13 +1694,27 @@ final class AgentActions {
         BlockPos base;
         // Search around a point below the cell so the ground under a tall tower is in range.
         try { base = standingSpot(cell.below(TOWER_MAX / 2), works, "below " + at(cell)); }
-        catch (RuntimeException none) { return false; }
+        catch (RuntimeException none) { return why; }
         works.test(Vec3.atBottomCenterOf(base));
+        BlockState filler = null;
+        float fastest = 0;
+        for (var stack : hands.getInventory()./*? if >=1.21.5 {*/ getNonEquipmentItems() /*?} else {*/ /*items*//*?}*/) {
+            if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem item)) continue;
+            var state = item.getBlock().defaultBlockState();
+            // A full, solid block the plan can spare, which the body can dig back up and keep.
+            if (!state.isCollisionShapeFullBlock(level, BlockPos.ZERO) || state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
+                || state.hasBlockEntity() || !hands.hasCorrectToolForDrops(state)) continue;
+            if (hands.getInventory().countItem(item) - buildJob.needs(item) < height[0]) continue;
+            float speed = state.getDestroyProgress(hands, level, BlockPos.ZERO);
+            if (speed > fastest) { fastest = speed; filler = state; }
+        }
+        if (filler == null) return "out of reach from the ground, so carry " + height[0] + " spare full block" + (height[0] == 1 ? "" : "s")
+            + " the plan doesn't use (dirt is best) for the build to pillar up on and dig back, or place steps up beside it, and build again";
         towerBase = base;
         towerFor = cell;
         towerTop = base.getY() + height[0];
         towerBlock = filler;
-        return true;
+        return null;
     }
 
     // Walks to the tower's spot, then pillars up with the spare block until the feet reach the top.
@@ -1917,6 +1974,12 @@ final class AgentActions {
         };
     }
 
+    /** Refuses a goal farther than one walk or flight goes; the code names the limit, a flight route's or navigation's. */
+    static String tooFar(boolean flight, int radius) {
+        return "target_outside_" + (radius == FlightRoute.RANGE ? "flight" : "navigation") + "_radius_" + radius + ": a " + (flight ? "flight" : "walk")
+            + " goes at most " + radius + " blocks, so go there in legs of up to " + radius + " blocks" + (flight ? " each" : ", each ending on ground you can stand on");
+    }
+
     // Why walking can't get there, and the closest the body can get.
     private String unreachable(String why, BlockPos goal, net.minecraft.world.level.pathfinder.Path path) {
         var from = path == null || path.getNodeCount() == 0 ? mob.blockPosition() : path.getEndNode().asBlockPos();
@@ -1925,10 +1988,12 @@ final class AgentActions {
         if (!(mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.GroundPathNavigation)) return text;
         // What a walk can't get past, which a player's eye on the terrain otherwise has to guess.
         int drop = dropAllowance();
-        return text + String.format(" (a walk steps up at most %d, climbs ladders, vines and scaffolding, %s and needs %d blocks of headroom)",
+        // The pathfinder lays a body out on whole blocks, so one over a block wide needs a way wider than itself.
+        int tall = net.minecraft.util.Mth.ceil(mob.getBbHeight()), wide = net.minecraft.util.Mth.floor(mob.getBbWidth() + 1);
+        return text + String.format(" (a walk steps up at most %d, climbs ladders, vines and scaffolding, %s and needs %d block%s of headroom%s)",
             net.minecraft.util.Mth.floor(Math.max(1, mob.maxUpStep())),
             drop >= mob.level().getHeight() ? "drops from any height" : "drops at most " + drop + (hands.mortal.getAsBoolean() ? " at your health, more onto slime, hay or honey or into water" : ""),
-            net.minecraft.util.Mth.ceil(mob.getBbHeight()));
+            tall, tall == 1 ? "" : "s", wide > 1 ? " and a way " + wide + " blocks wide" : "");
     }
 
     /** The controller planning a walk right now, whose body takes the drops it can afford. */

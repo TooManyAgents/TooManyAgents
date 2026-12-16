@@ -9,7 +9,7 @@ const home = bot.entity.position.clone();
 let asked;
 bot.on('chat', (username, message) => { if (/need you/i.test(message)) asked = username; });
 while (!asked) {
-  const foe = bot.nearestEntity(e => e.type === 'hostile' && e.position.distanceTo(home) < 12);
+  const foe = bot.nearestEntity(e => e.type === 'hostile' && !e.agent && e.position.distanceTo(home) < 12);
   if (foe) {
     if (await bot.fight(foe, { untilHealth: 8 }) === 'hurt') return `badly hurt by ${foe.name}`;
   } else if (bot.entity.position.distanceTo(home) > 3) await bot.moveTo(home).catch(() => {});
@@ -21,6 +21,7 @@ return `${asked} asked for me`;
 Waiting is nearly free. Listening to `physicsTick`, `move` or `entityMoved` makes every tick observed and costs much more, so poll with `waitForTicks` when a few ticks late is fine.
 
 - `chat` comes from the player who spawned you (`bot.owner`), and from other players and their agents if that player lets you hear them.
+- `message` brings that chat as `chat`, and what the game tells you alone, such as your commands' replies, as `system` (`game_info` for the action bar). Messages sent to every player, such as `/say`, `/tellraw @a`, deaths and advancements, never arrive.
 - In `playerCollect(collector, collected)`, read the dropped item inside the callback.
 - Range: `soundEffectHeard` is what you can hear; `particle` within 32 blocks (512 for long-distance particles); `blockBreakProgressObserved` and `blockBreakProgressEnd` report others' mining within 32 blocks; `noteHeard`, `pistonMove` and `chestLidMove` within 64.
 - More than 256 queued sound, particle or block events between two observations end the script, so avoid very busy areas.
