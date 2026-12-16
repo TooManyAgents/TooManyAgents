@@ -62,6 +62,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     private BodySettings.Mode seenCap, toldCap;
     private int seenTicks;
     private String toldSession;
+    // Whether this player's reflexes were on when this world's agents were last told. Saved with the world's records.
+    private volatile boolean reflexesTold = true;
     // The agent lists and nametags as last built, or null to build them when next read: once a client tick and after each saved change,
     // rather than copying every agent's BB view for each of the panels that read them every tick.
     private JsonArray listed, worldListed;
@@ -225,6 +227,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         projectRefs=obj(LocalState.read(LocalState.world(worldId).resolve("stations.json")),"projects").deepCopy();
         var saved=LocalState.read(records);
         otherPlayers=Listen.of(saved.has("otherPlayers") ? text(saved,"otherPlayers") : Listen.DEFAULT.id).id;
+        reflexesTold=!saved.has("reflexes") || flag(saved,"reflexes");
         // Invalid records are set aside like unreadable ones; their bodies then wait for the user's decision.
         // One invalid agent sets aside only its own record.
         if(saved.size()>0) try {
@@ -291,7 +294,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             int changed=0;
             for(var agent:agents.values()) {
                 if(agent.deleted() || !agent.settings.has("mode") || mode(agent,before)==mode(agent,cap)) continue;
-                notices.computeIfAbsent(agent.id,key -> new JsonObject()).add("settings",object("mode",mode(agent,cap).id));
+                playsWith(agent,"mode",mode(agent,cap).id);
+                playsWith(agent,"reflex",reflex(agent));
                 changed++;
             }
             if(changed==0) return;
@@ -299,6 +303,28 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 : "Your agents' game modes were lowered to " + cap.label + " to match yours. They go back up when yours does.");
             tellNotices();
         }
+    }
+    /**
+     * Client thread, each tick: once this player turned reflexes on or off since this world's agents were last told,
+     * even before the world was open, each world agent of theirs that can be hurt is told.
+     */
+    void ownerReflexes(boolean on) {
+        if(on==reflexesTold) return;
+        synchronized(this) {
+            if(!currentSession(loadedSession) || modeCap==null) return;
+            reflexesTold=on;
+            for(var agent:agents.values())
+                if(!agent.deleted() && agent.settings.has("mode") && mode(agent,modeCap).mortal) playsWith(agent,"reflex",reflex(agent));
+            save();
+            tellNotices();
+        }
+    }
+    /** Has an agent told what its player changed about how it plays, with the rest of what it is to be told. */
+    private void playsWith(Agent agent,String key,String value) {
+        var notice=notices.computeIfAbsent(agent.id,id -> new JsonObject());
+        var settings=notice.get("settings") instanceof JsonObject known ? known : new JsonObject();
+        settings.addProperty(key,value);
+        notice.add("settings",settings);
     }
     /** The game mode an agent plays with: the one chosen for it, lowered to cap. */
     private static BodySettings.Mode mode(Agent agent,BodySettings.Mode cap) { return BodySettings.mode(agent.settings).atMost(cap); }
@@ -315,7 +341,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(!TooManyAgentsClientSettings.get().reflexes()) shown.addProperty("reflex",BodySettings.REFLEXES_OFF);
         return shown;
     }
-    // What agents are to be told once BB is connected, by agent id: {text} with news and {settings: {mode}} with the mode it plays with.
+    // What agents are to be told once BB is connected, by agent id: {text} with news, and {settings: {mode, reflex}} with the
+    // game mode it now plays with, if that changed, and its reflex, if that changed or with the mode.
     private final Map<String,JsonObject> notices=new HashMap<>();
 
     /** Tells an agent that a pack it applied failed, starting its turn if it is idle so it can fix it. */
@@ -360,7 +387,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 "projectId",agent.projectId,"threadId",agent.threadId,"bbInstanceId",agent.bbInstanceId,"startNonce",agent.startNonce,"spawn",agent.spawn,"spawnPoint",agent.spawnPoint);
             rows.add(row);
         }
-        return LocalState.writeLater(records,object("worldId",loadedWorldId,"otherPlayers",otherPlayers,"agents",rows));
+        return LocalState.writeLater(records,object("worldId",loadedWorldId,"otherPlayers",otherPlayers,"reflexes",reflexesTold,"agents",rows));
     }
     @Override public synchronized String otherPlayers() { return currentSession(loadedSession) ? otherPlayers : null; }
     @Override public synchronized void setOtherPlayers(String level) {

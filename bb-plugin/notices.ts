@@ -17,6 +17,7 @@ function mob(settings: ObjectValue) {
 
 const GROUND = "What you see: the surface and what stands on it, and under it only the space you are in - the cave, tunnel or room around you, followed about 30 blocks through air and water, with its walls. Where you have been stays known while the world is open, through deaths too. The rest of the ground reads as solid stone: caves you have no way into and what is in them, lava, and ore none of your space touches. A search finds none of that. Stone you haven't dug to may be a drop, water or lava, under your feet too, and space you break into can take a few ticks to read as open.";
 const REFLEX = "Reflex: with no script of yours running, between scripts as well as between turns, your character stands still, and a zombie kills it in about eight seconds. So where you can be hurt it reacts by itself to a creature after it: by default it flees, hitting back only when cornered. bot.setReflex('fight') stands and fights; 'none' turns it off. It also acts while a script of yours only waits (smelting, sleeping a timer). A script that is doing something is stopped when a creature hurts you: its action fails with \"attacked: ...\", and what happens next is yours to decide. After any of this you may have moved.";
+const NO_REFLEXES = "No reflexes: the player who spawned you turned them off, so your character does nothing by itself. With no script of yours running, between scripts as well as between turns, or while a script of yours only waits, it stands still, takes every hit and doesn't eat, and a zombie kills it in about eight seconds. A script that is doing something isn't stopped when a creature hurts you either. Staying fed and alive is entirely up to you.";
 const ALIVE = "Staying alive is up to you, and you have everything it takes: you can see every creature near you, outrun most of them, and kill them with bot.fight. So deal with a threat - never carry on as if it weren't there, and never stand and take it. Falling gravel and sand bury you. Night and dark caves spawn hostile creatures. While you think, what is hurting you goes on hurting you. Dying is a setback, not a reason to stop or to wait for help: work out what killed you, and change what you do so it doesn't happen twice.";
 
 /**
@@ -34,7 +35,7 @@ function playing(settings: ObjectValue, spawner = "the player who spawned you", 
   return [
     mortal ? "On your own, this is an adventure you have to stay alive for: food, shelter, tools, defending yourself." : "On your own, this is gathering and making what you build with; nothing can hurt you.",
     ...(rules?.preventAgentXray !== false ? [GROUND] : []),
-    ...(mortal ? [REFLEX, ALIVE + (rules ? ` If you die, ${kept}, and you ${back}.` : "")] : []),
+    ...(mortal ? [settings.reflex === "off" ? NO_REFLEXES : REFLEX, ALIVE + (rules ? ` If you die, ${kept}, and you ${back}.` : "")] : []),
   ].join("\n\n");
 }
 
@@ -62,8 +63,15 @@ export function changes(before: ObjectValue, after: ObjectValue) {
   ];
 }
 
-/** The game mode a world agent now plays with, after its player's own changed: what was chosen for it, as far as theirs allows. */
-export function capped(settings: ObjectValue) {
+/**
+ * What a world agent's player changed about how it plays: the game mode it now plays with, after their own changed, or
+ * that they turned its reflexes off or back on.
+ */
+export function playsWith(settings: ObjectValue) {
+  if (settings.mode == null)
+    return settings.reflex === "off"
+      ? "The player turned your character's reflexes off: it no longer runs, fights back or eats by itself, even while a script of yours only waits, and a creature hurting you no longer stops a script. Staying fed and alive is now entirely up to you."
+      : `The player turned your character's reflexes back on, and its reflex is '${settings.reflex}' again.\n\n${REFLEX}`;
   const [label, what] = mode(settings).split(" - ");
   return `Your game mode is now ${label}${what ? `: ${what}` : ""}. An agent can't have more than the game mode of the player who spawned it, unless they're an operator, and gets back what they chose once theirs allows it.\n\n${playing(settings)}`;
 }

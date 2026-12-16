@@ -9,7 +9,7 @@ import { composerSuggestions } from "./composer.js";
 import { environmentFolder } from "./screens.js";
 import { remoteFiles } from "./remote-files.js";
 import { terminalScreens } from "./terminals.js";
-import { capped } from "./notices.js";
+import { playsWith } from "./notices.js";
 import {
   ApiError,
   MINECRAFT_VERSIONS,
@@ -271,9 +271,9 @@ export function registerGameApi(
         });
       case "agent.settings":
         return agents.settings(live(), requireAgent(), object(data.settings));
-      // News from the game, and in settings the game mode the agent now plays with, its player's own having changed.
+      // News from the game, and in settings what its player changed about how it plays: its game mode or its reflexes.
       case "agent.notice": {
-        const texts = [...(data.text ? [string(data.text, "text")] : []), ...(data.settings ? [capped(object(data.settings))] : [])];
+        const texts = [...(data.text ? [string(data.text, "text")] : []), ...(data.settings ? [playsWith(object(data.settings))] : [])];
         // What the agent must act on, like a pack of its that failed, starts its turn.
         return data.wake ? agents.notice(requireAgent(), texts, "queue-if-active") : agents.quietNotice(requireAgent(), texts);
       }

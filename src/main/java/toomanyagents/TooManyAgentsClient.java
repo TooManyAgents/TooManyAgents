@@ -460,6 +460,7 @@ public final class TooManyAgentsClient {
         if (agents != null) {
             agents.tick();
             agents.ownerCap(modeCap);
+            agents.ownerReflexes(TooManyAgentsClientSettings.get().reflexes());
         }
         if (!mc.isLocalServer()) remote.tick();
         String joined = joined();
