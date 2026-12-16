@@ -175,7 +175,7 @@ export function registerTmaCli(
       ...(station ? [`  Station: ${String(station.name)} (${String(station.id)})`] : []),
       ...(agent.minecraftAccess
         ? [`  Behavior: ${String(settings.behavior ?? "stand")}`,
-          `  Reflex: ${settings.reflex === "off" ? "off, as its player turned reflexes off" : String(settings.reflex ?? "flee")}`,
+          ...(settings.reflex === "off" ? [] : [`  Reflex: ${String(settings.reflex ?? "flee")}`]),
           ...(settings.idleScript ? [`  Idle script: ${String(settings.idleScript)}${idle ? ` (${idle.status})` : ""}`,
             ...(idle?.logs.length ? ["  Its last logs:", ...idle.logs.map((line) => `    ${line}`)] : [])] : []),
           `  Game mode: ${String(settings.mode ?? "survival")}`]
