@@ -120,16 +120,11 @@ final class AmbientBehavior {
     }
 
     /**
-     * What the reflex did, or what the body ate by itself, for the body's agent to be told once: it would otherwise find
-     * itself elsewhere, hurt or short of food, with no idea why. A reflex is told once the creature has left it alone for
-     * two seconds, so a long chase is one report however often it broke off.
+     * What the reflex did, for the body's agent to be told once: it would otherwise find itself elsewhere or hurt with no
+     * idea why. A reflex is told once the creature has left it alone for two seconds, so a long chase is one report
+     * however often it broke off.
      */
     String takeReport() {
-        if (ate != null) {
-            var told = "Between your scripts your character ate 1 " + ate + " from your inventory by itself, because it was " + (hungry ? "too hungry to heal." : "hungry and hurt.");
-            ate = null;
-            return told;
-        }
         if (calmSince < 0 || reacting || mob.tickCount - calmSince < 40) return null;
         calmSince = -1;
         var at = mob.blockPosition();
@@ -158,57 +153,15 @@ final class AmbientBehavior {
         return sum[0];
     }
 
-    private boolean eating, hungry;
-    private int swapped = -1;
-    // What it is eating, and what it ate, for its agent to be told once: it may have been keeping that food.
-    private String meal, ate;
-    /**
-     * Keeps itself fed while nothing else has its hands: too hungry to heal, or hungry and hurt, it eats the most
-     * filling plain food it carries, then takes back what it held. True while eating.
-     */
-    boolean eat(AgentHands hands) {
-        try {
-            if (eating) {
-                if (hands.consumptionStatus().equals("using")) return true;
-                stopEating(hands);
-                return false;
-            }
-            int food = hands.getFoodData().getFoodLevel();
-            if (food > 14 && !(food < 18 && mob.getHealth() < mob.getMaxHealth())) return false;
-            int best = -1, most = 0;
-            for (int slot = 0; slot < 36; slot++) {
-                var item = hands.getInventory().getItem(slot);
-                var properties = /*? if >=26.3 {*/ item.get(net.minecraft.core.component.DataComponents.FOOD) /*?} else {*/ /*item.getFoodProperties(hands)*//*?}*/;
-                // Nothing that poisons or sickens.
-                //? if >=26.3 {
-                var consumable = item.get(net.minecraft.core.component.DataComponents.CONSUMABLE);
-                boolean effects = consumable != null && consumable.onConsumeEffects().stream()
-                    .anyMatch(effect -> effect instanceof net.minecraft.world.item.consume_effects.ApplyStatusEffectsConsumeEffect);
-                //?} else
-                //boolean effects = properties != null && !properties.effects().isEmpty();
-                if (properties == null || effects || properties.nutrition() <= most) continue;
-                most = properties.nutrition();
-                best = slot;
-            }
-            if (best < 0) return false;
-            hungry = food <= 14;
-            meal = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(hands.getInventory().getItem(best).getItem()).getPath();
-            if (best != Compat.selectedSlot(hands.getInventory())) { hands.equip(best, "mainhand"); swapped = best; }
-            hands.beginConsume();
-            return eating = true;
-        } catch (RuntimeException busy) { eating = false; return false; }
-    }
-
-    /** Hands a script the body's hands back: a meal under way is dropped, and what was held returns to hand. */
-    void stopEating(AgentHands hands) {
-        if (!eating && swapped < 0) return;
-        try {
-            if (eating && hands.consumptionStatus().equals("completed")) ate = meal;
-            if (eating && hands.consumptionStatus().equals("using")) hands.cancelUse();
-            if (swapped >= 0) hands.equip(swapped, "mainhand");
-        } catch (RuntimeException busy) { }
-        eating = false;
-        swapped = -1;
+    // Whether its agent was told it is hungry, until its food is back to 18.
+    private boolean toldHungry;
+    /** Once its character is too hungry to heal, or hungry and hurt, its agent is told to eat, once: it doesn't eat by itself. */
+    String hunger(AgentHands hands) {
+        int food = hands.getFoodData().getFoodLevel();
+        if (food >= 18) toldHungry = false;
+        if (toldHungry || food > 14 && !(food < 18 && mob.getHealth() < mob.getMaxHealth())) return null;
+        toldHungry = true;
+        return String.format("You are hungry (food %d of 20, health %.0f of %.0f). Eat something.", food, mob.getHealth(), mob.getMaxHealth());
     }
 
     /** The nearest creature within 16 blocks that targets this body, or hurt it in the last five seconds. Never a player or an agent. */
@@ -268,7 +221,7 @@ final class AmbientBehavior {
         if (hands.canReach(threat)) {
             GameAccess.stopFollowingMotion(mob);
             mob.getLookControl().tick();
-            // Busy hands, as while eating, simply don't swing this tick.
+            // Busy hands simply don't swing this tick.
             try { if (hands.attackTarget(threat, false).get("damaged").getAsBoolean()) Compat.swing(mob, net.minecraft.world.InteractionHand.MAIN_HAND); }
             catch (RuntimeException busy) { }
             return;

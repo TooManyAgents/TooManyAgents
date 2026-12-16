@@ -274,8 +274,8 @@ export function registerGameApi(
       // News from the game, and in settings what its player changed about how it plays: its game mode or its reflexes.
       case "agent.notice": {
         const texts = [...(data.text ? [string(data.text, "text")] : []), ...(data.settings ? [playsWith(object(data.settings))] : [])];
-        // What the agent must act on, like a pack of its that failed, starts its turn.
-        return data.wake ? agents.notice(requireAgent(), texts, "queue-if-active") : agents.quietNotice(requireAgent(), texts);
+        // What the agent must act on now, as being hurt or a pack of its that failed, joins its running turn or starts one.
+        return data.wake ? agents.notice(requireAgent(), texts, "steer-if-supported") : agents.quietNotice(requireAgent(), texts);
       }
       // Sends a failed turn again: its message if the agent never got it, otherwise a request to carry on.
       case "agent.retry":

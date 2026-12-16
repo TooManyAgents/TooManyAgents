@@ -372,7 +372,10 @@ export function minecraftAgents(
     return sent;
   }
 
-  /** Tells an agent what happened to it in the game, as its own message; an idle agent starts a turn. */
+  /**
+   * Tells an agent what happened to it in the game, as its own message: an idle agent starts a turn, and a working one
+   * hears it in its running turn (steer-if-supported) or after it (queue-if-active).
+   */
   function notice(agent: Agent, texts: string[], mode: "steer-if-supported" | "queue-if-active"): Promise<void> {
     if (!agent.threadId || !texts.length) return Promise.resolve();
     return inOrder(agent, async () => {

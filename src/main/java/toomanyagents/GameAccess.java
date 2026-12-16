@@ -100,8 +100,8 @@ final class GameAccess {
      * player). reply: that agent answering the addressed agent's own mention of it.
      */
     record Speaker(UUID player, String name, String agent, boolean reply) {}
-    /** from is null when the world itself tells an agent what happened to its body. */
-    interface Told { void accept(String agentId, Speaker from, String text); }
+    /** from is null when the world itself tells an agent what happened to its body; wake has it act on it now. */
+    interface Told { void accept(String agentId, Speaker from, String text, boolean wake); }
     /** A player's agent service, as the world reaches it: their records and agent states, and where to report their bodies. */
     static final class Owner {
         final Supplier<BodyRecords> records;
@@ -2380,12 +2380,10 @@ final class GameAccess {
                         // Only a finished turn read after the latest physical work ends the hold.
                         if (state.finishedAt() > controller.heldSince()) controller.releaseBehavior();
                         boolean defends = state.minecraftAccess() && mortal(mob);
-                        if (controller.scripted()) controller.ambient.stopEating(controller.hands);
                         var done = controller.ambient.takeReport();
-                        if (done != null) {
-                            var whose = ownerId(mob) == null ? null : owner(ownerId(mob));
-                            if (whose != null) whose.told.accept(agent, null, done);
-                        }
+                        if (done != null) tell(mob, agent, done, false);
+                        var hungry = defends ? controller.ambient.hunger(controller.hands) : null;
+                        if (hungry != null) tell(mob, agent, hungry, true);
                         AgentEdits.as(controller.hands, state.active(), () -> {
                             if (defends) controller.interruptWhenAttacked(state.reflex());
                             controller.tick(state.minecraftAccess());
@@ -2462,6 +2460,12 @@ final class GameAccess {
         }));
     }
 
+    /** Server thread: tells a body's agent what happened to its character; wake has it act on it now. */
+    private void tell(Mob mob, String agent, String text, boolean wake) {
+        var whose = ownerId(mob) == null ? null : owner(ownerId(mob));
+        if (whose != null) whose.told.accept(agent, null, text, wake);
+    }
+
     /** Physical actions take precedence; otherwise run the current activity's behavior. */
     private void idle(MinecraftServer current, Mob mob, AgentActions controller) {
         if (controller.ambient.failed) { stopFollowingMotion(mob); return; }
@@ -2471,8 +2475,6 @@ final class GameAccess {
             boolean worldAgent = agentState(mob).minecraftAccess();
             String reflex = agentState(mob).reflex();
             if (worldAgent && mortal(mob) && controller.ambient.react(reflex, controller.hands, false)) return;
-            // With its player's reflexes off it doesn't feed itself either.
-            if (worldAgent && mortal(mob) && !reflex.equals(BodySettings.REFLEXES_OFF) && controller.ambient.eat(controller.hands)) return;
             // Held for its turn between scripts, a body stays put, hovering if a script left it flying, else it falls
             // and keeps its head up in deep water below.
             if (worldAgent && controller.behaviorHeld()) {
@@ -3212,7 +3214,7 @@ final class GameAccess {
                 // The mod's own character looks like no creature.
                 + (BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).getNamespace().equals("too_many_agents") ? ""
                     : " that looks like any other " + mob.getType().getDescription().getString().toLowerCase(java.util.Locale.ROOT))
-                + ", so it drops no creature loot. An entity with entity.agent set is an agent.");
+                + ", so it drops no creature loot. An entity with entity.agent set is an agent.", false);
         // A script of the turn's own hears of it as it ends.
         if (!(byMob.get(mob) instanceof AgentActions controller && controller.turnScripted()) && "working".equals(agentState(mob).activity()))
             unheard.put(mob.getUUID(), new Unheard(told, System.currentTimeMillis()));
@@ -3334,7 +3336,7 @@ final class GameAccess {
             if (actor.equals(ownerId)) throw error("own_agent");
             // The speaker's client explains a refusal.
             if (listens(ownerId, actor) != Listen.DIRECT) return false;
-            owner.told.accept(agentId, new Speaker(actor, speaker.getScoreboardName(), "", false), text);
+            owner.told.accept(agentId, new Speaker(actor, speaker.getScoreboardName(), "", false), text, false);
             return true;
         });
     }
@@ -3503,7 +3505,7 @@ final class GameAccess {
         chat(speaker, "@" + name + " " + text);
         if (answers) owed.remove(toAgent + ">" + fromAgent);
         else owed.put(fromAgent + ">" + toAgent, now);
-        owner.told.accept(toAgent, new Speaker(from, speaker.getName().getString(), fromAgent, answers), text);
+        owner.told.accept(toAgent, new Speaker(from, speaker.getName().getString(), fromAgent, answers), text, false);
     }
 
     // A line a player could send in chat: 1 to 256 characters, with no control characters or formatting codes.

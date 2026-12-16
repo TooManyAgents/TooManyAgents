@@ -174,7 +174,7 @@ public final class TooManyAgentsClient {
         remote = new RemoteWorld((id, body) -> { if (agents != null) agents.bodyObserved(id, body, currentSession()); },
             (body, died) -> { if (agents != null) agents.bodyLost(body, died); },
             tags -> { if (agents != null) agents.otherAgents(tags); },
-            (agentId, from, text) -> { if (agents != null) agents.told(agentId, from, text); });
+            (agentId, from, text, wake) -> { if (agents != null) agents.told(agentId, from, text, wake); });
         controls = new ClientControls(modBus, () -> agents);
         modBus.addListener(this::setup);
         Contained.listen(ServerTickEvent.Post.class, this::serverSnapshot);
@@ -191,7 +191,7 @@ public final class TooManyAgentsClient {
                 if (KubePacks.installed()) untold.addAll(KubePacks.untold(server));
                 for (var told : untold) {
                     AgentReplies.line(told.line());
-                    if (agents != null && !told.agent().isBlank()) agents.packNotice(told.agent(), told.text());
+                    if (agents != null && !told.agent().isBlank()) agents.wakingNotice(told.agent(), told.text());
                 }
             });
         });

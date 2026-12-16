@@ -350,8 +350,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     // game mode it now plays with, if that changed, and its reflexes, if they changed or with the mode.
     private final Map<String,JsonObject> notices=new HashMap<>();
 
-    /** Tells an agent that a pack it applied failed, starting its turn if it is idle so it can fix it. */
-    synchronized void packNotice(String id,String text) {
+    /** Tells an agent what it must act on now, as a pack of its that failed: into its running turn, or starting one. */
+    synchronized void wakingNotice(String id,String text) {
         notices.computeIfAbsent(id,key -> new JsonObject()).addProperty("wake",true);
         notice(id,text);
     }
@@ -990,9 +990,9 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
      * waits its turn: only the owner, and the owner's own agents, steer a working agent. An agent's carries its id, so it can be answered; its turn's
      * reply is for this player, as ever, so it isn't said in chat.
      */
-    void told(String id,GameAccess.Speaker from,String text) {
+    void told(String id,GameAccess.Speaker from,String text,boolean wake) {
         if(text.isBlank() || text.length()>256 || text.codePoints().anyMatch(c -> c<32 || c==127 || c==167)) return;
-        if(from==null) { notice(id,text); return; }
+        if(from==null) { if(wake) wakingNotice(id,text); else notice(id,text); return; }
         boolean agent=from.agent().matches("[0-9a-f-]{36}");
         boolean own, answers;
         synchronized(this) {
