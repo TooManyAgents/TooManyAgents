@@ -169,7 +169,6 @@ public final class BbSetup {
                     status = pluginStatus();
                 }
                 if (status != null && version().equals(text(status, "pluginVersion"))) { connect(status, ""); return; }
-                installFailed = true;
                 installPlugin(plugin, status, installed);
             }
         } catch (Components.UpdateRequired newer) {
@@ -310,6 +309,8 @@ public final class BbSetup {
                 // A running plugin knows whether a game in another installation is using it.
                 generation = text(request("/api/v1/plugins/tma/http/v1/setup/prepare", new JsonObject()), "generation");
             }
+            // A refusal above changed nothing, so that is tried again by itself. From here it is the player's to retry.
+            installFailed = true;
             String replacedRoot = plugin == null ? "" : text(plugin, "rootDir");
             // An installation that failed left its release behind.
             pruneReleases(replacedRoot);
