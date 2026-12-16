@@ -169,6 +169,8 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     start?: (active: Active) => Promise<object>; verify?: () => void; cleanup?: (active: Active) => void;
   };
   function nativeAction({ kind, noun, aborted, failed, start, verify, cleanup }: NativeAction) {
+    // Before it touches what the running script is doing.
+    noLook('act');
     const previous = running[kind];
     cancel(previous);
     const active: Active = { id: null, terminal: false, cancelRequested: false, control: null, done: Promise.resolve() };
@@ -207,6 +209,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     return active.done;
   }
   const stopDigging: Bot['stopDigging'] = () => {
+    noLook('act');
     const active = running.mine;
     if (!active || active.terminal || active.stopTracked) return;
     active.stopTracked = true; cancel(active);
@@ -339,6 +342,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   };
   const activateItem: Bot['activateItem'] = (offhand = false) => { control({ type: 'use', offhand: !!offhand }); };
   const deactivateItem: Bot['deactivateItem'] = () => {
+    noLook('act');
     const active = running.consume;
     if (!active || active.terminal) { control({ type: 'release' }); return; }
     cancel(active);
@@ -356,6 +360,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
   function moveTo(destination: Vec3 | null, type: 'walk' | 'approach' | 'creative_fly', extra = {}) {
     let position;
     try {
+      noLook('act');
       ready(); position = destination === null ? undefined : vector(destination, 'movement destination');
       need(!activeMovement, 'MovementAlreadyRunning', 'Await or stop the current movement first');
     } catch (error) { return Promise.reject(error); }
@@ -412,6 +417,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     return { status: reply.status, path: reply.path.map(cell), end: cell(reply.end), distance: reply.distance };
   };
   const stopMoving: Bot['stopMoving'] = async () => {
+    noLook('act');
     ready();
     const active = activeMovement;
     if (active) active.stopRequested = true;
