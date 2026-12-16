@@ -9,6 +9,7 @@ import type { MinecraftAgents } from './agents.js';
 import { ApiError, object, describe, working, type Agent, type ObjectValue, type Session } from './protocol.js';
 import { closeSpare, openContext, type ScriptContext } from './scripting/runner.mjs';
 import { environmentFolder } from './screens.js';
+import { explain } from './notices.js';
 import { saveImage } from './images.js';
 import { hostPath, isAbsolutePath, pathStyle, relativeInside } from './paths.js';
 import { encodeItemTransport, decodeItemTransport } from './scripting/item-transport.mjs';
@@ -231,8 +232,9 @@ const WORLD_GONE = new Set(['world_disconnected', 'world_session_changed', 'loca
 const CHARACTER_GONE = new Set(['character_dead', 'character_unloaded', 'character_missing_or_unloaded', 'script_no_longer_controls_character', ...WORLD_GONE]);
 const goneCode = (error: unknown) => error instanceof ApiError
   ? [error.nativeCode, error.code].find(code => code !== undefined && CHARACTER_GONE.has(code)) : undefined;
-// The game's code for a script it ended for its player's Stop, which reaches the game before the plugin hears of it.
-const interrupted = (error: unknown) => error instanceof ApiError && error.nativeCode === 'interrupted';
+// The game's word for a script it ended for its player's Stop, which reaches the game before the plugin hears of it:
+// the code of its stream's end, or the message of a call it refused.
+const interrupted = (error: unknown) => error instanceof ApiError && (error.nativeCode === 'interrupted' || error.message === explain('interrupted'));
 
 // How long a call waits on its script: under BB's 5 minutes for any one tool call, which also stops the script.
 const WAIT_MS = 4 * 60_000;
@@ -1170,13 +1172,11 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       if (!unread() || !run.report) return;
       // Nobody to tell: its world or the plugin went away, or its own agent stopped it.
       if (stopping.signal.aborted || run.report.worldGone || run.stopped === 'agent') { runs.delete(key); return; }
-      if (run.stopped === 'player') {
-        runs.delete(key);
-        return await agents.quietNotice(run.agent, [run.report.said], true);
-      }
-      if (working((await bb.sdk.threads.get({ threadId: run.agent.threadId })).status) || !unread()) return;
+      if (run.stopped !== 'player' && (working((await bb.sdk.threads.get({ threadId: run.agent.threadId })).status) || !unread())) return;
       runs.delete(key);
-      await agents.notice(run.agent, [run.report.said], 'queue-if-active');
+      // Its player's Stop may have come while that was looked up.
+      if (run.stopped === 'player') await agents.quietNotice(run.agent, [run.report.said], true);
+      else await agents.notice(run.agent, [run.report.said], 'queue-if-active');
     } catch (error) { bb.log.warn(`Could not tell agent ${run.agent.agentId} its script ended: ${describe(error)}`); }
   }
 
