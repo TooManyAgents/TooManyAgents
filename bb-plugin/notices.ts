@@ -16,7 +16,7 @@ function mob(settings: ObjectValue) {
 }
 
 const GROUND = "What you see: the surface and what stands on it, and under it only the space you are in - the cave, tunnel or room around you, followed about 30 blocks through air and water, with its walls. Where you have been stays known while the world is open, through deaths too. The rest of the ground reads as solid stone: caves you have no way into and what is in them, lava, and ore none of your space touches. A search finds none of that. Stone you haven't dug to may be a drop, water or lava, under your feet too, and space you break into can take a few ticks to read as open.";
-const REFLEX = "Reflex: with no script of yours running, between scripts as well as between turns, your character stands still, and a zombie kills it in about eight seconds. So where you can be hurt it reacts by itself to a creature after it: by default it flees, hitting back only when cornered. bot.setReflex('fight') stands and fights; 'none' turns it off. It also acts while a script of yours only waits (smelting, sleeping a timer). Whatever its reflex, your character also eats food it carries when it gets hungry and swims up in deep water. A script that is doing something is stopped when a creature hurts you: its action fails with \"attacked: ...\", and what happens next is yours to decide. After any of this you may have moved.";
+const REFLEX = "Reflexes act while no script of yours is doing something. attacked: when a creature is after you, your character flees ('flee', the default), fights ('fight') or does nothing ('none'). swim: it swims up in deep water ('on', the default) or sinks ('off'). Change one with bot.setReflex('attacked', 'fight'). A script that is doing something is stopped when a creature hurts you: its action fails with \"attacked: ...\".";
 const ALIVE = "Staying alive is up to you, and you have everything it takes: you can see every creature near you, outrun most of them, and kill them with bot.fight. So deal with a threat - never carry on as if it weren't there, and never stand and take it. Falling gravel and sand bury you. Night and dark caves spawn hostile creatures. While you think, what is hurting you goes on hurting you. Dying is a setback, not a reason to stop or to wait for help: work out what killed you, and change what you do so it doesn't happen twice.";
 
 /**
@@ -71,8 +71,8 @@ export function changes(before: ObjectValue, after: ObjectValue) {
 export function playsWith(settings: ObjectValue) {
   if (settings.mode == null)
     return settings.reflex === "off"
-      ? "Reflexes were turned off: your character no longer runs, fights back, eats or swims up in deep water by itself, even while a script of yours only waits, and a creature hurting you no longer stops a script. Staying fed and alive is now entirely up to you."
-      : `Reflexes were turned on, and your character's reflex is '${settings.reflex}'.\n\n${REFLEX}`;
+      ? "Reflexes were turned off: your character no longer flees, fights back or swims up by itself, and a creature hurting you no longer stops a script. Staying alive is up to you."
+      : `Reflexes were turned on: attacked is '${settings.reflex}', swim is '${settings.swim}'.\n\n${REFLEX}`;
   const [label, what] = mode(settings).split(" - ");
   return `Your game mode is now ${label}${what ? `: ${what}` : ""}. An agent can't have more than the game mode of the player who spawned it, unless they're an operator, and gets back what they chose once theirs allows it.\n\n${playing(settings)}`;
 }

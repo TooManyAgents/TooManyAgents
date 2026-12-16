@@ -54,7 +54,7 @@ export interface BodyAPI {
   waitForTicks(ticks: number): Promise<void>;
   /** how your character moves between turns (see Between turns); default 'stand'; 'follow' follows the player who spawned you @core */
   setBehavior(behavior: 'stand' | 'wander' | 'follow'): Promise<void>;
-  /** see Reflexes; defaults 'flee' and 'on'; kept until you change them; refused with reflexes_off while reflexes are off @core */
+  /** see Reflexes; defaults 'flee' and 'on' @core */
   setReflex(slot: 'attacked', value: 'flee' | 'fight' | 'none'): Promise<void>;
   /** @core */
   setReflex(slot: 'swim', value: 'on' | 'off'): Promise<void>;

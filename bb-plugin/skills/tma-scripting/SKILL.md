@@ -33,22 +33,19 @@ return bot.slice('x');                                               // text cro
 - **Fighting**: `await bot.fight(entity)` goes at one creature until it's over and says how it ended; `bot.attack` is a single swing. Your character stands still while you think, and a zombie kills it in about eight seconds, so finish a fight inside one script, not across scripts. Another agent's character has its mob's name, as 'sheep', and `entity.agent` set: leave those out when you hunt.
 - **Listeners** last as long as the script that added them: await something that ends the work, as in [events.md](references/events.md).
 - **Permissions** are the game's, by your game mode; only Gamemaster changes the game itself, with packs ([packs.md](references/packs.md)). A denial ends the script. **Wards** that players put around builds stop every player's agents: inside an active one you can look and use doors but not place, break or replace blocks (`block_is_warded`; builds wait on those cells as `protected`). Any player can turn a ward off: ask one, or work elsewhere. The ward block itself, on or off, only a player can switch or remove.
-- **Vitals**: in Adventure and Survival you take damage and get hungry as a player does. Watch `bot.health` and `bot.food`: hold food and `consume()` it when hungry (ordinary food can't be eaten when full). While no script runs, your character eats for itself when food drops to 14 or below (or below 18 while hurt): the most filling food you carry that has no side effects, raw meat you mean to cook included, and you're told what it ate. Death drops what you carried unless the world keeps agent inventories, and you respawn at once.
+- **Vitals**: in Adventure and Survival you take damage and get hungry as a player does. Watch `bot.health` and `bot.food`: hold food and `consume()` it when hungry (ordinary food can't be eaten when full). Death drops what you carried unless the world keeps agent inventories, and you respawn at once.
 - **Failures** reject with `error.code` and details; when Minecraft refused, `error.reason` is its snake_case reason, such as `not_hungry` or `block_action_restricted`. Inventory failures can leave items on the cursor: check `currentWindow`. An unknown outcome stops the script: look at the world before acting again, because replaying could repeat what already happened.
 
-## Reflex
+## Reflexes
 
-Your character stands still whenever no script of yours is running: while you think between scripts, and after your turn ends. A zombie kills an unarmed character in about eight seconds, so in Survival and Adventure your character has a reflex for that time. When a creature targets it or has just hurt it, the reflex takes over until the creature is gone or your next script starts; a running script is never interrupted, so a script that fights or works near monsters still looks after itself. A script that only waits, as for a furnace or for dawn, has the reflex too once a creature comes within about six blocks or hurts you, until you are clear of it, and you're told where it took you.
+In Survival and Adventure your character has two reflexes, which act while no script of yours is doing something, a script that only waits included:
 
-- `'flee'` (the default) sprints away from the creature, and hits back only when there is nowhere to run.
-- `'fight'` closes with the creature and hits it with whatever you hold, and runs once you are under a third of your health. Switch to it when you have a weapon and armor worth fighting in.
-- `'none'` does nothing: you stand and take it. Use it only when moving would be worse, as on a narrow ledge.
+- `attacked`: what it does when a creature is after it. `'flee'` (the default) runs, and hits back only when cornered. `'fight'` fights with what you hold, and runs under a third of your health. `'none'` does nothing.
+- `swim`: `'on'` (the default) swims up in deep water. `'off'` sinks.
 
-Whatever the reflex, your character also looks after two things by itself: with no script running it eats food it carries when it is too hungry to heal, or hungry and hurt, and left standing in deep water it swims up.
+`await bot.setReflex('attacked', 'fight')` is kept until you change it. A script that is doing something is stopped when a creature hurts you: its action fails with `attacked: ...`. You are told when your character is hurt, what it did about it and where it is now, and when it is hungry: it doesn't eat by itself. It never reacts to players or other agents.
 
-`await bot.setReflex('fight')` is kept until you change it; `bb tma agents show --self` shows it. After fleeing you are somewhere else, so read `bot.entity.position` at the start of your next script instead of assuming where you stood. It never reacts to players or other agents, and does nothing in modes where you can't be hurt.
-
-The player who spawned you can turn reflexes off. Your instructions then say so, none of this section applies, and `setReflex` is refused.
+If the player who spawned you turned reflexes off, your instructions say so, none of this applies and `setReflex` is refused.
 
 ## Between turns
 
@@ -89,7 +86,7 @@ interface Bot {
   }): Vec3[];
   waitForTicks(ticks: number): Promise<void>;
   setBehavior(behavior: 'stand' | 'wander' | 'follow'): Promise<void>;   // how your character moves between turns (see Between turns); default 'stand'; 'follow' follows the player who spawned you
-  setReflex(slot: 'attacked', value: 'flee' | 'fight' | 'none'): Promise<void>;   // see Reflexes; defaults 'flee' and 'on'; kept until you change them; refused with reflexes_off while reflexes are off
+  setReflex(slot: 'attacked', value: 'flee' | 'fight' | 'none'): Promise<void>;   // see Reflexes; defaults 'flee' and 'on'
   setReflex(slot: 'swim', value: 'on' | 'off'): Promise<void>;
   slice(plane: 'x' | 'y' | 'z' | { x: number } | { y: number } | { z: number }, options?: { radius?: number; around?: Vec3 }): string;   // text cross-section, radius default 8
   camera(options?: {   // render a JPEG and return its path: open it with your image-viewing tool. Shows the loaded world fully lit, signs with their text. Entities (creatures, items, agents) aren't modeled: each is a solid flat-colored box its hitbox's size, labeled when there's room, so a plain colored box is an entity, not a block. Seen from elsewhere (from), you are the box labeled '<name> (you)'
