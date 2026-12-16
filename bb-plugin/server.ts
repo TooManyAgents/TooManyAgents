@@ -126,6 +126,12 @@ async function bbDefaults(bb: BbPluginApi) {
     await bb.sdk.system.updateGeneralSettings({ ...generalSettings, allowFastServiceTier: false });
     await bb.storage.kv.set("fastTiersOff", true);
   }
+  // The game sets BB up, so BB's first-run setup guide starts done. Only once, so it can be replayed from BB's settings.
+  if (!await bb.storage.kv.get<boolean>("setupGuideDone")) {
+    const { generalSettings } = await bb.sdk.system.config();
+    if (!generalSettings.onboardingCompletedAt) await bb.sdk.system.updateGeneralSettings({ ...generalSettings, onboardingCompletedAt: new Date().toISOString() });
+    await bb.storage.kv.set("setupGuideDone", true);
+  }
   // The game shows what needs the player, so BB's desktop and phone notifications start off. Only once, so they can be turned back on in BB.
   if (await bb.storage.kv.get<boolean>("notificationsOff")) return;
   await bb.sdk.plugins.disable({ pluginId: "push-notifications" });
