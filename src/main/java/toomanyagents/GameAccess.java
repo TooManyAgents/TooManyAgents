@@ -2379,7 +2379,7 @@ final class GameAccess {
                         // Only a finished turn read after the latest physical work ends the hold.
                         if (state.finishedAt() > controller.heldSince()) controller.releaseBehavior();
                         boolean defends = state.minecraftAccess() && mortal(mob);
-                        // With its player's reflexes off, a body left alone doesn't dig itself out or swim up either.
+                        // With its player's reflexes off, a body left alone doesn't swim up either.
                         boolean reflexes = !state.reflex().equals(BodySettings.REFLEXES_OFF);
                         if (controller.scripted()) controller.ambient.stopEating(controller.hands);
                         var done = controller.ambient.takeReport();
@@ -2388,10 +2388,7 @@ final class GameAccess {
                             if (whose != null) whose.told.accept(agent, null, done);
                         }
                         AgentEdits.as(controller.hands, state.active(), () -> {
-                            if (defends) {
-                                if (reflexes) controller.ambient.unbury();
-                                controller.interruptWhenAttacked(state.reflex());
-                            }
+                            if (defends) controller.interruptWhenAttacked(state.reflex());
                             controller.tick(state.minecraftAccess());
                         });
                         if (!wasBusy && !controller.drivesBody()) idle(current,mob,controller);
