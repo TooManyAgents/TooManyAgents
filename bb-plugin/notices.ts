@@ -70,7 +70,7 @@ export function changes(before: ObjectValue, after: ObjectValue) {
 export function playsWith(settings: ObjectValue) {
   if (settings.mode == null)
     return settings.reflex === "off"
-      ? "The player turned your character's reflexes off: it no longer runs, fights back, eats, swims up in deep water or digs out from under fallen gravel by itself, even while a script of yours only waits, and a creature hurting you no longer stops a script. Staying fed and alive is now entirely up to you."
+      ? "The player turned your character's reflexes off: it no longer runs, fights back, eats, swims up in deep water or digs out from under fallen gravel or sand by itself, even while a script of yours only waits, and a creature hurting you no longer stops a script. Staying fed and alive is now entirely up to you."
       : `The player turned your character's reflexes on, and its reflex is '${settings.reflex}'.\n\n${REFLEX}`;
   const [label, what] = mode(settings).split(" - ");
   return `Your game mode is now ${label}${what ? `: ${what}` : ""}. An agent can't have more than the game mode of the player who spawned it, unless they're an operator, and gets back what they chose once theirs allows it.\n\n${playing(settings)}`;
