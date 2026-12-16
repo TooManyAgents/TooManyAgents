@@ -65,6 +65,8 @@ public final class BbSetup {
     /** A download that failed is only tried again when the player asks, or when Minecraft next starts. */
     private boolean downloadFailed;
     private boolean consentFailed;
+    /** BB's packages were installed afresh since BB last started. */
+    private boolean reinstalled;
     private Connection connection;
     private volatile boolean installing;
     private volatile AgentService agents;
@@ -137,7 +139,8 @@ public final class BbSetup {
                 // This release's runtime is installed, which an older release must not replace.
                 Components.installed(BbServer.HOME, Downloads.Part.AGENTS, version(), BbRuntime.pins().id());
                 publish(message, false, true);
-                bb = BbServer.ensure();
+                bb = start(explicit);
+                reinstalled = false;
                 worker.execute(this::prune);
             }
             if (development()) { connectDevelopment(); return; }
@@ -178,6 +181,31 @@ public final class BbSetup {
             action = Action.RETRY;
             publish(reason(failure), false, false);
         }
+    }
+
+    /**
+     * Starts BB. An installation can look whole and still fail to start, with one of its packages damaged, so when the
+     * player tries again BB's packages are installed afresh, once until BB starts again.
+     */
+    private BbServer.Running start(boolean explicit) throws Exception {
+        try { return BbServer.ensure(); }
+        catch (Components.UpdateRequired newer) { throw newer; }
+        catch (Exception failure) {
+            if (!explicit || reinstalled) throw failure;
+            reinstalled = true;
+            // The installed copy stays unless the fresh one is complete. If none can be made, the start's reason stands.
+            try { BbRuntime.reinstallBb(BbServer.HOME, this::progress); }
+            catch (IOException | RuntimeException unhelpful) {
+                System.getLogger(BbSetup.class.getName()).log(System.Logger.Level.WARNING, "Could not reinstall BB", unhelpful);
+                throw failure;
+            }
+            publish("Starting BB…", false, true);
+            return BbServer.ensure();
+        }
+    }
+
+    private void progress(Downloads.Step step) {
+        view = new View(step.message(), "", false, true, Action.NONE, Phase.valueOf(step.stage().name()), step.percent());
     }
 
     /** Clears what this game's runtime replaced, once BB runs from it: then no supervisor runs an older one. */
@@ -226,7 +254,7 @@ public final class BbSetup {
         if (downloadFailed && !explicit) return false;
         downloadFailed = true;
         view = new View("Downloading agents…", "", false, true, Action.NONE, Phase.DOWNLOADING, -1);
-        BbRuntime.install(BbServer.HOME, version(), step -> view = new View(step.message(), "", false, true, Action.NONE, Phase.valueOf(step.stage().name()), step.percent()));
+        BbRuntime.install(BbServer.HOME, version(), this::progress);
         downloadFailed = false;
         return true;
     }

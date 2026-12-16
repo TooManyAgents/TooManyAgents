@@ -143,6 +143,15 @@ public final class BbRuntime {
         }
     }
 
+    /** Installs BB's packages for these pins afresh, from npm's cache where it can: for an installation that won't start. */
+    static void reinstallBb(Path home, Consumer<Downloads.Step> progress) throws IOException, InterruptedException {
+        Path components = Downloads.components(home);
+        try (var channel = FileChannel.open(components.resolve("install.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+             var lock = channel.lock()) {
+            installBb(home, components, pins(), progress);
+        }
+    }
+
     /** The caller holds the install lock. */
     private static Path installNow(Path home, Path components, Pins pins, Consumer<Downloads.Step> progress) throws IOException, InterruptedException {
         // Under the lock nobody else is installing, so any unfinished folder was abandoned.
@@ -244,7 +253,9 @@ public final class BbRuntime {
             // Cached packages do not generate fetch events, so show activity instead of a misleading fraction on updates.
             int expected = Files.isDirectory(components.resolve("npm-cache")) ? 0 : packages(pending.resolve("package-lock.json"), pins);
             String label = "Installing BB";
-            if (expected == 0) try (var entries = Files.list(folder)) {
+            Path runtime = runtime(home);
+            if (bbIntact(runtime)) label = "Reinstalling BB";
+            else if (expected == 0) try (var entries = Files.list(folder)) {
                 if (entries.anyMatch(BbRuntime::bbIntact)) label = "Updating BB";
             }
             progress.accept(new Downloads.Step(Downloads.Stage.INSTALLING, expected > 0 ? 0 : -1, label));
@@ -280,8 +291,15 @@ public final class BbRuntime {
             record.addProperty("node", pins.release());
             Files.writeString(pending.resolve("runtime.json"), record + "\n");
             if (!bbIntact(pending)) throw new IOException("npm did not install a complete copy of BB.");
-            Path runtime = runtime(home);
-            Downloads.publish(pending, runtime);
+            // A reinstall moves the copy it replaces aside, where the next install clears it, and puts it back on failure.
+            Path replaced = Files.exists(runtime) ? Files.createTempDirectory(folder, "extract-").resolve("replaced") : null;
+            if (replaced != null) Files.move(runtime, replaced);
+            try { Downloads.publish(pending, runtime); }
+            catch (IOException | InterruptedException failure) {
+                if (replaced != null) Files.move(replaced, runtime);
+                throw failure;
+            }
+            if (replaced != null) Downloads.discard(replaced.getParent());
             prunePackageCache(components.resolve("npm-cache"), runtime.resolve("package-lock.json"));
             return runtime;
         } finally {

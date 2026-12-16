@@ -13,7 +13,7 @@ A project agent can work without a station. To give one a desk, place a **Statio
 
 ## Screens
 
-Check **Mod settings → Screens → Browser** first. Screens require the optional Chromium download, about 150 MB, which the player agrees to once; updates then download as Minecraft starts. Right-click to set one corner, aim to size, then right-click again. Pick a web page, terminal, file or folder. Click with the crosshair or sneak and right-click for a flat view. Chat links can open on nearby screens.
+Check **Mod settings → Screens → Browser** first. Screens require the optional Chromium download, about 140 MB, which the player agrees to once; updates then download as Minecraft starts. Right-click to set one corner, aim to size, then right-click again. Pick a web page, terminal, file or folder. Click with the crosshair or sneak and right-click for a flat view. Chat links can open on nearby screens.
 
 | Symptom | What to check |
 | --- | --- |
