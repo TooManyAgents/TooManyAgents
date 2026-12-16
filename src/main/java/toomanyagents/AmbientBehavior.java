@@ -136,6 +136,8 @@ final class AmbientBehavior {
         LivingEntity creature = threat();
         if (creature == null && damaged && by instanceof Mob attacker) creature = attacker;
         boolean reflexOn = reflex.equals("flee") || reflex.equals("fight");
+        // A script that takes the fight over knows how it ends: what the reflex did before goes untold.
+        if (fightsItself) handled = false;
         boolean news = creature != null ? !fightsItself && (!reflexOn || reflexHasBody || !scriptActs) : damaged && !scriptActs;
         if (!news) {
             if (incidentAt < 0 || mob.tickCount - incidentAt < 200) return null;
