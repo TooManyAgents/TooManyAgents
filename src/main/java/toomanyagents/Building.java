@@ -240,6 +240,8 @@ final class Building {
 
         boolean finished() { return pending.isEmpty(); }
 
+        int placed() { return placed; }
+
         /** Creative with commands: writes the whole plan at once, like /place, leaving protected and blocked cells. */
         JsonObject writeAll() {
             var written = new ArrayList<BlockPos>();

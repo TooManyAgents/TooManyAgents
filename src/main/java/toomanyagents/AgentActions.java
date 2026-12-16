@@ -1640,6 +1640,17 @@ final class AgentActions {
         var box = buildJob.bounds();
         var at = mob.blockPosition();
         if (!box.isInside(at)) return false;
+        // Worked out once while the body stays put and the build places nothing.
+        if (shutIn != null && shutIn.job() == buildJob && shutIn.at().equals(at) && shutIn.placed() == buildJob.placed()) return shutIn.answer();
+        boolean answer = walledIn(box, at);
+        shutIn = new ShutIn(buildJob, at, buildJob.placed(), answer);
+        return answer;
+    }
+
+    private record ShutIn(Building.Job job, BlockPos at, int placed, boolean answer) {}
+    private ShutIn shutIn;
+
+    private boolean walledIn(net.minecraft.world.level.levelgen.structure.BoundingBox box, BlockPos at) {
         boolean anySpot = false;
         for (var side : Direction.Plane.HORIZONTAL) {
             // The column of cells one step beyond this side.
@@ -1649,7 +1660,7 @@ final class AgentActions {
             int z1 = side == Direction.SOUTH ? box.maxZ() + 1 : side == Direction.NORTH ? box.minZ() - 1 : box.maxZ();
             BlockPos nearest = null;
             for (var cell : BlockPos.betweenClosed(x0, box.minY() - 1, z0, x1, box.maxY(), z1))
-                if ((nearest == null || cell.distSqr(at) < nearest.distSqr(at))
+                if ((nearest == null || cell.distSqr(at) < nearest.distSqr(at)) && mob.level().hasChunkAt(cell)
                     && standable(net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, cell))) nearest = cell.immutable();
             if (nearest == null) continue;
             anySpot = true;
