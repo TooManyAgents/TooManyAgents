@@ -189,6 +189,14 @@ jobs:
           java-version: |
             21
             25
+      # The build job's Gradle cache, so publishing downloads almost nothing.
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            .gradle-user/caches
+            .gradle-user/wrapper
+          key: gradle-${{ hashFiles('*.gradle.kts', 'stonecutter.properties.toml', 'gradle.properties', 'gradle/wrapper/gradle-wrapper.properties', 'gradle/gradle-daemon-jvm.properties') }}
+          restore-keys: gradle-
       - uses: actions/download-artifact@v5
         with:
           name: too-many-agents
@@ -207,10 +215,17 @@ jobs:
           TMA_UPDATE_KEY: ${{ secrets.TMA_UPDATE_KEY }}
         run: UPDATE_SUMMARY="$(cat release/message.md)" tools/sign-update release "$TAG" "$GITHUB_REPOSITORY"
 
+      # A re-run refreshes the draft an earlier attempt staged. A published release is never changed.
       - name: Stage the JARs and update feeds in a GitHub draft
         run: |
-          gh release create "$TAG" release/too-many-agents-"${TAG#v}"+*.jar release/{signed-update,update}.json \
-            --draft --verify-tag --title "Too Many Agents ${TAG#v}" --notes-file release/notes.md
+          files=(release/too-many-agents-"${TAG#v}"+*.jar release/{signed-update,update}.json)
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+            gh release edit "$TAG" --notes-file release/notes.md
+          else
+            gh release create "$TAG" "${files[@]}" \
+              --draft --verify-tag --title "Too Many Agents ${TAG#v}" --notes-file release/notes.md
+          fi
 
       - name: Upload to the configured mod sites
         env:
