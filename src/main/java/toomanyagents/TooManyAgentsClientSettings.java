@@ -64,7 +64,7 @@ public final class TooManyAgentsClientSettings {
     private boolean onlySelectedMobs = true;
     // Whether a new world agent starts in Keep going mode, woken to carry on when its turn ends.
     private boolean keepGoing;
-    // Whether your agents' characters flee, fight back and eat by themselves. The server thread reads it, so it is volatile.
+    // Whether your agents' characters flee, fight back and swim up by themselves. The server thread reads it, so it is volatile.
     private volatile boolean reflexes = true;
     // Whether you spawn each kind of agent. At least one stays on.
     private boolean spawnWorldAgents = true, spawnProjectAgents = true;
