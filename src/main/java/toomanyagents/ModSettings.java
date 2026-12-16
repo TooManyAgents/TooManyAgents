@@ -158,6 +158,9 @@ public final class ModSettings {
                 modes.add(new Option(mode.id, mode.label, !mode.above(cap), mode.above(cap) ? BodySettings.aboveOwnMode(cap) : ""));
         all.add(choice("worldMode", Section.WORLD_AGENTS, "Game mode", "Gamemasters can create and load resource and data packs.", modes, true,
             TooManyAgentsClientSettings::worldMode, TooManyAgentsClientSettings::setWorldMode));
+        all.add(setting("reflexes", Section.WORLD_AGENTS, "Agent reflexes",
+            "Your agents' characters run from danger and eat by themselves when no script is running. Turn off to leave all of it to the agent.",
+            new Toggle(), true, s -> new JsonPrimitive(s.reflexes()), (s, v) -> s.setReflexes(v.getAsBoolean())));
         all.add(setting("keepGoing", Section.WORLD_AGENTS, "Keep going mode on by default",
             "Keep going mode gives automatic nudges to finish what agents are doing. Helps with lazy models but uses more tokens.",
             new Toggle(), true, s -> new JsonPrimitive(s.keepGoing()), (s, v) -> s.setKeepGoing(v.getAsBoolean())));

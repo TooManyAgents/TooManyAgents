@@ -64,6 +64,8 @@ public final class TooManyAgentsClientSettings {
     private boolean onlySelectedMobs = true;
     // Whether a new world agent starts in Keep going mode, woken to carry on when its turn ends.
     private boolean keepGoing;
+    // Whether your agents' characters flee, fight back and eat by themselves. The server thread reads it, so it is volatile.
+    private volatile boolean reflexes = true;
     // Whether you spawn each kind of agent. At least one stays on.
     private boolean spawnWorldAgents = true, spawnProjectAgents = true;
     private JsonArray defaultMobs;
@@ -127,6 +129,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("mobsByProvider")) mobsByProvider = json.get("mobsByProvider").getAsBoolean();
             if (json.has("onlySelectedMobs")) onlySelectedMobs = json.get("onlySelectedMobs").getAsBoolean();
             if (json.has("keepGoing")) keepGoing = json.get("keepGoing").getAsBoolean();
+            if (json.has("reflexes")) reflexes = json.get("reflexes").getAsBoolean();
             if (json.has("spawnWorldAgents")) spawnWorldAgents = json.get("spawnWorldAgents").getAsBoolean();
             if (json.has("spawnProjectAgents")) spawnProjectAgents = json.get("spawnProjectAgents").getAsBoolean();
             if (!spawnWorldAgents && !spawnProjectAgents) spawnWorldAgents = spawnProjectAgents = true;
@@ -245,6 +248,8 @@ public final class TooManyAgentsClientSettings {
     public void setOnlySelectedMobs(boolean only) { onlySelectedMobs = only; save(); }
     public boolean keepGoing() { return keepGoing; }
     public void setKeepGoing(boolean on) { keepGoing = on; save(); }
+    public boolean reflexes() { return reflexes; }
+    public void setReflexes(boolean on) { reflexes = on; save(); }
     /** Whether you spawn world agents, or else project agents. */
     public boolean spawns(boolean world) { return world ? spawnWorldAgents : spawnProjectAgents; }
     public void setSpawns(boolean world, boolean on) {
@@ -352,6 +357,7 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("mobsByProvider", mobsByProvider);
             json.addProperty("onlySelectedMobs", onlySelectedMobs);
             json.addProperty("keepGoing", keepGoing);
+            json.addProperty("reflexes", reflexes);
             json.addProperty("spawnWorldAgents", spawnWorldAgents);
             json.addProperty("spawnProjectAgents", spawnProjectAgents);
             if (defaultMobs != null) json.add("defaultMobs", defaultMobs);
