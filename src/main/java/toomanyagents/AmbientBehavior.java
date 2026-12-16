@@ -145,7 +145,8 @@ final class AmbientBehavior {
         if (fightsItself) { foe = null; fled = fought = false; }
         boolean acting = reactedAt == mob.tickCount;
         boolean canReact = reflexOn && reflexHasBody && !mob.isPassenger() && !mob.isSleeping() && !failed;
-        LivingEntity creature = threat();
+        // Looks for a creature after it only while that can matter: a reflex could act on it, or an incident is open.
+        LivingEntity creature = reflexOn || incidentAt >= 0 ? threat() : null;
         if (creature == null && byCreature) creature = (Mob) by;
         if (acting || hit || incidentAt >= 0 && creature != null) incidentAt = mob.tickCount;
         if (incidentAt < 0) return null;
