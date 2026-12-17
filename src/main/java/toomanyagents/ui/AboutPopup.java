@@ -1,11 +1,6 @@
 package toomanyagents.ui;
 
-import com.google.gson.JsonParser;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.List;
 import java.util.function.Supplier;
 import net.minecraft.client.gui.Font;
@@ -29,16 +24,12 @@ final class AboutPopup {
         new Link(BULB, "Request a feature", () -> TooManyAgents.github("issues"), 0),
         new Link(STAR, "Star on GitHub", () -> TooManyAgents.github(""), STAR_COLOR),
         new Link(HEART, "Support on Ko-fi", () -> TooManyAgents.SUPPORT, HEART_COLOR));
-    // Asked of GitHub once per game, and blank until it answers.
-    private static String stars = "";
-    private static boolean starsAsked;
-
     private boolean open;
     private float scale = 1;
     private int x, y, width, height;
 
     void close() { open = false; }
-    void toggle() { open = !open; if (open) askStars(); }
+    void toggle() { open = !open; }
     boolean visible() { return open; }
 
     /** A click on the popup, which opens the link under it. */
@@ -81,24 +72,10 @@ final class AboutPopup {
             int color = link.color() != 0 ? link.color() : over ? WHITE : SOFT;
             Draw.pattern(g, link.icon(), left, rowY + 2, 1, color);
             g.text(font, link.label(), left + 13, rowY + 2, color, false);
-            if (link.icon() == STAR && !stars.isEmpty()) g.text(font, stars, right - font.width(stars), rowY + 2, DIM, false);
             rowY += ROW;
         }
         g.pose().popMatrix();
     }
 
     private int linksTop() { return y + 3 + ROW + 4; }
-
-    private static void askStars() {
-        if (starsAsked) return;
-        starsAsked = true;
-        var request = HttpRequest.newBuilder(URI.create("https://api.github.com/repos/" + TooManyAgents.repository()))
-            .timeout(Duration.ofSeconds(10)).header("Accept", "application/vnd.github+json").header("User-Agent", "too-many-agents").build();
-        HttpClient.newHttpClient().sendAsync(request, HttpResponse.BodyHandlers.ofString()).thenAccept(response -> {
-            if (response.statusCode() != 200) return;
-            int count = JsonParser.parseString(response.body()).getAsJsonObject().get("stargazers_count").getAsInt();
-            if (count == 0) return;
-            stars = count < 1000 ? String.valueOf(count) : String.format("%.1fk", count / 1000.0);
-        });
-    }
 }
