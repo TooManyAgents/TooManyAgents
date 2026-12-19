@@ -70,6 +70,9 @@ fun claimGameDirectory() {
 }
 
 repositories { mavenCentral() }
+// The version ranges below are for jarJar's metadata; each prefers the version it resolves to. Re-listing their
+// versions every day only gets CI rate limited by Maven Central.
+configurations.configureEach { resolutionStrategy.cacheDynamicVersionsFor(30, "days") }
 val jcef = configurations.create("jcef") { isTransitive = false }
 // The Chromium build screens download, pinned with each platform's checksum; jcef's Java API must be the same release.
 val jcefRelease = groovy.json.JsonSlurper().parse(rootProject.file("src/main/resources/too_many_agents/chromium.json")).let { (it as Map<*, *>)["release"] as String }
