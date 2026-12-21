@@ -2,7 +2,7 @@
 
 <p align="center">
 <a href="https://github.com/TooManyAgents/TooManyAgents/releases/latest"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/badge-install.png" alt="Install" width="123" height="44"></a>&nbsp;&nbsp;
-<a href="https://toomanyagents.net"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/badge-website.png" alt="Website" width="140" height="44"></a>&nbsp;&nbsp;
+<a href="https://github.com/TooManyAgents/TooManyAgents/releases/latest"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/badge-neoforge.png" alt="NeoForge 1.21.1, 26.3, 26.4" width="293" height="44"></a>&nbsp;&nbsp;
 <a href="https://ko-fi.com/spudfield"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/badge-support.png" alt="Support" width="141" height="44"></a>
 </p>
 
