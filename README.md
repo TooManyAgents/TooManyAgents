@@ -6,15 +6,11 @@
 <a href="https://ko-fi.com/spudfield"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/badge-support.png" alt="Support" width="141" height="44"></a>
 </p>
 
-[Basics](#basics) / [Screens](#screens) / [Project agents](#project-agents) / [World agents](#world-agents) / [Multiplayer](#multiplayer) / [Customizing](#customizing)
-
 This is a Minecraft mod that lets you spawn coding agents running on your computer (like Claude Code, Codex, and dozens more) as mobs that you control by talking to in the game. In addition to regular agents that hang out in the world while working on your projects, 'world agents' are the same agents given an inventory, the ability to see, and a tool to act as a player would through code.
 
 This isn't intended to be used in any particular way and shouldn't be taken too seriously. You can use it as a model testbed, try to get work done while playing Minecraft, or whatever else you can think of. Its an experiment in interacting with agents in a sandbox-y way inside a sandbox game.
 
 **Setup is extremely easy**: just install the mod and be signed in to whichever providers' CLIs you want to use. It runs [bb](https://getbb.app) between the game and your agents (requires a download on first launch), and uses the official harnesses that you install separately, so your subscriptions work and are safe to use.
-
-<br>
 
 #### Controls
 
@@ -24,9 +20,11 @@ This isn't intended to be used in any particular way and shouldn't be taken too 
 | `G`       | Open the **chat interface**. Also comes up when you right click an agent        |
 | `Z`       | **Speak** (hold or tap)                                                         |
 
-<br><br><br>
+[Basics](#basics) / [Screens](#screens) / [Project agents](#project-agents) / [World agents](#world-agents) / [Multiplayer](#multiplayer) / [Customizing](#customizing)
 
 <h6 id="basics"></h6>
+
+<br>
 
 <img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/title-basics.png" alt="Basics" width="838">
 
