@@ -24,8 +24,6 @@ This isn't intended to be used in any particular way and shouldn't be taken too 
 <td align="left" valign="top" width="33.3%"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/webp/voice.webp" alt="Speaking to two agents at once" width="2000"><br>You can also use speech to text with <code>Z</code> or @mention them in the chat. Addressing multiple at once works</td>
 </tr></table>
 
-<br><br><br>
-
 <br>
 
 <table><tr>
