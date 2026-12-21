@@ -3,7 +3,7 @@
 <p align="center">
 <a href="https://github.com/TooManyAgents/TooManyAgents/releases/latest"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/badge-install.png" alt="Install" width="123" height="44"></a>&nbsp;&nbsp;
 <a href="https://github.com/TooManyAgents/TooManyAgents/releases/latest"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/badge-neoforge.png" alt="NeoForge 1.21.1, 26.3, 26.4" width="293" height="44"></a>&nbsp;&nbsp;
-<a href="https://ko-fi.com/spudfield"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/badge-support.png" alt="Support" width="141" height="44"></a>
+<a href="https://x.com/spudfield"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/badge-x.png" alt="Follow on X" width="127" height="44"></a>
 </p>
 
 This is a Minecraft mod that lets you spawn coding agents running on your computer (like Claude Code, Codex, and dozens more) as mobs that you control by talking to in the game. In addition to regular agents that hang out in the world while working on your projects, 'world agents' are the same agents given an inventory, the ability to see, and a tool to act as a player would through code.
