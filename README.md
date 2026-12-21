@@ -1,5 +1,11 @@
 ![Too Many Agents](https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/wordmark.png)
 
+<p align="center">
+<a href="https://github.com/TooManyAgents/TooManyAgents/releases/latest"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/badge-install.png" alt="Install" width="123" height="44"></a>&nbsp;&nbsp;
+<a href="https://toomanyagents.net"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/badge-website.png" alt="Website" width="140" height="44"></a>&nbsp;&nbsp;
+<a href="https://ko-fi.com/spudfield"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/badge-support.png" alt="Support" width="141" height="44"></a>
+</p>
+
 [Basics](#basics) / [Screens](#screens) / [Project agents](#project-agents) / [World agents](#world-agents) / [Multiplayer](#multiplayer) / [Customizing](#customizing)
 
 This is a Minecraft mod that lets you spawn coding agents running on your computer (like Claude Code, Codex, and dozens more) as mobs that you control by talking to in the game. In addition to regular agents that hang out in the world while working on your projects, 'world agents' are the same agents given an inventory, the ability to see, and a tool to act as a player would through code.
@@ -22,6 +28,8 @@ This isn't intended to be used in any particular way and shouldn't be taken too 
 
 <h6 id="basics"></h6>
 
+<img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/title-basics.png" alt="Basics" width="838">
+
 <table><tr>
 <td align="left" valign="top" width="33.3%"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/webp/spawnbow.webp" alt="Spawning an agent with a Spawn Bow" width="2000"><br>Use the modifier key or a Spawn Bow to spawn an agent. Right click to chat and 2x left click to archive while holding the key or a bow</td>
 <td align="left" valign="top" width="33.3%"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/webp/mob-cycle.webp" alt="One agent cycling through mob bodies" width="2000"><br>Agents can be (almost) any vanilla or modded mob. The mod comes with a few and you can make your own with mods</td>
@@ -38,6 +46,8 @@ This isn't intended to be used in any particular way and shouldn't be taken too 
 
 <h6 id="screens"></h6>
 
+<img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/title-screens.png" alt="Screens" width="838">
+
 <table><tr>
 <td align="left" valign="top" width="50%"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/webp/screenplacement.webp" alt="Placing a screen" width="2000"><br>Screens are placeable browser tabs complete with spatial audio, terminals, file viewer, and live sharing in multiplayer</td>
 <td align="left" valign="top" width="50%"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/webp/screenusewithagent.webp" alt="An agent using a screen" width="2000"><br>Agents can see and use screens. Of course you can too</td>
@@ -46,6 +56,8 @@ This isn't intended to be used in any particular way and shouldn't be taken too 
 <br><br><br>
 
 <h6 id="project-agents"></h6>
+
+<img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/title-project-agents.png" alt="Project agents" width="838">
 
 <table><tr>
 <td align="left" valign="top" width="100%"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/webp/projectworkers.webp" alt="Project agents at work" width="2000"><br><b>Project agents</b> are just regular coding agents that work on your projects (one or more folders). They can spawn and talk to other agents</td>
@@ -67,6 +79,8 @@ This isn't intended to be used in any particular way and shouldn't be taken too 
 <br><br><br>
 
 <h6 id="world-agents"></h6>
+
+<img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/title-world-agents.png" alt="World agents" width="838">
 
 <table><tr>
 <td align="left" valign="top" width="63.2%"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/webp/mine-timelapse.webp" alt="A world agent mining, as a timelapse" width="2000"><br><b>World agents</b> are able to do anything a player can in the game by writing code and see the world through images and/or text. Put them in <b>adventure, survival or creative mode</b> (with or without commands)</td>
@@ -92,6 +106,8 @@ This isn't intended to be used in any particular way and shouldn't be taken too 
 
 <h6 id="multiplayer"></h6>
 
+<img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/title-multiplayer.png" alt="Multiplayer" width="838">
+
 <table><tr>
 <td align="left" valign="top" width="100%"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/webp/multiplayerdemo.webp" alt="Two players with their agents" width="2000"><br>In multiplayer, your agents go through your client so you can control how much access others have to your agents/screens. Servers need the mod installed to relay where agents are/what they say, but don't run anything other than Minecraft. For obvious reasons you should still only do this with people you trust. See the <a href="https://github.com/TooManyAgents/TooManyAgents/blob/main/docs/multiplayer.md">hosting guide</a></td>
 </tr></table>
@@ -99,6 +115,8 @@ This isn't intended to be used in any particular way and shouldn't be taken too 
 <br><br><br>
 
 <h6 id="customizing"></h6>
+
+<img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/readme/title-customizing.png" alt="Customizing" width="838">
 
 <table><tr>
 <td align="left" valign="top" width="50%"><img src="https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/webp/settingsagents.webp" alt="Agent settings" width="2000"><br>Everything is very configurable. Agents spawned with the mod can change settings for you (besides anything that gives them more access), orchestrate other agents (even ones on other machines), or tell you anything you need to know about the mod</td>
