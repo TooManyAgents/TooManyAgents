@@ -1,6 +1,6 @@
 ![Too Many Agents](https://raw.githubusercontent.com/TooManyAgents/TooManyAgents/main/docs/images/wordmark.png)
 
-[Basics](#basics) - [Screens](#screens) - [Project agents](#project-agents) - [World agents](#world-agents) - [Multiplayer](#multiplayer) - [Customizing](#customizing)
+[Basics](#basics) / [Screens](#screens) / [Project agents](#project-agents) / [World agents](#world-agents) / [Multiplayer](#multiplayer) / [Customizing](#customizing)
 
 This is a Minecraft mod that lets you spawn coding agents running on your computer (like Claude Code, Codex, and dozens more) as mobs that you control by talking to in the game. In addition to regular agents that hang out in the world while working on your projects, 'world agents' act like players that have an inventory, can see, and act through a complete scripting API.
 
@@ -10,7 +10,7 @@ This isn't intended to be used in any particular way and shouldn't be taken too 
 
 <br>
 
-### Controls
+#### Controls
 
 | Default   | What it does                                                                    |
 | --------- | ------------------------------------------------------------------------------- |
