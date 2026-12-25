@@ -165,8 +165,12 @@ final class ClawdRenderer extends MobRenderer<Clawd, ClawdRenderer.State, ClawdR
             body.yRot = headYaw * Mth.DEG_TO_RAD * 0.3F;
             body.xRot = headPitch * Mth.DEG_TO_RAD * 0.3F;
 
-            boolean blinking = (age + id * 37) % 90 < 3;
-            rightEye.yScale = leftEye.yScale = blinking ? 0.15F : 1;
+            // A blink leaves the bottom pixel of each two-pixel eye.
+            if ((age + id * 37) % 90 < 3) {
+                rightEye.yScale = leftEye.yScale = 0.5F;
+                rightEye.y += 0.5F;
+                leftEye.y += 0.5F;
+            }
         }
     }
 }
