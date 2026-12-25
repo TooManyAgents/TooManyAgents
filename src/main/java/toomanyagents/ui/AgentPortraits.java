@@ -19,6 +19,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import toomanyagents.Nbt;
+import toomanyagents.mobs.Codex;
 import org.joml.Quaternionf;
 //? if >=26.3 {
 import com.mojang.blaze3d.ProjectionType;
@@ -158,6 +159,11 @@ final class AgentPortraits {
         return type != null && toomanyagents.Compat.create(type, Minecraft.getInstance().level) instanceof LivingEntity model ? model : null;
     }
 
+    /** How high its face is: at its eyes, but Codex sees from over the ones on its screen. */
+    private static float faceHeight(LivingEntity model) {
+        return model instanceof Codex ? 0.875F : model.getEyeHeight();
+    }
+
     /** The model's image. */
     //? if >=26.3 {
     private static GpuTexture capture(LivingEntity model) {
@@ -193,7 +199,7 @@ final class AgentPortraits {
             var pose = new PoseStack();
             pose.translate(SIZE / 2F, SIZE * 0.42F, 50);
             pose.scale(scale, scale, -scale);
-            pose.translate(0, model.getEyeHeight(), 0);
+            pose.translate(0, faceHeight(model), 0);
             pose.rotate(new Quaternionf().rotateZ((float) Math.PI));
             client.gameRenderer.lighting().setupFor(Lighting.Entry.ENTITY_IN_UI);
             var camera = new CameraRenderState();
@@ -233,7 +239,7 @@ final class AgentPortraits {
             RenderSystem.setProjectionMatrix(new Matrix4f().setOrtho(0, SIZE, SIZE, 0, -1000, 1000), VertexSorting.ORTHOGRAPHIC_Z);
             var graphics = new GuiGraphicsExtractor(client, client.renderBuffers().bufferSource());
             InventoryScreen.renderEntityInInventory(graphics, SIZE / 2F, SIZE * 0.42F, scale,
-                new Vector3f(0, model.getEyeHeight(), 0), new Quaternionf().rotateZ((float)Math.PI), new Quaternionf(), model);
+                new Vector3f(0, faceHeight(model), 0), new Quaternionf().rotateZ((float)Math.PI), new Quaternionf(), model);
             return Screenshot.takeScreenshot(target);
         } finally {
             if (target != null) target.destroyBuffers();

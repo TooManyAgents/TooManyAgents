@@ -29,7 +29,8 @@ public final class Mobs {
         () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.6F, 1.9F).eyeHeight(1.65F).nameTagOffset(2.15F).ridingOffset(-0.7F)
             .build(Compat.entityId("claude")));
     public static final DeferredHolder<EntityType<?>, EntityType<Codex>> CODEX = TYPES.register("codex",
-        () -> EntityType.Builder.of(Codex::new, MobCategory.CREATURE).sized(0.8F, 1.6F).eyeHeight(1.15F)
+        // Its eyes are taken from the top of its screen, just over a block up, so it sees over a block and out of shallow water.
+        () -> EntityType.Builder.of(Codex::new, MobCategory.CREATURE).sized(0.7F, 1.15F).eyeHeight(1.05F)
             .build(Compat.entityId("codex")));
 
     private Mobs() {}
