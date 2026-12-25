@@ -24,13 +24,10 @@ public final class Mobs {
         () -> EntityType.Builder.of(Clawd::new, MobCategory.CREATURE).sized(0.75F, 0.6875F).eyeHeight(0.5F)
             .build(Compat.entityId("clawd")));
     public static final DeferredHolder<EntityType<?>, EntityType<Claude>> CLAUDE = TYPES.register("claude",
-        // Its spark reaches about half a block over its head, so its nametag sits above that, as Small Claude's sits over its own.
-        // Riding, it sits on its hips as a zombie does, three quarters of a block down. Small Claude's are 5px up, not 12.
+        // Its spark reaches about half a block over its head, so its nametag sits above that.
+        // Riding, it sits on its hips as a zombie does, three quarters of a block down.
         () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.6F, 1.9F).eyeHeight(1.65F).nameTagOffset(2.15F).ridingOffset(-0.7F)
             .build(Compat.entityId("claude")));
-    public static final DeferredHolder<EntityType<?>, EntityType<Claude>> SMALL_CLAUDE = TYPES.register("small_claude",
-        () -> EntityType.Builder.of(Claude::new, MobCategory.CREATURE).sized(0.4F, 1.1F).eyeHeight(0.85F).ridingOffset(-0.3F)
-            .build(Compat.entityId("small_claude")));
     public static final DeferredHolder<EntityType<?>, EntityType<Codex>> CODEX = TYPES.register("codex",
         () -> EntityType.Builder.of(Codex::new, MobCategory.CREATURE).sized(0.8F, 1.6F).eyeHeight(1.15F)
             .build(Compat.entityId("codex")));
@@ -45,7 +42,6 @@ public final class Mobs {
         modBus.addListener((EntityAttributeCreationEvent event) -> {
             event.put(CLAWD.get(), Clawd.attributes().build());
             event.put(CLAUDE.get(), Claude.attributes().build());
-            event.put(SMALL_CLAUDE.get(), Claude.attributes().build());
             event.put(CODEX.get(), Codex.attributes().build());
         });
         modBus.addListener((net.neoforged.neoforge.event.entity.EntityAttributeModificationEvent event) -> {

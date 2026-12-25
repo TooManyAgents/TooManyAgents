@@ -11,7 +11,6 @@ public final class MobRenderers {
         modBus.addListener((EntityRenderersEvent.RegisterLayerDefinitions event) -> {
             event.registerLayerDefinition(ClawdRenderer.LAYER, ClawdRenderer::layer);
             event.registerLayerDefinition(ClaudeRenderer.LAYER, ClaudeRenderer::layer);
-            event.registerLayerDefinition(ClaudeRenderer.BABY_LAYER, ClaudeRenderer::babyLayer);
             event.registerLayerDefinition(CodexRenderer.LAYER, CodexRenderer::layer);
         });
         modBus.addListener((EntityRenderersEvent.AddLayers event) -> HeldItemLayer.addWhereMissing(event));
@@ -20,15 +19,13 @@ public final class MobRenderers {
         //? if >=26.4 {
         var renderers = net.neoforged.neoforge.client.registries.DependentDeferredRegister.createEntityRenderers("too_many_agents");
         renderers.registerRenderer(Mobs.CLAWD, ClawdRenderer::new);
-        renderers.registerRenderer(Mobs.CLAUDE, context -> new ClaudeRenderer(context, false));
-        renderers.registerRenderer(Mobs.SMALL_CLAUDE, context -> new ClaudeRenderer(context, true));
+        renderers.registerRenderer(Mobs.CLAUDE, ClaudeRenderer::new);
         renderers.registerRenderer(Mobs.CODEX, CodexRenderer::new);
         renderers.register(modBus);
         //?} else {
         /*modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
             event.registerEntityRenderer(Mobs.CLAWD.get(), ClawdRenderer::new);
-            event.registerEntityRenderer(Mobs.CLAUDE.get(), context -> new ClaudeRenderer(context, false));
-            event.registerEntityRenderer(Mobs.SMALL_CLAUDE.get(), context -> new ClaudeRenderer(context, true));
+            event.registerEntityRenderer(Mobs.CLAUDE.get(), ClaudeRenderer::new);
             event.registerEntityRenderer(Mobs.CODEX.get(), CodexRenderer::new);
         });
         *///?}

@@ -2775,6 +2775,8 @@ final class GameAccess {
                 }
             }
             requireRoom(current, actor);
+            // A mob that no longer exists comes back as the one its agent's record has in its place.
+            if (!BuiltInRegistries.ENTITY_TYPE.containsKey(Identifier.parse(Nbt.string(tag, "id")))) tag.putString("id", string(named, "mob", 200));
             var entity = Nbt.loadEntity(tag, level);
             if (!(entity instanceof Mob mob) || !mob.getUUID().equals(id)) throw error("invalid_saved_character");
             mob.getPersistentData().remove("too_many_agents_removing");

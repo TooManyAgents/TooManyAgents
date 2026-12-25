@@ -269,6 +269,14 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             catch(IllegalArgumentException obsolete) { agent.settings.remove("mode"); }
         agent.projectId=text(row,"projectId"); agent.threadId=text(row,"threadId");
         agent.bodyState=BodyState.valueOf(text(row,"bodyState").toUpperCase(Locale.ROOT));
+        // An agent whose mob no longer exists becomes a Claude. Minecraft drops the old body, so it is lost.
+        if(agent.settings.has("mob")) {
+            var mob=net.minecraft.resources.Identifier.tryParse(text(agent.settings,"mob"));
+            if(mob==null || !net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.containsKey(mob)) {
+                agent.settings.addProperty("mob","too_many_agents:claude");
+                if(agent.bodyState==BodyState.PRESENT) agent.bodyState=BodyState.LOST;
+            }
+        }
         agent.conversation=Conversation.valueOf(text(row,"conversation").toUpperCase(Locale.ROOT)); agent.localArchive=flag(row,"localArchive");
         agent.bbInstanceId=text(row,"bbInstanceId");
         agent.startNonce=text(row,"startNonce");
