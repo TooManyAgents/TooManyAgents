@@ -21,6 +21,8 @@ import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.material.Fluids;
 import java.util.*;
+import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 import java.util.stream.Stream;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -189,11 +191,17 @@ final class Building {
         private final Map<BlockPos, String> unreachable = new HashMap<>();
         // Halves of a bed, door or tall plant whose other half the plan puts somewhere else, so neither goes in.
         private final Set<BlockPos> unpaired = new HashSet<>();
-        // The lowest layer with a cell ready to place, from next(). Placing stays within it, so a floor is finished before
-        // walls close it in and a walker's eyes, level with the layer above, never look through it; a flyer, which can look
-        // down, places the layer above too.
+        // The blocks of the finished plan, and for the cells asked about so far whether it encloses them.
+        private final Set<BlockPos> walls = new HashSet<>();
+        private final Map<BlockPos, Boolean> enclosed = new HashMap<>();
+        private final boolean door;
+        // Cells no walk gets to as things stand, with why: they wait for a tower.
+        private final Map<BlockPos, String> noWalk = new HashMap<>();
+        // The highest layer placing goes up to, from next(). A flyer builds in layers and rises with them; since it can look
+        // down, it places the layer above too. A walker builds what is in reach to its full height before moving on, but
+        // nothing over a cell the finished plan encloses while that is still to fill.
         private int layer = Integer.MIN_VALUE;
-        private int placed;
+        private int placed, noWalkAt, retried;
         // The cell set last and its item, which is in hand: building carries on from there with it.
         private BlockPos last;
         private Item held;
@@ -218,6 +226,8 @@ final class Building {
                 // Survival builds place blocks, not their contents.
                 if (creative && plan.blockEntities.containsKey(index)) data.put(pos, plan.blockEntities.get(index));
             }
+            planned.forEach((pos, want) -> { if (!want.getCollisionShape(level, pos).isEmpty()) walls.add(pos); });
+            door = planned.values().stream().anyMatch(want -> want.getBlock() instanceof DoorBlock);
             // The halves of a bed, door or tall plant must point at each other, and a second half goes in only with its first.
             pending.forEach((pos, want) -> {
                 var other = pair(pos, want);
@@ -237,6 +247,28 @@ final class Building {
                 }
             });
         }
+
+        // Whether the finished plan encloses this cell: no straight line leads up or to a side from beside it to the open.
+        private boolean enclosed(BlockPos pos) {
+            return enclosed.computeIfAbsent(pos, cell -> {
+                // With the ground close by, which can hide a cell too.
+                var box = bounds().inflatedBy(2);
+                for (var side : Direction.values()) for (var way : Direction.values()) {
+                    if (way == Direction.DOWN) continue;
+                    var at = cell.relative(side);
+                    while (box.isInside(at) && open(at)) at = at.relative(way);
+                    if (!box.isInside(at)) return false;
+                }
+                return true;
+            });
+        }
+
+        private boolean open(BlockPos pos) {
+            return !walls.contains(pos) && level.hasChunkAt(pos) && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
+        }
+
+        /** Whether a body on this spot would be shut in by the finished plan: one that encloses it and has no door. */
+        boolean shutsIn(BlockPos spot) { return !door && enclosed(spot); }
 
         boolean finished() { return pending.isEmpty(); }
 
@@ -283,7 +315,7 @@ final class Building {
         }
 
         /**
-         * The cell ready to place next within reach and view of the eyes, or null. Up a tower, any layer goes. It builds as a
+         * The cell ready to place next within reach and view of the eyes, or null. On a tower, any layer goes. It builds as a
          * player does, by these rules in turn: each column goes up from the bottom, so a cell still to fill keeps its top
          * open to be placed from above; the lowest goes first; then the farthest, a block at a time, so a near block never
          * hides one beyond it; the block in hand stays in use; and it carries on beside the cell set last.
@@ -295,7 +327,7 @@ final class Building {
             var ready = new ArrayList<Candidate>();
             for (var cell : BlockPos.betweenClosed(centre.offset(-r, -r, -r), centre.offset(r, r, r))) {
                 var want = pending.get(cell);
-                if (want == null || !anyLayer && cell.getY() > layer + (creative ? 1 : 0)) continue;
+                if (want == null || !anyLayer && cell.getY() - (creative ? 1 : 0) > layer) continue;
                 double distance = new AABB(cell).distanceToSqr(eye);
                 if (distance >= range * range) continue;
                 var pos = cell.immutable();
@@ -332,22 +364,65 @@ final class Building {
             return Vec3.atCenterOf(pos);
         }
 
-        /** The nearest cell that is ready to place and not given up on, lowest layer first; null if there is none. */
-        BlockPos next(BlockPos from) {
+        /** The nearest cell that is ready to place and not given up on, or null: one that waits for a tower only when there is no other. */
+        BlockPos next(BlockPos from, boolean flying) {
             stock.clear();
+            var lowest = pick(BlockPos::getY, pos -> flying || enclosed(pos));
+            layer = lowest == null ? Integer.MAX_VALUE : lowest.getY();
+            return pick(pos -> pos.distSqr(from) + (noWalk.containsKey(pos) ? 1e9 : 0), pos -> pos.getY() <= layer);
+        }
+
+        /** Of the cells that are ready to place and not given up on and pass the test, the one that comes first in this order, or null. */
+        BlockPos pick(ToDoubleFunction<BlockPos> order, Predicate<BlockPos> test) {
             BlockPos best = null;
-            double bestOrder = Double.MAX_VALUE;
+            double least = Double.MAX_VALUE;
             var counted = new HashMap<Item, Integer>();
             for (var entry : pending.entrySet()) {
                 var pos = entry.getKey();
-                if (unreachable.containsKey(pos)) continue;
-                double order = pos.getY() * 100_000.0 + pos.distSqr(from);
-                if (order >= bestOrder || ready(pos, entry.getValue(), hands.visibleBody(), counted) != null || onOpenCell(pos, entry.getValue(), counted)) continue;
-                best = pos; bestOrder = order;
+                double at = order.applyAsDouble(pos);
+                if (at >= least || unreachable.containsKey(pos) || !test.test(pos) || ready(pos, entry.getValue(), hands.visibleBody(), counted) != null
+                    || onOpenCell(pos, entry.getValue(), counted)) continue;
+                best = pos; least = at;
             }
-            if (best != null) layer = best.getY();
             return best;
         }
+
+        /** Notes that no walk gets to this cell, nor then to those over it and close by. */
+        void noWalk(BlockPos pos, String why) {
+            if (placed != noWalkAt) noWalk.clear();
+            noWalkAt = placed;
+            for (var cell : pending.keySet())
+                if (cell.getY() >= pos.getY() && Math.abs(cell.getX() - pos.getX()) <= 3 && Math.abs(cell.getZ() - pos.getZ()) <= 3) noWalk.putIfAbsent(cell, why);
+        }
+
+        /** Why the cell waits for a tower, or null when a walk may get to it: also when blocks have gone in since, which may be a way up. */
+        String whyNoWalk(BlockPos pos) {
+            if (noWalk.containsKey(pos) && placed != noWalkAt) noWalk.clear();
+            return noWalk.get(pos);
+        }
+
+        /** Forgets which cells no walk gets to, for a body that has gone up or come down. */
+        void moved() { noWalk.clear(); }
+
+        /** Takes up the cells given up on again, if any blocks went in since the last time; false when there is nothing to retry. */
+        boolean retry() {
+            if (unreachable.isEmpty() || retried == placed) return false;
+            retried = placed;
+            unreachable.clear();
+            return true;
+        }
+
+        /** About how many cells a tower on this spot would bring in reach. It ends under the first cell to fill in its own column, or at most this high. */
+        int over(BlockPos spot, int most) {
+            int height = 1, count = 0;
+            while (height < most && !pending.containsKey(spot.above(height))) height++;
+            for (var cell : BlockPos.betweenClosed(spot.offset(-3, 1, -3), spot.offset(3, height + 3, 3)))
+                if (pending.containsKey(cell) && !unreachable.containsKey(cell)) count++;
+            return count;
+        }
+
+        /** Whether the plan still has a block to put in this cell. */
+        boolean fills(BlockPos pos) { return pending.containsKey(pos) && !pending.get(pos).isAir(); }
 
         // Chests, beds, lights, carpets, plants: what goes in a room rather than making it.
         private static boolean furnishing(BlockState state) {
@@ -423,7 +498,7 @@ final class Building {
          */
         boolean inTheWay(AABB box) {
             for (var cell : BlockPos.betweenClosed(BlockPos.containing(box.minX, box.minY, box.minZ), BlockPos.containing(box.maxX - 1e-6, box.maxY - 1e-6, box.maxZ - 1e-6)))
-                if (pending.containsKey(cell) && !pending.get(cell).isAir() && (!creative || cell.getY() <= layer + 1)) return true;
+                if (fills(cell) && (!creative || cell.getY() - 1 <= layer)) return true;
             return false;
         }
 

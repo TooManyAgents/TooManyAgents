@@ -49,6 +49,7 @@
     "AgentClimbsMixin",
     "AgentCrossesMixin",
     "AgentReplansMixin",
+    "PathNavigationAccess",
     "AgentDoorsMixin",
     "AgentDropCostMixin",
     "AgentWalkLengthMixin",

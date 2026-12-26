@@ -74,14 +74,19 @@ final class AgentActions {
     private final java.util.LinkedHashSet<String> listPlans = new java.util.LinkedHashSet<>();
     private Building.Job buildJob;
     private BlockPos buildTarget;
-    // Survival builds reach high cells from a tower of a spare block, as players do: where it stands, how high the
-    // body's feet go, the blocks placed so far (kept across build calls until it is taken down), and the one being dug.
-    private BlockPos towerBase, towerFor;
-    private int towerTop;
-    private BlockState towerBlock;
+    // Survival builds reach high cells from a tower of a spare block, as players do. Its blocks so far are kept across build
+    // calls until it is taken down.
     private final List<BlockPos> tower = new ArrayList<>();
+    private BlockState towerBlock;
+    // While it goes up: where it stands and how many blocks high it is to be; and the cell it was started for.
+    private BlockPos towerBase, towerFor;
+    private int towerGoal;
+    // Coming down: the block being dug, and whether the body has no way back on top. Then the ticks left to gather what dropped.
+    private boolean towerDown, towerLost;
     private BlockPos towerDig;
     private int towerSettle;
+    // What the build's result says of a tower it had to leave standing.
+    private String towerLeft;
     // Pillaring: the cell the next block goes in and the block, and how far through the lift the body is (-1 before it).
     private BlockPos pillarCell;
     private BlockState pillarBlock;
@@ -1562,7 +1567,8 @@ final class AgentActions {
         }
     }
 
-    // Places ready cells within reach, one every few ticks, and moves on to the nearest ready cell when none are.
+    // Places ready cells within reach, one every few ticks, and moves on to the nearest ready cell when none are. On foot it
+    // builds all a walk gets to first, then towers up for the rest, and stays up, walking on what it built, while there is more to do there.
     private void build() {
         if (buildJob == null) {
             var plan = schematics.get(text(args, "schematic"));
@@ -1576,19 +1582,24 @@ final class AgentActions {
             buildJob = new Building.Job((ServerLevel) mob.level(), plan, placement(args), booleanOption(args, "ignoreAir"), clear, hands, operator());
             // A tower left from an earlier build is only dug back down.
             towerBase = null; towerFor = null; towerDig = null; towerSettle = 0;
+            towerDown = !tower.isEmpty(); towerLost = false; towerLeft = null;
             if (hands.mode().commands) { finish("completed", "built", buildJob.writeAll()); return; }
             // Creative bodies build from the air, as players do.
             if (hands.mode().creative && !creativeFlying) { requireCreativeFlight(); creativeFlying = true; mob.getNavigation().stop(); }
         }
         boolean survival = !hands.mode().creative;
         tower.removeIf(cell -> mob.level().getBlockState(cell) != towerBlock);
-        // Stop before the action's time limit; running it again carries on. A body on a tower climbs down first.
-        if (ticks > 1100 && tower.isEmpty() || ticks > 1190) { finish("completed", "built", built("time")); return; }
+        // Stop before the action's time limit, leaving time to get back to a tower and take it down; running it again carries on.
+        int back = tower.isEmpty() ? 0 : 40 + 25 * tower.size() + 8 * (int) Math.sqrt(tower.getLast().distSqr(mob.blockPosition()));
+        boolean late = ticks > 1100 - back;
+        if (late && tower.isEmpty() || ticks > 1190) { finish("completed", "built", built("time")); return; }
+        // The cell a tower went up for is then left for the next build, not out of reach.
+        if (late) { towerDown = true; towerFor = null; }
         var pace = flightPace();
         double range = hands.blockInteractionRange();
         hands.syncBody();
         boolean place = ticks % (hands.mode().creative ? 2 : 4) == 0;
-        var ready = towerBase == null && (tower.isEmpty() || ticks <= 1040) && settled() ? buildJob.inReach(mob.getEyePosition(), range, !tower.isEmpty()) : null;
+        var ready = towerBase == null && !late && settled() ? buildJob.inReach(mob.getEyePosition(), range, onTower()) : null;
         if (ready != null) {
             face(buildJob.aim(mob.getEyePosition(), ready, range));
             if (place) { buildJob.place(ready); Compat.swing(mob, InteractionHand.MAIN_HAND); }
@@ -1598,16 +1609,22 @@ final class AgentActions {
             return;
         }
         if (towerBase != null) { climbTower(); return; }
-        if (!tower.isEmpty()) { digTower(); return; }
+        if (towerDown) { digTower(); return; }
         // Then gather the tower's blocks where they fell, before moving on.
         if (towerSettle > 0) { towerSettle--; hands.pickup(2); return; }
         if (buildTarget == null) {
-            // Land before planning the next move; paths start from the ground. A walk under way keeps steering through its
-            // jumps, or one up out of a hole would rise and fall back in.
-            if (survival && !settled()) return;
-            buildTarget = buildJob.next(mob.blockPosition());
-            if (buildTarget == null) { finish("completed", "built", built(null)); return; }
+            // Land before planning the next move; paths start from the ground, or from afloat, where a body never lands. A walk
+            // under way keeps steering through its jumps, or one up out of a hole would rise and fall back in.
+            if (survival && !settled() && !mob.isInLiquid()) return;
+            buildTarget = buildJob.next(mob.blockPosition(), pace != null);
+            if (buildTarget == null) {
+                if (!tower.isEmpty()) towerDown = true;
+                else if (!buildJob.retry()) finish("completed", "built", built(null));
+                return;
+            }
             resetMovement();
+            var why = buildJob.whyNoWalk(buildTarget);
+            if (why != null) { goUp(buildTarget, range, why); buildTarget = null; return; }
         }
         try {
             // Arriving without it in reach means the spot was misjudged; give the cell up.
@@ -1616,20 +1633,24 @@ final class AgentActions {
                 buildTarget = null;
             }
         } catch (RuntimeException unreachable) {
-            var why = Objects.requireNonNullElse(unreachable.getMessage(), "no way there").replaceFirst("^unreachable: ", "");
-            // Too high to reach from the ground: tower up beside it instead, unless the build has shut the body in.
-            if (survival && pace == null && (why = startTower(buildTarget, range, why)) != null && shutIn()) why = "the build closed you in, so dig your way out and build again";
-            if (why != null) buildJob.unreachable(buildTarget, why);
+            // Out of reach of a walk: it waits for a tower.
+            if (survival && pace == null) buildJob.noWalk(buildTarget, whyNot(unreachable));
+            else buildJob.unreachable(buildTarget, whyNot(unreachable));
             buildTarget = null;
             resetMovement();
         }
     }
 
-    // The build's result, saying so when it is done with a body on foot shut inside it.
+    private static String whyNot(RuntimeException refusal) {
+        return Objects.requireNonNullElse(refusal.getMessage(), "no way there").replaceFirst("^unreachable: ", "");
+    }
+
+    // The build's result, saying so when it left a tower standing, or is done with a body on foot shut inside it.
     private JsonObject built(String stopped) {
         var result = buildJob.result(stopped);
         if (result.get("stopped").getAsString().equals("done") && !hands.mode().creative && flightPace() == null && shutIn())
             result.addProperty("note", "the build is done and you are shut inside it, so dig your way out");
+        else if (towerLeft != null) result.addProperty("note", towerLeft);
         return result;
     }
 
@@ -1660,7 +1681,7 @@ final class AgentActions {
             BlockPos nearest = null;
             for (var cell : BlockPos.betweenClosed(x0, box.minY() - 1, z0, x1, box.maxY(), z1))
                 if ((nearest == null || cell.distSqr(at) < nearest.distSqr(at)) && mob.level().hasChunkAt(cell)
-                    && standable(net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, cell))) nearest = cell.immutable();
+                    && standable(cell)) nearest = cell.immutable();
             if (nearest == null) continue;
             anySpot = true;
             var path = plan(nearest, 0);
@@ -1669,32 +1690,86 @@ final class AgentActions {
         return anySpot;
     }
 
-    private static final int TOWER_MAX = 6;
+    private static final int TOWER_MAX = 12;
+
+    // Whether the body stands on top of its tower.
+    private boolean onTower() { return !tower.isEmpty() && standsAt(tower.getLast().above()); }
+
+    // For a cell no walk gets to: starts a tower, or raises the one the body is on to get at more, or else takes it down.
+    private void goUp(BlockPos cell, double range, String why) {
+        if (!tower.isEmpty()) {
+            int height = onTower() ? raisedHeight(tower.getFirst(), range) : 0;
+            if (height == 0 || !timeFor(height)) { towerDown = true; return; }
+            towerBase = tower.getFirst();
+            towerGoal = height;
+            return;
+        }
+        why = startTower(cell, range, why);
+        if (why == null) {
+            if (!timeFor(towerGoal)) { towerBase = null; finish("completed", "built", built("time")); }
+            return;
+        }
+        // A body the build has shut in can't get to a spot for one.
+        buildJob.unreachable(cell, shutIn() ? "the build closed you in, so dig your way out and build again" : why);
+        // With no tower to wait for, a walk is tried for each of the others.
+        buildJob.moved();
+    }
+
+    // Whether there is time left to bring the tower to this height, do something there and take it down again.
+    private boolean timeFor(int height) { return ticks <= 1000 - 20 * (height - tower.size()) - 25 * height; }
+
+    // How high to raise the tower for the next cell it brings in reach, or else to step across onto the build and go on from there; 0 for neither.
+    private int raisedHeight(BlockPos base, double range) {
+        int from = tower.size() + 1, most = Math.min(TOWER_MAX, tower.size() + spareTowerBlocks(towerBlock));
+        var cell = buildJob.pick(BlockPos::getY, at -> Math.abs(at.getX() - base.getX()) <= 4 && Math.abs(at.getZ() - base.getZ()) <= 4
+            && towerHeight(base, from, most, at, range) > 0);
+        if (cell != null) return towerHeight(base, from, most, cell, range);
+        if (stepsAcross(base.above(tower.size()))) return 0;
+        for (int h = from; h <= most && roomToRise(base, h); h++) if (stepsAcross(base.above(h))) return h;
+        return 0;
+    }
+
+    // Whether a body with its feet here can step onto something beside it, and back.
+    private boolean stepsAcross(BlockPos feet) {
+        for (var side : Direction.Plane.HORIZONTAL) for (int up = -1; up <= 1; up++) {
+            var beside = feet.relative(side).above(up);
+            if (standable(beside) && !buildJob.fills(beside)) return true;
+        }
+        return false;
+    }
+
+    // How high a tower here needs to be, between two heights, for the cell to be in reach and in view from its top; 0 when none is.
+    private int towerHeight(BlockPos base, int from, int most, BlockPos cell, double range) {
+        for (int h = from; h <= most && roomToRise(base, h); h++) {
+            var eye = Vec3.atBottomCenterOf(base.above(h)).add(0, mob.getEyeHeight(), 0);
+            // In reach, and high enough to see the top of the block it rests on.
+            if (eye.y >= cell.getY() + 0.2 && new AABB(cell).distanceToSqr(eye) < range * range && buildJob.inView(eye, cell, range)) return h;
+        }
+        return 0;
+    }
+
+    // Whether a tower's next block has room to go in here, and the body on top stays clear of planned blocks and anything solid.
+    private boolean roomToRise(BlockPos base, int height) {
+        var body = mob.getDimensions(mob.getPose()).makeBoundingBox(Vec3.atBottomCenterOf(base.above(height)).add(0, 0.01, 0));
+        return mob.level().getBlockState(base.above(height - 1)).canBeReplaced() && !buildJob.inTheWay(body.expandTowards(0, -1, 0)) && mob.level().noCollision(body);
+    }
+
+    // How many of a block the body can tower with: what it carries that the plan doesn't need.
+    private int spareTowerBlocks(BlockState state) {
+        var item = state.getBlock().asItem();
+        return hands.getInventory().countItem(item) - buildJob.needs(item);
+    }
 
     // Picks where to tower up for a cell and the spare blocks to do it with: null once it has, else why the cell stays out of reach.
     private String startTower(BlockPos cell, double range, String why) {
         var level = (ServerLevel) mob.level();
-        double eye = mob.getEyeHeight();
-        var shape = mob.getDimensions(mob.getPose());
-        int[] height = new int[1];
-        java.util.function.Predicate<Vec3> works = feet -> {
-            for (int h = 1; h <= TOWER_MAX; h++) {
-                // In reach, and high enough to see the top of the block it rests on.
-                if (feet.y + h + eye < cell.getY() + 0.2 || new AABB(cell).distanceToSqr(feet.add(0, h + eye, 0)) >= range * range) continue;
-                // The column and the body on top stay clear of planned blocks and anything solid.
-                var column = shape.makeBoundingBox(feet).expandTowards(0, h, 0);
-                if (buildJob.inTheWay(column) || !level.noCollision(column.move(0, 0.01, 0))) return false;
-                if (!buildJob.inView(feet.add(0, h + eye, 0), cell, range)) continue;
-                height[0] = h;
-                return true;
-            }
-            return false;
-        };
         BlockPos base;
-        // Search around a point below the cell so the ground under a tall tower is in range.
-        try { base = standingSpot(cell.below(TOWER_MAX / 2), works, "below " + at(cell)); }
-        catch (RuntimeException none) { return why; }
-        works.test(Vec3.atBottomCenterOf(base));
+        // Search around a point below the cell so the ground under a tall tower is in range, for a spot that brings the most in reach.
+        try {
+            base = openSpot(cell.below(TOWER_MAX / 2), feet -> towerHeight(BlockPos.containing(feet), 1, TOWER_MAX, cell, range) > 0,
+                spot -> Math.sqrt(spot.distSqr(mob.blockPosition())) - buildJob.over(spot, TOWER_MAX), "below " + at(cell));
+        } catch (RuntimeException none) { return why; }
+        int height = towerHeight(base, 1, TOWER_MAX, cell, range);
         BlockState filler = null;
         float fastest = 0;
         for (var stack : hands.getInventory()./*? if >=1.21.5 {*/ getNonEquipmentItems() /*?} else {*/ /*items*//*?}*/) {
@@ -1703,32 +1778,37 @@ final class AgentActions {
             // A full, solid block the plan can spare, which the body can dig back up and keep.
             if (!state.isCollisionShapeFullBlock(level, BlockPos.ZERO) || state.getBlock() instanceof net.minecraft.world.level.block.FallingBlock
                 || state.hasBlockEntity() || !hands.hasCorrectToolForDrops(state)) continue;
-            if (hands.getInventory().countItem(item) - buildJob.needs(item) < height[0]) continue;
+            if (spareTowerBlocks(state) < height) continue;
             float speed = state.getDestroyProgress(hands, level, BlockPos.ZERO);
             if (speed > fastest) { fastest = speed; filler = state; }
         }
-        if (filler == null) return "out of reach from the ground, so carry " + height[0] + " spare full block" + (height[0] == 1 ? "" : "s")
+        if (filler == null) return "out of reach from the ground, so carry " + height + " spare full block" + (height == 1 ? "" : "s")
             + " the plan doesn't use (dirt is best) for the build to pillar up on and dig back, or place steps up beside it, and build again";
         towerBase = base;
         towerFor = cell;
-        towerTop = base.getY() + height[0];
+        towerGoal = height;
         towerBlock = filler;
         return null;
     }
 
     // Walks to the tower's spot, then pillars up with the spare block until the feet reach the top.
     private void climbTower() {
-        int floor = towerBase.getY() + tower.size();
-        if (lift < 0 && tower.isEmpty() && mob.onGround() && !standsAt(towerBase)) { navigate(Vec3.atBottomCenterOf(towerBase)); return; }
-        mob.getNavigation().stop();
-        if (lift < 0 && floor >= towerTop) { towerBase = null; return; }
-        var cell = new BlockPos(towerBase.getX(), floor, towerBase.getZ());
+        var cell = towerBase.above(tower.size());
         try {
+            if (lift < 0) {
+                // It starts each block standing in place, never mid-step, or the block would land beside the body.
+                if (!mob.onGround() || !standsAt(cell)) {
+                    if (tower.isEmpty()) navigate(Vec3.atBottomCenterOf(towerBase));
+                    else if (mob.onGround()) { towerBase = null; towerDown = true; }
+                    return;
+                }
+                if (tower.size() >= towerGoal) { towerBase = null; buildJob.moved(); return; }
+            }
             if (pillarStep(cell, towerBlock)) tower.add(cell);
         } catch (RuntimeException stuck) {
-            // Something overhead: give the cell up and take down what's there.
-            buildJob.unreachable(towerFor, "something overhead stopped the tower");
-            towerBase = null; towerFor = null;
+            // Something overhead, or no way there after all: give the cell up and take down what's there.
+            buildJob.unreachable(towerFor, tower.isEmpty() ? whyNot(stuck) : "something overhead stopped the tower");
+            towerBase = null; towerFor = null; towerDown = !tower.isEmpty();
         }
     }
 
@@ -1744,8 +1824,7 @@ final class AgentActions {
         face(Vec3.atCenterOf(cell));
         if (lift < 0) {
             // Straight up from the middle of the cell, or the block lands beside the body instead of under it.
-            var middle = new Vec3(cell.getX() + 0.5, mob.getY(), cell.getZ() + 0.5);
-            if (level.noCollision(mob, mob.getBoundingBox().move(middle.subtract(mob.position())))) mob.setPos(middle);
+            centre(cell);
             // Higher than a jump when the body starts low in the cell (standing on a slab under it).
             liftScale = Math.max(1, cell.getY() + 1.05 - mob.getY());
             lift = 0;
@@ -1770,6 +1849,12 @@ final class AgentActions {
         return false;
     }
 
+    // Moves the body to the middle of the cell's column, if there is room.
+    private void centre(BlockPos cell) {
+        var middle = new Vec3(cell.getX() + 0.5, mob.getY(), cell.getZ() + 0.5);
+        if (mob.level().noCollision(mob, mob.getBoundingBox().move(middle.subtract(mob.position())))) mob.setPos(middle);
+    }
+
     // Pillars one block up with the held block.
     private void pillar() {
         if (pillarCell == null) {
@@ -1792,27 +1877,44 @@ final class AgentActions {
         if (pillarStep(pillarCell, pillarBlock)) finish("completed", "pillared", null);
     }
 
-    // Digs the tower down from under the body's feet; the blocks drop and are picked up as the body comes down.
+    // Gets back on top of the tower and digs it down from under the body's feet; the blocks drop and are picked up as it comes down.
     private void digTower() {
-        var top = tower.get(tower.size() - 1);
-        mob.setJumping(false);
-        if (!mob.onGround()) return;
-        // Off the tower somehow: walk back within reach of it, or leave it standing if there's no way.
-        if (!top.equals(towerDig) && !hands.canWork(top, null)) {
-            try { if (reachToBuild(top, null, hands.blockInteractionRange())) tower.clear(); }
-            catch (RuntimeException unreachable) { tower.clear(); }
-            if (tower.isEmpty()) { resetMovement(); towerFor = null; }
+        if (tower.isEmpty()) {
+            // A cell still missing once the tower is down isn't reached this way.
+            if (towerFor != null) buildJob.unreachable(towerFor, "out of reach even from a tower");
+            towerFor = null; towerDig = null; towerDown = false; towerLost = false; towerSettle = 20;
+            buildJob.moved();
             return;
         }
+        var top = tower.getLast();
+        // On top of it, or falling onto it from the block just dug.
+        boolean over = standsAt(top.above()) || standsAt(top.above(2));
+        if (!over) {
+            // With no way back on, it digs from wherever it gets it in reach, or leaves it standing.
+            try { if (!towerLost) { towerDig = null; navigate(Vec3.atBottomCenterOf(top.above())); return; } }
+            catch (RuntimeException noWay) { towerLost = true; resetMovement(); }
+            if (!mob.onGround() || !hands.canWork(top, null)) {
+                boolean leave;
+                try { leave = reachToBuild(top, null, hands.blockInteractionRange()); }
+                catch (RuntimeException unreachable) { leave = true; }
+                if (leave) {
+                    towerLeft = "you found no way back to the tower you built from, so it still stands from " + at(tower.getFirst()) + " up to " + at(top) + ": dig it away";
+                    tower.clear();
+                }
+                return;
+            }
+        }
+        mob.setJumping(false);
+        if (!mob.onGround()) return;
         mob.getNavigation().stop();
+        // Off centre, it would catch on what stands beside the tower on the way down.
+        if (over) centre(top);
         face(Vec3.atCenterOf(top));
         var result = top.equals(towerDig) ? hands.tickMine() : hands.beginMine(top, null);
         towerDig = top;
         if (!"completed".equals(text(result, "status"))) return;
         tower.remove(top);
-        towerDig = null;
-        // A cell still missing once the tower is down can't be reached this way either.
-        if (tower.isEmpty() && towerFor != null) { buildJob.unreachable(towerFor, "out of reach even from a tower"); towerFor = null; towerSettle = 20; }
+        towerDig = null; approachCell = null;
     }
 
     // One tick toward a spot with the cell in reach and in view and the body clear of cells still to fill; true on arriving.
@@ -1821,7 +1923,7 @@ final class AgentActions {
             travelled = true;
             return flyAlong(() -> new FlightRoute(mob, Vec3.atCenterOf(cell), (int) Math.ceil(range) + 1, feet -> buildsFrom(feet, cell, range), pace));
         }
-        if (approachCell == null) approachCell = standingSpot(cell, feet -> buildSpot(feet, cell, range) != null, "with " + at(cell) + " in reach and in view");
+        if (approachCell == null) approachCell = openSpot(cell, feet -> buildSpot(feet, cell, range) != null, spot -> spot.distSqr(mob.blockPosition()), "with " + at(cell) + " in reach and in view");
         double span = (int) (mob.getBbWidth() + 1);
         var middle = new Vec3(approachCell.getX() + span / 2, mob.getY(), approachCell.getZ() + span / 2);
         // Out at the spot's edge, the body still rests on it.
@@ -1842,6 +1944,12 @@ final class AgentActions {
         }
         navigate(Vec3.atBottomCenterOf(approachCell));
         return false;
+    }
+
+    // A spot to build from: one the finished build would shut the body in at only when no other will do.
+    private BlockPos openSpot(BlockPos pos, java.util.function.Predicate<Vec3> works, java.util.function.ToDoubleFunction<BlockPos> cost, String what) {
+        try { return standingSpot(pos, feet -> works.test(feet) && !buildJob.shutsIn(BlockPos.containing(feet)), cost, what); }
+        catch (RuntimeException none) { return standingSpot(pos, works, cost, what); }
     }
 
     // Whether eyes over these feet have the cell in reach and in view, with the body clear of cells still to fill.
@@ -1908,7 +2016,7 @@ final class AgentActions {
         // Bodies that fly or hover just go out over the gap.
         if (face == null || !face.getAxis().isHorizontal() || flightPace() != null
             || mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.FlyingPathNavigation) return false;
-        if (!standable(net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos.above()))) return false;
+        if (!standable(pos.above())) return false;
         var path = plan(pos.above(), 0);
         if (path == null || !path.canReach()) return false;
         var feet = edgeSpot(pos, face);
@@ -1938,9 +2046,15 @@ final class AgentActions {
             && hands.canWorkFrom(feet.add(0, mob.getEyeHeight(), 0), pos, face), "with " + (face == null ? "" : "the " + face.getName() + " face of ") + at(pos) + " in reach and in view");
     }
 
-    // The nearest cell near pos the body can walk to whose feet position the test accepts.
+    // A cell near pos whose feet position the test accepts: of the 16 nearest the body the one with the shortest walk, or
+    // else of the nearest 128.
     // Species with their own flying navigation (allays, bees, parrots) may also hover in open air.
     private BlockPos standingSpot(BlockPos pos, java.util.function.Predicate<Vec3> works, String what) {
+        return standingSpot(pos, works, cell -> cell.distSqr(mob.blockPosition()), what);
+    }
+
+    // The same, with the 16 and 128 of least cost.
+    private BlockPos standingSpot(BlockPos pos, java.util.function.Predicate<Vec3> works, java.util.function.ToDoubleFunction<BlockPos> cost, String what) {
         int range = (int) Math.ceil(hands.blockInteractionRange()) + 1;
         boolean hovers = mob.getNavigation() instanceof net.minecraft.world.entity.ai.navigation.FlyingPathNavigation;
         var spots = new ArrayList<BlockPos>();
@@ -1954,16 +2068,26 @@ final class AgentActions {
             if (works.test(Vec3.atBottomCenterOf(cell))) spots.add(cell.immutable());
         }
         if (spots.isEmpty()) throw error(unreachable("nowhere to stand " + what, pos, null));
-        spots.sort(java.util.Comparator.comparingDouble(cell -> cell.distSqr(mob.blockPosition())));
-        // Pathfinding is costly, so only the nearest few are tried.
-        for (var cell : spots.subList(0, Math.min(16, spots.size()))) {
-            var path = plan(cell, 0);
-            if (path != null && path.canReach()) return cell;
+        var costs = new java.util.HashMap<BlockPos, Double>();
+        for (var spot : spots) costs.put(spot, cost.applyAsDouble(spot));
+        spots.sort(java.util.Comparator.comparingDouble(costs::get));
+        net.minecraft.world.level.pathfinder.Path path = null;
+        for (int few : new int[] {16, 128}) {
+            path = plan(java.util.Set.copyOf(spots.subList(0, Math.min(few, spots.size()))), 0);
+            if (path != null && path.canReach() && !(stayUp() && crossesPlan(path))) return path.getTarget();
+            if (few >= spots.size()) break;
         }
-        var nearest = spots.get(0);
-        throw error(unreachable("no walking path to a spot " + what + ", the nearest being " + at(nearest),
-            nearest, plan(nearest, 0)));
+        var nearest = path == null ? spots.getFirst() : path.getTarget();
+        throw error(unreachable("no walking path to a spot " + what + ", the nearest being " + at(nearest), nearest, path));
     }
+
+    // Whether the path leads through a cell the build still has to fill, which would close the way back.
+    private boolean crossesPlan(net.minecraft.world.level.pathfinder.Path path) {
+        for (int i = 0; i < path.getNodeCount(); i++) if (buildJob.fills(path.getNodePos(i))) return true;
+        return false;
+    }
+
+    private boolean standable(BlockPos cell) { return standable(net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, cell)); }
 
     // Ground the body can stand on; the pathfinder marks ground beside water, lava, fire or cacti, and rails, apart from other ground.
     private static boolean standable(net.minecraft.world.level.pathfinder.PathType type) {
@@ -2015,12 +2139,15 @@ final class AgentActions {
     }
 
     // The body's own pathfinder, or its mount's, planning a walk.
-    private net.minecraft.world.level.pathfinder.Path plan(BlockPos goal, int accuracy) {
+    private net.minecraft.world.level.pathfinder.Path plan(BlockPos goal, int accuracy) { return plan(java.util.Set.of(goal), accuracy); }
+
+    // The same to whichever of the goals is nearest.
+    private net.minecraft.world.level.pathfinder.Path plan(java.util.Set<BlockPos> goals, int accuracy) {
         // A mount searches as far as the body would.
         if (moving() != mob) searchFar(moving());
         planning = this;
         planTooLong = false;
-        try { return mob.getNavigation().createPath(goal, accuracy, WALK_LENGTH); } finally { planning = null; }
+        try { return ((toomanyagents.mixin.PathNavigationAccess) mob.getNavigation()).pathToNearest(goals, 8, false, accuracy, WALK_LENGTH); } finally { planning = null; }
     }
 
     /**
@@ -2028,6 +2155,8 @@ final class AgentActions {
      * health and leaves it at least half, so hurt it takes only the drops that don't hurt; any other takes any drop.
      */
     int dropAllowance() {
+        // Up on a tower and what it built from there, it takes only steps it can take back, so the tower stays its way down.
+        if (stayUp()) return 1;
         long now = mob.level().getGameTime();
         if (droppedAt == now) return drop;
         droppedAt = now;
@@ -2040,8 +2169,11 @@ final class AgentActions {
 
     /** Whether a walk takes this drop: one it affords anywhere, or one whose landing takes the fall (slime, water) or some of it. */
     boolean takesDrop(int height, BlockState landing, boolean water) {
+        if (stayUp()) return height <= dropAllowance();
         return water || height <= dropAllowance() || dropDamage(height, landing) <= spare();
     }
+
+    private boolean stayUp() { return busy() && "build".equals(kind) && !tower.isEmpty() && !towerDown; }
 
     /** The damage a drop does to the body, counting the block it lands on: slime takes all of it, hay and honey most, a bed half. */
     float dropDamage(int height, BlockState landing) {

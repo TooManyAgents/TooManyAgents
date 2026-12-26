@@ -126,7 +126,7 @@ interface Bot {
     save(path: string, plan: Schematic | SchematicSource): Promise<void>;   // write a plan as a vanilla structure .nbt (what structure blocks and /place template read)
   };
   diff(target: BuildTarget | [number, number, number, string][]): Promise<BuildDiff>;   // compare a plan with the world where target puts it; changes nothing
-  build(target: BuildTarget | [number, number, number, string][], options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;   // place what's missing (a bare [x, y, z, 'block'] list builds where it says), lowest first, each block once what it rests on is there, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory and towers up on a spare block it digs back (dirt is best); creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) replaces anything
+  build(target: BuildTarget | [number, number, number, string][], options?: { clear?: 'none' | 'replaceable' | 'all' }): Promise<BuildResult>;   // place what's missing (a bare [x, y, z, 'block'] list builds where it says), from the ground up, each block once what it rests on is there, until done, about 55 s pass or something needs you; run again to continue. Survival walks, uses the inventory and towers up on a spare block it digs back (dirt is best); creative flies; creative + commands writes it all at once. clear: what may be replaced, default 'replaceable' (grass, flowers); 'all' (creative only) replaces anything
 
   // Inventory and containers
   heldItem: Item | null;
