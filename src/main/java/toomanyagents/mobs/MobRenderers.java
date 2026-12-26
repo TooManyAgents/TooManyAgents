@@ -1,6 +1,11 @@
 package toomanyagents.mobs;
 
 import net.minecraft.client.model.geom.builders.LayerDefinition;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.ItemUseAnimation;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 
@@ -30,5 +35,17 @@ public final class MobRenderers {
             event.registerEntityRenderer(Mobs.CODEX.get(), context -> new RobotRenderer<>(context, "codex"));
         });
         *///?}
+    }
+
+    /** How far out the arm is, part of the way through a swing, as vanilla has it: fast out, slow back. */
+    static float swing(float attack) {
+        float back = 1 - attack;
+        return Mth.sin((1 - back * back * back * back) * Mth.PI);
+    }
+
+    /** Whether the body holds up a shield on this arm, as a player blocks. */
+    static boolean raisesShield(LivingEntity body, HumanoidArm arm) {
+        return body.isUsingItem() && body.getUseItem().getUseAnimation() == ItemUseAnimation.BLOCK
+            && (body.getUsedItemHand() == InteractionHand.MAIN_HAND) == (body.getMainArm() == arm);
     }
 }

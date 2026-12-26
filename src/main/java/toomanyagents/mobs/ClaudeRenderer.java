@@ -22,6 +22,7 @@ import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.HumanoidArm;
 
 /**
  * A player-shaped Claude: a white face set in a flat ring of orange spark rays, a ribbed purple jumper, turned-up jeans,
@@ -68,6 +69,11 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.St
     @Override
     public Identifier getTextureLocation(State claude) {
         return claude.suit ? SUIT : TEXTURE;
+    }
+
+    @Override
+    protected HumanoidModel.ArmPose getArmPose(Claude claude, HumanoidArm arm) {
+        return MobRenderers.raisesShield(claude, arm) ? HumanoidModel.ArmPose.BLOCK : super.getArmPose(claude, arm);
     }
 
     // Scaled like a player model.
@@ -156,6 +162,8 @@ final class ClaudeRenderer extends HumanoidMobRenderer<Claude, ClaudeRenderer.St
         //?} else {
         /*@Override
         public void setupAnim(Claude claude, float walk, float walkAmount, float age, float headYaw, float headPitch) {
+            rightArmPose = MobRenderers.raisesShield(claude, HumanoidArm.RIGHT) ? ArmPose.BLOCK : ArmPose.EMPTY;
+            leftArmPose = MobRenderers.raisesShield(claude, HumanoidArm.LEFT) ? ArmPose.BLOCK : ArmPose.EMPTY;
             super.setupAnim(claude, walk, walkAmount, age, headYaw, headPitch);
             swish(walk, walkAmount);
         }

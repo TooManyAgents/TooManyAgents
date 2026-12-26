@@ -29,15 +29,6 @@ public final class Codex extends PathfinderMob {
         goalSelector.addGoal(7, new RandomLookAroundGoal(this));
     }
 
-    //? if <26.3 {
-    /*// This version moves a swing along only for monsters and players.
-    @Override
-    public void aiStep() {
-        updateSwingTime();
-        super.aiStep();
-    }
-    *///?}
-
     static AttributeSupplier.Builder attributes() {
         return Mob.createMobAttributes().add(Attributes.MAX_HEALTH, 12).add(Attributes.MOVEMENT_SPEED, 0.25);
     }

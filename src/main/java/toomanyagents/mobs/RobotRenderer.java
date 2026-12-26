@@ -57,6 +57,8 @@ final class RobotRenderer<T extends Mob> extends MobRenderer<T, RobotRenderer.St
         super.extractRenderState(robot, state, partialTick);
         ArmedEntityRenderState.extractArmedEntityRenderState(robot, state, itemModelResolver, partialTick);
         state.id = robot.getId();
+        state.rightShield = MobRenderers.raisesShield(robot, HumanoidArm.RIGHT);
+        state.leftShield = MobRenderers.raisesShield(robot, HumanoidArm.LEFT);
     }
 
     @Override
@@ -64,9 +66,10 @@ final class RobotRenderer<T extends Mob> extends MobRenderer<T, RobotRenderer.St
         return texture;
     }
 
-    /** A robot's id, which sets its idle bob apart from others', with what it holds. */
+    /** A robot's id, which sets its idle bob apart from others', with what it holds and whether that is a raised shield. */
     static final class State extends ArmedEntityRenderState {
         int id;
+        boolean rightShield, leftShield;
     }
     //?} else {
     /*@Override
@@ -132,6 +135,7 @@ final class RobotRenderer<T extends Mob> extends MobRenderer<T, RobotRenderer.St
             float walk = robot.walkAnimationPos, walkAmount = robot.walkAnimationSpeed, age = robot.ageInTicks;
             float headYaw = robot.yRot, headPitch = robot.xRot, attackTime = robot.swingAnimation;
             int id = robot.id;
+            boolean rightShield = robot.rightShield, leftShield = robot.leftShield;
             boolean leftSwings = robot.currentSwing != null && robot.currentSwing.hand().asArm(robot.mainArm) == HumanoidArm.LEFT;
         //?} else {
         /*@Override
@@ -143,6 +147,7 @@ final class RobotRenderer<T extends Mob> extends MobRenderer<T, RobotRenderer.St
         public void setupAnim(T robot, float walk, float walkAmount, float age, float headYaw, float headPitch) {
             root.getAllParts().forEach(ModelPart::resetPose);
             int id = robot.getId();
+            boolean rightShield = MobRenderers.raisesShield(robot, HumanoidArm.RIGHT), leftShield = MobRenderers.raisesShield(robot, HumanoidArm.LEFT);
             boolean leftSwings = (robot.swingingArm == InteractionHand.OFF_HAND) != (robot.getMainArm() == HumanoidArm.LEFT);
         *///?}
             // Short legs take quick steps.
@@ -170,16 +175,24 @@ final class RobotRenderer<T extends Mob> extends MobRenderer<T, RobotRenderer.St
             leftArm.zRot -= idle * 0.05F;
 
             // A swing brings the arm up and over, as a player's does.
-            float back = 1 - attackTime;
             var swinging = leftSwings ? leftArm : rightArm;
-            swinging.xRot -= Mth.sin((1 - back * back * back * back) * Mth.PI) * 1.4F;
+            swinging.xRot -= MobRenderers.swing(attackTime) * 1.4F;
             swinging.zRot += Mth.sin(attackTime * Mth.PI) * (leftSwings ? -0.3F : 0.3F);
+
+            if (rightShield) raise(rightArm, -1);
+            if (leftShield) raise(leftArm, 1);
 
             head.yRot = headYaw * Mth.DEG_TO_RAD;
             head.xRot = headPitch * Mth.DEG_TO_RAD * 0.6F;
 
             // A tilted head settles onto the body, about 7px by 5px, so no gap opens under the side that lifts.
             head.y += Math.abs(Mth.sin(head.xRot)) * 2.5F + Math.abs(Mth.sin(head.zRot)) * 3.5F;
+        }
+
+        // Brings the arm up across the front, as a player's does behind a shield. side: -1 for the right arm, 1 for the left.
+        private static void raise(ModelPart arm, int side) {
+            arm.xRot = arm.xRot * 0.5F - 1.1F;
+            arm.yRot = side * 0.52F;
         }
 
         @Override
