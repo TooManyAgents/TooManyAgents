@@ -1,6 +1,7 @@
 """Prevent agent x-ray: what a Survival body's scripts are sent of the ground. A stone hill with grass on top stands
 east of the origin; a tunnel runs into it from the origin, ending at a dirt wall with a sealed cave behind. The body
-looks from the hilltop, then from the tunnel, then digs into the cave; a Creative body sees everything.
+looks from the hilltop, then from the tunnel, then digs into the cave; a Creative body sees everything. What is in
+the cave is also looked for among the entities, in its light, a capture, a diff, and why a walk or build there fails.
 
 What a body learns stays known for the world session, so each run builds its hill in a fresh place."""
 
@@ -48,6 +49,9 @@ FIXTURE = [
     f'fill {h(0, 0, -3)} {h(5, 4, 3)} minecraft:air', f'setblock {h(3, 0, 0)} minecraft:chest',
     f'setblock {h(6, 1, 0)} minecraft:diamond_ore', f'setblock {h(2, -1, 2)} minecraft:water',
     f'setblock {h(4, -1, -2)} minecraft:lava', f'setblock {h(3, -2, 0)} minecraft:iron_ore',
+    # In the cave, and a pig on the hilltop too.
+    f'summon minecraft:chest_minecart {h(1, 0, 2)} {{NoGravity:1b,Tags:["sight"]}}', f'summon minecraft:armor_stand {h(1, 0, -2)} {{Tags:["sight"]}}',
+    f'summon minecraft:pig {h(3, 0, 2)} {{NoAI:1b,Silent:1b,Tags:["sight"]}}', f'summon minecraft:pig {h(18, 30, 18)} {{NoAI:1b,Silent:1b,Tags:["sight"]}}',
 ]
 
 PROBES = {
@@ -76,12 +80,42 @@ for (let x = -26; x <= 25; x++) {
 }
 return { probes, found, counts: Object.fromEntries(Object.entries(counts).sort()) };'''
 
+# The cave by every other way of asking.
+ASK = '''const o = new Vec3(...args.origin), hill = ([x, y, z]) => o.offset(x + 30, y, z);
+const entities = Object.values(bot.entities).filter(e => ['pig', 'chest_minecart', 'armor_stand'].includes(e.name) && e.position.distanceTo(hill([0, 15, 0])) < 40)
+  .map(e => e.name + (e.position.y > o.y + 20 ? ' on the hill' : ' in the cave')).sort();
+const { materials, blocks, unseen } = await bot.schematic({ from: hill([-1, -2, -3]), to: hill([6, 4, 3]) });
+// A wrong guess at a chest, a right one at ore, and stone in the open cave.
+const cells = [[3, 0, 0, 'oak_planks'], [6, 1, 0, 'diamond_ore'], [2, 1, 0, 'stone']].map(([x, y, z, block]) => [...hill([x, y, z]).toArray(), block]);
+const diff = await bot.diff(cells);
+const has = rows => rows.map(row => row.has ?? null);
+const told = { entities, light: bot.blockAt(hill([4, 0, -2])).light, capture: { materials, blocks, unseen },
+  diff: { done: diff.done, missing: diff.missing, conflicts: diff.conflicts, unseen: diff.unseen, floating: diff.floating, conflicting: diff.conflicting,
+    needs: Object.keys(diff.materials).sort(), has: has(diff.examples.conflicts) } };
+if (args.act) {
+  // Why it fails, without the coordinates. Looking about in between: a run of failed actions would hand the script back early.
+  const why = async act => {
+    await bot.look(0, 0, true);
+    try { await act(); return 'arrived'; } catch (error) { return error.message.split(';')[0].replace(/-?\\d+,-?\\d+,-?\\d+/, 'it'); }
+  };
+  told.walks = [];
+  // In the cave, its chest, rock, and the ore in the dirt, which reads as stone.
+  for (const goal of [[2, 0, 0], [3, 0, 0], [0, 8, 0], [12, 26, 12]]) told.walks.push(await why(() => bot.moveTo(hill(goal))));
+  told.approach = await why(() => bot.approach(bot.blockAt(hill([3, 0, 0]))));
+  const built = await bot.build([[...hill([3, 0, 0]).toArray(), 'oak_planks']]);
+  told.build = { stopped: built.stopped, has: has(Object.values(built.examples).flat()) };
+}
+return told;'''
 
-def look(t):
-    body, failed = t.call('minecraft_run', {'code': LOOK, 'args': {'origin': t.origin, 'probes': PROBES, 'things': THINGS}, 'deadline': 120})
-    assert not failed and 'result' in body, body
+
+def look(t, act=False):
+    facts = {}
+    for code in (LOOK, ASK):
+        body, failed = t.call('minecraft_run', {'code': code, 'args': {'origin': t.origin, 'probes': PROBES, 'things': THINGS, 'act': act}, 'deadline': 120})
+        assert not failed and 'result' in body, body
+        facts.update(body['result']['value'])
     t.exercised(*COVERS)
-    return body['result']['value']
+    return facts
 
 
 def mode(t, name):
@@ -94,6 +128,7 @@ def place(t, x, y, z, yaw=-90):
 
 def build(t):
     mode(t, 'gamemaster')
+    t.command(f'kill @e[tag=sight,x={t.origin[0]},y={t.origin[1]},z={t.origin[2]},distance=..80]')
     for command in FIXTURE:
         t.command(command)
     t.command(f'kill @e[type=minecraft:item,x={t.origin[0]},y={t.origin[1]},z={t.origin[2]},distance=..80]')
@@ -106,12 +141,14 @@ def hilltop(t):
     build(t)
     place(t, 15, 30, -15)
     mode(t, 'survival')
-    return look(t)
+    facts = look(t, act=True)
+    assert facts['entities'] == ['pig on the hill'] and facts['light'] == 0 and facts['capture']['blocks'] == 0 and facts['build']['has'] == [None], facts
+    return facts
 
 
 def tunnel(t):
     place(t, -4, 0, 0)
-    return look(t)
+    return look(t, act=True)
 
 
 def dug_in(t):
@@ -133,7 +170,7 @@ def creative(t):
         place(t, -40, 0, 0)
 
 
-COVERS = ['bot.blockAt', 'bot.findBlocks', 'bot.waitForChunksToLoad', 'Block.name']
+COVERS = ['bot.blockAt', 'bot.findBlocks', 'bot.waitForChunksToLoad', 'Block.name', 'Block.light', 'bot.entities', 'bot.schematic', 'Schematic.unseen', 'bot.diff', 'BuildDiff.unseen']
 CASES = [
     ('from the hilltop a survival body sees the surface and nothing sealed under it', COVERS, hilltop),
     ('in the tunnel it sees the tunnel and ore touching it, not ore behind rock or the cave', COVERS, tunnel),

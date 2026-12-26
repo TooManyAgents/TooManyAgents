@@ -380,7 +380,7 @@ final class GameAccess {
                     var controller = actions(call.body, mob);
                     controller.requireScript(string(call.args, "scriptId", 80));
                     var view = CameraCapture.View.of(call.args, controller.cameraPlan(call.args));
-                    CameraCapture.capture((ServerLevel) mob.level(), mob.getUUID(), view, groundSight(current, mob, controller)).whenComplete((result, failure) -> {
+                    CameraCapture.capture((ServerLevel) mob.level(), mob.getUUID(), view, controller.groundSight()).whenComplete((result, failure) -> {
                         if (failure != null) call.result.completeExceptionally(failure);
                         else call.result.complete(result);
                     });
@@ -1333,11 +1333,11 @@ final class GameAccess {
                 var a = request.getAsJsonObject("planFrom");
                 var b = request.getAsJsonObject("planTo");
                 var schematic = Schematic.capture(level, BlockPos.containing(a.get("x").getAsDouble(), a.get("y").getAsDouble(), a.get("z").getAsDouble()),
-                    BlockPos.containing(b.get("x").getAsDouble(), b.get("y").getAsDouble(), b.get("z").getAsDouble()));
+                    BlockPos.containing(b.get("x").getAsDouble(), b.get("y").getAsDouble(), b.get("z").getAsDouble()), null);
                 plan = new CameraCapture.Plan(schematic, new Schematic.Placement(BlockPos.ZERO,
                     net.minecraft.world.level.block.Rotation.NONE, net.minecraft.world.level.block.Mirror.NONE));
             }
-            return CameraCapture.capture(level, mob.getUUID(), CameraCapture.View.of(request, plan), byMob.get(mob) instanceof AgentActions controller ? groundSight(current, mob, controller) : null);
+            return CameraCapture.capture(level, mob.getUUID(), CameraCapture.View.of(request, plan), byMob.get(mob) instanceof AgentActions controller ? controller.groundSight() : null);
         }).thenCompose(image -> image);
     }
 
@@ -1944,8 +1944,10 @@ final class GameAccess {
     }
 
     private JsonObject scriptSnapshot(MinecraftServer current, Mob mob, AgentActions controller, boolean terminalDeath) {
-        var snapshot = observe(current, mob);
         var level = (ServerLevel) mob.level();
+        // First, as this is when the body looks around: which entities it sees goes by the ground it knows.
+        var columns = controller.columns.snapshot(level, mob, workingRadius(current), controller.groundSight());
+        var snapshot = observe(current, controller);
         var worldState = new JsonObject();
         // Decimal strings preserve all signed-long bits through JSON/QuickJS.
         worldState.addProperty("dayTime", Long.toString(level./*? if >=26.1 {*/getOverworldClockTime()/*?} else {*//*getDayTime()*//*?}*/));
@@ -1980,21 +1982,12 @@ final class GameAccess {
             if (entity != null) ScriptEntities.enrich(entity, observed, items);
         }
         snapshot.add("action", controller.status(""));
-        snapshot.add("columnView", controller.columns.snapshot(level, mob, workingRadius(current), groundSight(current, mob, controller)));
+        snapshot.add("columnView", columns);
         snapshot.addProperty("minY", mob.level().getMinY());
         snapshot.addProperty("height", mob.level().getHeight());
         snapshot.addProperty("revision", controller.nextSnapshotRevision());
         snapshot.addProperty("completedActionSequence", controller.completedActionSequence());
         return snapshot;
-    }
-
-    /**
-     * What a body knows of the ground, which its scripts and camera see instead of the ground itself; null when it sees all.
-     * A body that plays Survival sees ore as a player does, unless the world lets agents see through rock.
-     */
-    private GroundSight groundSight(MinecraftServer current, Mob mob, AgentActions controller) {
-        boolean seesAll = agentState(mob).mode().creative || !AgentRules.PREVENT_XRAY.on(current);
-        return seesAll ? null : controller.sight;
     }
 
     private JsonObject executeOperation(MinecraftServer current, Body body, Operation operation, JsonObject arguments) {
@@ -3005,14 +2998,16 @@ final class GameAccess {
         return level.hasChunksAt(BlockPos.containing(box.minX, box.minY, box.minZ), BlockPos.containing(box.maxX, box.maxY, box.maxZ));
     }
 
-    /** A body sees what a vanilla client would track: each type's tracking range, within the working distance. */
-    private static boolean observes(Mob mob, Entity entity) {
+    /** A body sees what a vanilla client would track: each type's tracking range, within the working distance, but not in ground it hasn't seen. */
+    private static boolean observes(AgentActions controller, Entity entity) {
+        var mob = controller.mob;
         if (entity.level() != mob.level()) return false;
         double range = Math.min(mob.level().getServer().getScaledTrackingDistance(entity.getType().clientTrackingRange() * 16), workingRadius(mob.level().getServer()));
-        return entity.position().subtract(mob.position()).horizontalDistanceSqr() <= range * range;
+        return entity.position().subtract(mob.position()).horizontalDistanceSqr() <= range * range && controller.perceives(entity);
     }
 
-    private JsonObject observe(MinecraftServer current, Mob mob) {
+    private JsonObject observe(MinecraftServer current, AgentActions controller) {
+        var mob = controller.mob;
         int radius = workingRadius(current);
         var result = new JsonObject();
         result.addProperty("session", worldSession.get());
@@ -3026,7 +3021,7 @@ final class GameAccess {
         result.add("localPlayer", Observations.entity(owner));
         result.addProperty("localPlayerDimension", owner.level().dimension().identifier().toString());
         result.addProperty("radius", radius);
-        var nearby = mob.level().getEntities(mob, mob.getBoundingBox().inflate(radius, mob.level().getHeight(), radius), entity -> entity.isAlive() && !(entity instanceof PartEntity<?>) && observes(mob, entity));
+        var nearby = mob.level().getEntities(mob, mob.getBoundingBox().inflate(radius, mob.level().getHeight(), radius), entity -> entity.isAlive() && !(entity instanceof PartEntity<?>) && observes(controller, entity));
         nearby.sort(Comparator.comparingDouble(mob::distanceToSqr));
         var entities = new JsonArray();
         nearby.stream().limit(ENTITY_LIMIT).forEach(entity -> entities.add(Observations.entity(entity)));
@@ -3117,7 +3112,7 @@ final class GameAccess {
         for (var controller : actions.values()) {
             if (!controller.scripted() || controller.mob.level() != event.level
                 || event.recipient != null && event.recipient != controller.hands) continue;
-            if (!controller.mob.blockPosition().closerToCenterThan(position, event.longDistance ? 512 : 32)) continue;
+            if (!controller.mob.blockPosition().closerToCenterThan(position, event.longDistance ? 512 : 32) || controller.unseen(BlockPos.containing(position))) continue;
             if (data == null) {
                 var type = BuiltInRegistries.PARTICLE_TYPE.getKey(event.options.getType());
                 data = JsonState.object("name", type.getNamespace().equals("minecraft") ? type.getPath() : type.toString(),
@@ -3288,7 +3283,7 @@ final class GameAccess {
         if (subject instanceof AgentHands hands) subject = hands.visibleBody();
         if (cause instanceof AgentHands hands) cause = hands.visibleBody();
         for (var controller : actions.values()) {
-            if (!controller.scripted() || !observes(controller.mob, subject)) continue;
+            if (!controller.scripted() || !observes(controller, subject)) continue;
             try {
                 var event = new JsonObject(); event.addProperty("name", kind);
                 var entities = new JsonArray();
@@ -3297,7 +3292,8 @@ final class GameAccess {
                 ScriptEntities.enrich(subject, primary, items);
                 entities.add(primary);
                 event.addProperty("subject", subject.getId());
-                if (cause != null && observes(controller.mob, cause)) {
+                // What hurt the body is always told: 1.21.1 notes its attacker only after this event.
+                if (cause != null && (subject == controller.mob && cause.level() == level || observes(controller, cause))) {
                     event.addProperty("cause", cause.getId());
                     var secondary = Observations.entity(cause);
                     ScriptEntities.enrich(cause, secondary, items);

@@ -118,7 +118,7 @@ final class AgentActions {
     private long actionSequence, completedActionSequence;
     ScriptColumns columns;
     /** What this body has seen of the ground, kept from one script to the next, and by GameAccess across its deaths. */
-    final GroundSight sight;
+    private final GroundSight sight;
 
     AgentActions(Mob mob, GroundSight sight, String session, Map<String, Long> holds, Supplier<ServerPlayer> player, Supplier<BodySettings.Mode> mode,
                  java.util.function.Function<JsonObject, JsonObject> chatAction,
@@ -131,7 +131,7 @@ final class AgentActions {
         this.chatAction = chatAction;
         this.tabComplete = tabComplete;
         hands = new AgentHands(mob, mode);
-        flight = new Flight(mob);
+        flight = new Flight(mob, this::unseen);
         // Paths may go through wooden doors; walking opens them (Doorways). They may cross water, and steering floats
         // the body up (GameAccess.steer). A body swims about half as fast as it walks, so a block of water costs as three
         // of land, and a walk goes a dry way round when that is not much longer. Land beside water costs as other land,
@@ -323,6 +323,32 @@ final class AgentActions {
         stateSnapshot = null;
     }
 
+    /**
+     * What the body knows of the ground, which its scripts and camera see instead of the ground itself; null when it sees all.
+     * A body that plays Survival sees ore as a player does, unless the world lets agents see through rock.
+     */
+    GroundSight groundSight() {
+        return hands.mode().creative || !AgentRules.PREVENT_XRAY.on(mob.level().getServer()) ? null : sight;
+    }
+
+    /** Whether this cell is in ground the body hasn't seen. */
+    boolean unseen(BlockPos pos) { return groundSight() instanceof GroundSight known && known.hides(mob.level(), pos); }
+
+    // How far off a creature is heard in ground the body hasn't seen, about as far as its sounds carry to a player.
+    private static final int HEARING = 16;
+
+    /**
+     * Whether the ground lets the body tell this entity is there. In ground it hasn't seen it hears creatures close by, and
+     * always knows of players, agents, its player's pets, what it rides with and what last hurt it.
+     */
+    boolean perceives(Entity entity) {
+        return entity instanceof net.minecraft.world.entity.player.Player || AgentRules.agentBody(entity)
+            || entity instanceof Mob && mob.distanceToSqr(entity) <= HEARING * HEARING
+            || entity instanceof net.minecraft.world.entity.TamableAnimal pet && pet.isOwnedBy(hands)
+            || entity.isPassengerOfSameVehicle(mob) || entity == mob.getLastHurtByMob()
+            || !unseen(entity.blockPosition());
+    }
+
     void recordMessage(JsonObject message) {
         if (!scripted()) return;
         int size = message.toString().length();
@@ -373,7 +399,7 @@ final class AgentActions {
         boolean breaking = event.block == null;
         if (breaking && (event.breakerId == mob.getId() || event.breakerId == hands.getId())) return;
         double range = breaking ? 32 : 64;
-        if (mob.position().distanceToSqr(Vec3.atLowerCornerOf(event.position)) >= range * range) return;
+        if (mob.position().distanceToSqr(Vec3.atLowerCornerOf(event.position)) >= range * range || unseen(event.position)) return;
         if (blockEvents.size() >= 256) { failObservation("script_block_event_overflow"); return; }
         try { blockEvents.addLast(event.snapshot()); }
         catch (RuntimeException invalid) { failObservation("script_invalid_block_event"); }
@@ -1247,11 +1273,13 @@ final class AgentActions {
             var end = path == null ? null : path.getEndNode();
             boolean reaches = path != null && (path.canReach() || end != null && (end.asBlockPos().equals(pos) || accuracy > 0 && !end.asBlockPos().equals(moving.blockPosition())));
             boolean found = reaches && (mob.getNavigation().moveTo(path, 1.0) || mob.getNavigation().isDone());
-            if (!found) throw error(unreachable(switch (net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos)) {
+            // What the body takes the goal for: null in ground it hasn't seen, where the error doesn't say what is there.
+            var there = found ? null : new GroundSight.Reading(level, groundSight()).at(pos);
+            if (!found) throw error(unreachable(there == null ? "no walking path to " + at(pos) : switch (net.minecraft.world.level.pathfinder.WalkNodeEvaluator.getPathTypeStatic(mob, pos)) {
                 case OPEN -> "nothing to stand on at " + at(pos);
                 case POWDER_SNOW, ON_TOP_OF_POWDER_SNOW -> net.minecraft.world.level.block.PowderSnowBlock.canEntityWalkOnPowderSnow(mob)
                     ? "no walking path to " + at(pos) : at(pos) + " is powder snow, which holds you up only in leather boots";
-                case BLOCKED -> at(pos) + " is " + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).getPath() + ", which isn't walkable";
+                case BLOCKED -> at(pos) + " is " + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(there.getBlock()).getPath() + ", which isn't walkable";
                 default -> "no walking path to " + at(pos) + (planTooLong ? " within the " + WALK_LENGTH + " blocks a walk goes" : "");
             }, pos, path));
         }
@@ -1381,7 +1409,7 @@ final class AgentActions {
         var blocks = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.BLOCK);
         if (args.has("base64")) return Schematic.read(java.util.Base64.getDecoder().decode(args.get("base64").getAsString()), blocks,
             level.getServer().getFixerUpper(), PLAN_LIMIT);
-        if (args.has("from")) return Schematic.capture(level, corner(args.getAsJsonObject("from")), corner(args.getAsJsonObject("to")));
+        if (args.has("from")) return Schematic.capture(level, corner(args.getAsJsonObject("from")), corner(args.getAsJsonObject("to")), groundSight());
         var cells = new ArrayList<Schematic.Cell>();
         for (var value : args.getAsJsonArray("blocks")) {
             var row = value.getAsJsonArray();
@@ -1447,7 +1475,7 @@ final class AgentActions {
     JsonObject diff(JsonObject args) {
         var plan = schematics.get(text(args, "schematic"));
         if (plan == null) throw error("schematic_not_loaded");
-        return Building.diff((ServerLevel) mob.level(), plan, placement(args), booleanOption(args, "ignoreAir"), hands.getInventory());
+        return Building.diff((ServerLevel) mob.level(), plan, placement(args), booleanOption(args, "ignoreAir"), hands.getInventory(), groundSight());
     }
 
     private static Schematic.Placement placement(JsonObject args) {
@@ -1659,7 +1687,7 @@ final class AgentActions {
 
     // The build's result, saying so when it left a tower standing, or is done with a body on foot shut inside it.
     private JsonObject built(String stopped) {
-        var result = buildJob.result(stopped);
+        var result = buildJob.result(stopped, groundSight());
         if (result.get("stopped").getAsString().equals("done") && !hands.mode().creative && flightPace() == null && shutIn())
             result.addProperty("note", "the build is done, and no walk leads out from where you stand");
         else if (towerLeft != null) result.addProperty("note", towerLeft);
@@ -2078,7 +2106,6 @@ final class AgentActions {
             if (!standable(type) && !scaffolding && !(hovers && type == net.minecraft.world.level.pathfinder.PathType.OPEN)) continue;
             if (works.test(Vec3.atBottomCenterOf(cell))) spots.add(cell.immutable());
         }
-        if (spots.isEmpty()) throw error(unreachable("nowhere to stand " + what, pos, null));
         var costs = new java.util.HashMap<BlockPos, Double>();
         for (var spot : spots) costs.put(spot, cost.applyAsDouble(spot));
         spots.sort(java.util.Comparator.comparingDouble(costs::get));
@@ -2088,6 +2115,10 @@ final class AgentActions {
             if (path != null && path.canReach() && !(stayUp() && crossesPlan(path))) return path.getTarget();
             if (few >= spots.size()) break;
         }
+        // Spots in ground it hasn't seen are walked to all the same, but not told of.
+        if (path != null && unseen(path.getTarget())) path = null;
+        spots.removeIf(this::unseen);
+        if (spots.isEmpty()) throw error(unreachable((groundSight() == null ? "nowhere to stand " : "nowhere you know of to stand ") + what, pos, null));
         var nearest = path == null ? spots.getFirst() : path.getTarget();
         throw error(unreachable("no walking path to a spot " + what + ", the nearest being " + at(nearest), nearest, path));
     }

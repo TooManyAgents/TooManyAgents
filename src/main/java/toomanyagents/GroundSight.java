@@ -3,10 +3,12 @@ package toomanyagents;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
@@ -25,20 +27,23 @@ import net.neoforged.neoforge.common.Tags;
 /**
  * What a Survival body knows of the ground, as a player would: the surface, and below it only the space it is in.
  * Its scripts are sent everything else underground as plain rock - caves it has no way into, what lies in them, and
- * ore that no open space of its own touches.
+ * ore that no open space of its own touches. Nor does it see creatures and things in ground it doesn't know.
  *
- * The surface is each column's natural ground, a few blocks deep, and everything standing on it, at any distance. The body's space is the cave, tunnel or room around
- * it, followed through air and water for a number of steps; that space and its walls are known, and stay known, and
- * so is the drop under its far edge. The body's size and where it faces don't matter. Ore shows only where the body's space touches it, even at the surface.
+ * The surface is each column's natural ground, a few blocks deep, and everything standing on it, at any distance, with
+ * the faces of cliffs and of buildings made of the same blocks as the ground. The body's space is the cave, tunnel or
+ * room around it, followed through air and water for a number of steps; that space and its walls are known, and stay
+ * known, and so is the drop under its far edge. The body's size and where it faces don't matter. Ore shows only where the body's space touches it, even at the surface.
  */
 final class GroundSight {
     // How far the body's space is followed, and the most cells of it looked at.
     private static final int STEPS = 32, CELLS = 48_000, SIDE = 2 * STEPS + 1;
     // How many blocks under a column's top show without being reached.
-    private static final int SURFACE = 6;
+    static final int SURFACE = 6;
     private static final int[][] SIDES = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
     // Known cells by chunk section, 4096 bits each.
     private final Long2ObjectOpenHashMap<BitSet> known = new Long2ObjectOpenHashMap<>();
+    // Ore on the faces of cliffs and walls, which reads as rock like the ore in the surface.
+    private final LongOpenHashSet faceOre = new LongOpenHashSet();
     private final BitSet visited = new BitSet(SIDE * SIDE * SIDE);
     private final int[] queue = new int[CELLS];
     private final byte[] steps = new byte[CELLS];
@@ -87,11 +92,41 @@ final class GroundSight {
         return bits != null && bits.get(bit(pos));
     }
 
+    private void know(BlockPos pos) {
+        known.computeIfAbsent(SectionPos.asLong(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4), key -> new BitSet(4096)).set(bit(pos));
+    }
+
     private static int bit(BlockPos pos) { return pos.getX() & 15 | (pos.getZ() & 15) << 4 | (pos.getY() & 15) << 8; }
+
+    private boolean sees(LevelChunk chunk, BlockPos pos) { return knows(pos) || pos.getY() >= surface(chunk, pos.getX(), pos.getZ()); }
 
     /** What the body takes this block for. */
     BlockState shown(LevelChunk chunk, BlockPos pos, BlockState state) {
-        return (ore(state) ? knows(pos) : pos.getY() >= surface(chunk, pos.getX(), pos.getZ()) || knows(pos)) ? state : ground(chunk.getLevel(), pos.getY());
+        return (ore(state) ? knows(pos) : sees(chunk, pos)) ? state : ground(chunk.getLevel(), pos.getY());
+    }
+
+    /** Whether this cell is in ground the body hasn't seen, or isn't loaded. */
+    boolean hides(Level level, BlockPos pos) {
+        // getChunkNow never starts a load.
+        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+        return chunk == null || !sees(chunk, pos);
+    }
+
+    /** Reads many loaded blocks as a body with this sight knows them, or as they are with none, working each column's surface out once. */
+    static final class Reading {
+        private final ServerLevel level;
+        private final GroundSight sight;
+        private final Long2IntOpenHashMap surfaces = new Long2IntOpenHashMap();
+
+        Reading(ServerLevel level, GroundSight sight) { this.level = level; this.sight = sight; }
+
+        /** The block, rock for ore the body hasn't reached, or null in ground it hasn't seen. */
+        BlockState at(BlockPos pos) {
+            var state = level.getBlockState(pos);
+            if (sight == null || sight.knows(pos)) return state;
+            int surface = surfaces.computeIfAbsent(column(pos.getX(), pos.getZ()), key -> surface(level.getChunkAt(pos), pos.getX(), pos.getZ()));
+            return pos.getY() < surface && !sight.faceOre.contains(pos.asLong()) ? null : ore(state) ? ground(level, pos.getY()) : state;
+        }
     }
 
     //? if >=1.21.9
@@ -152,8 +187,39 @@ final class GroundSight {
         return surface;
     }
 
-    /** A block changed somewhere: digging opens the way. */
+    /** The cells of a chunk section in ground the body hasn't seen, bit x + 16 z + 256 y. surface is each column's, as surfaces gives them. */
+    BitSet hidden(SectionPos section, int[] surface) {
+        var hidden = new BitSet(4096);
+        for (int i = 0; i < 256; i++) for (int y = Math.min(15, surface[i] - section.minBlockY() - 1); y >= 0; y--) hidden.set(i | y << 8);
+        var known = known(section.x(), section.y(), section.z());
+        if (known != null) hidden.andNot(known);
+        return hidden;
+    }
+
+    /** Learns the faces of a chunk's cliffs and walls, which show from afar: what is beside an open cell that shows. */
+    void faces(LevelChunk chunk, int[] surface) {
+        var pos = new BlockPos.MutableBlockPos();
+        for (int i = 0; i < 256; i++) for (var side : Direction.Plane.HORIZONTAL) {
+            int x = chunk.getPos().getMinBlockX() + (i & 15), z = chunk.getPos().getMinBlockZ() + (i >> 4);
+            int besideX = x + side.getStepX(), besideZ = z + side.getStepZ();
+            var beside = chunk.getLevel().getChunkSource().getChunkNow(besideX >> 4, besideZ >> 4);
+            if (beside == null) continue;
+            for (int y = beside == chunk ? surface[besideX & 15 | (besideZ & 15) << 4] : surface(beside, besideX, besideZ); y < surface[i]; y++)
+                if (!beside.getBlockState(pos.set(besideX, y, besideZ)).isSolidRender(/*? if <1.21.2 {*/ /*chunk.getLevel(), pos*//*?}*/)) {
+                    if (ore(chunk.getBlockState(pos.set(x, y, z)))) faceOre.add(pos.asLong());
+                    else know(pos);
+                }
+        }
+    }
+
+    /** The ground may have changed while nothing was watching. */
     void changed() { changed = true; }
+
+    /** A block changed: digging opens the way, and one the body sees go in stays known under whatever is built over it. */
+    void changed(ServerLevel level, BlockPos pos) {
+        changed = true;
+        if (!hides(level, pos)) know(pos);
+    }
 
     /** Blocks the body's space has just reached that aren't the rock they were taken for. Looks four times a second at most, and only once the body has moved or blocks have changed. Server thread. */
     List<BlockPos> look(ServerLevel level, Mob body) {
@@ -212,10 +278,8 @@ final class GroundSight {
     /** The body's space or a wall of it. Only what wouldn't show anyway is kept. */
     private void learn(LevelChunk chunk, BlockPos pos, BlockState state, List<BlockPos> found) {
         if (!ore(state) && pos.getY() >= surfaceNow(chunk, pos.getX(), pos.getZ())) return;
-        var bits = known.computeIfAbsent(SectionPos.asLong(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4), key -> new BitSet(4096));
-        int bit = bit(pos);
-        if (bits.get(bit)) return;
-        bits.set(bit);
+        if (knows(pos)) return;
+        know(pos);
         if (state != ground(chunk.getLevel(), pos.getY())) found.add(pos.immutable());
     }
 
@@ -229,7 +293,7 @@ final class GroundSight {
     }
 
     private int top(ServerLevel level, int x, int z) {
-        long key = (long) x << 32 | z & 0xFFFFFFFFL;
+        long key = column(x, z);
         if (tops.containsKey(key)) return tops.get(key);
         var chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
         int top = chunk == null ? Integer.MIN_VALUE : chunk.getHeight(Heightmap.Types.WORLD_SURFACE, x & 15, z & 15);
@@ -238,10 +302,12 @@ final class GroundSight {
     }
 
     private int surfaceNow(LevelChunk chunk, int x, int z) {
-        long key = (long) x << 32 | z & 0xFFFFFFFFL;
+        long key = column(x, z);
         if (!surfaces.containsKey(key)) surfaces.put(key, surface(chunk, x, z));
         return surfaces.get(key);
     }
+
+    private static long column(int x, int z) { return (long) x << 32 | z & 0xFFFFFFFFL; }
 
     /** A cell of the box around the eyes, by its offset from them, or -1 outside it. */
     private static int cell(int x, int y, int z) {

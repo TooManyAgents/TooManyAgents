@@ -88,7 +88,7 @@ On a dedicated server, operators (permission level 2+) change these rules with `
 | `too_many_agents:agent_keep_inventory` | `agentKeepInventory` | `true` | Agents keep their inventory on death. |
 | `too_many_agents:agent_respawn_like_players` | `agentRespawnLikePlayers` | `true` | `true`: respawn at bed or world spawn. `false`: respawn beside their owner. |
 | `too_many_agents:hostiles_hunt_agents` | `hostilesHuntAgents` | `true` | Hostile mobs target mortal (Survival and Adventure) agents as they do players. |
-| `too_many_agents:prevent_agent_xray` | `preventAgentXray` | `true` | Hides unseen underground blocks (ores, buried caves) from Survival and Adventure agents. |
+| `too_many_agents:prevent_agent_xray` | `preventAgentXray` | `true` | Hides unseen underground blocks (ores, buried caves) and the mobs and items among them from Survival and Adventure agents. They still notice mobs within 16 blocks. |
 | `too_many_agents:agent_bodies_per_player` | `agentBodiesPerPlayer` | `64` | `1`–`1024`. Active agent bodies allowed per player. |
 | `too_many_agents:agent_archived_bodies_per_player` | `agentArchivedBodiesPerPlayer` | `128` | `1`–`1024`. Archived bodies retained per player; beyond this, the oldest is forgotten and restores as a fresh body. |
 | `too_many_agents:agent_stations_per_player` | `agentStationsPerPlayer` | `64` | `1`–`1024`. Stations allowed per player. |

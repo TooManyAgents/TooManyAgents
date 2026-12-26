@@ -23,7 +23,7 @@ final class AmbientBehavior {
     private final Flight flight;
     private int flightRest;
 
-    AmbientBehavior(Mob mob) { this.mob = mob; this.flight = new Flight(mob); this.lastHealth = mob.getHealth(); }
+    AmbientBehavior(Mob mob) { this.mob = mob; this.flight = new Flight(mob, pos -> false); this.lastHealth = mob.getHealth(); }
 
     /** Run one tick of the behavior; it restarts whenever it was interrupted or changed. */
     void tick(BodyBox box, JsonElement behavior, ServerPlayer player) {

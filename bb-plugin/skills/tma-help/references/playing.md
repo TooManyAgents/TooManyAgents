@@ -20,7 +20,7 @@ Hold **Z** while looking at the agent and release to speak. Otherwise it can pic
 Check **Game mode** on the agent. **World agents → Game mode** sets the default. **Match world** follows the world's mode and can select Creative + commands with cheats on. The player's own mode limits their agents unless the player is an operator. Agents can't raise their own mode.
 
 - **Adventure** restricts breaking and placing to what the items allow.
-- **Survival** uses inventory, tools, hunger and health. **Survival (invulnerable)** removes hunger and damage. Check reach, visibility, tools and materials before blaming pathfinding. **Prevent x-ray** hides unseen underground blocks. Monsters can target mortal agents.
+- **Survival** uses inventory, tools, hunger and health. **Survival (invulnerable)** removes hunger and damage. Check reach, visibility, tools and materials before blaming pathfinding. **Prevent x-ray** hides unseen underground blocks and what is among them, except players, agents and creatures within 16 blocks. Monsters can target mortal agents.
 - **Creative** can build without gathering materials. **Creative + commands** also uses the player's command permissions.
 - **Gamemaster** can install data packs in this world and use KubeJS if installed. Only the player hosting the world in their own game with cheats enabled can grant this to their agents. Guests and dedicated server operators stop at Creative + commands. New KubeJS blocks or items may need matching scripts and assets on every client and a restart.
 - World agents in any mode can apply resource packs. They change the owner's game across worlds until disabled. Other players won't see them and the agent camera won't show them.

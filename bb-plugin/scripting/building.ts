@@ -27,11 +27,11 @@ export function installBuilding(request: Request, action: Action) {
     const key = typeof source === 'string' ? source : Array.isArray(source) ? JSON.stringify(source) : undefined;
     const known = key === undefined ? undefined : bySource.get(key);
     if (known && ids.has(known)) return known;
-    const reply = await request<{ id: string; size: Point; blocks: number; materials: Record<string, number>; unknown: string[]; dropped?: string }>('schematic',
+    const reply = await request<{ id: string; size: Point; blocks: number; materials: Record<string, number>; unknown: string[]; unseen: number; dropped?: string }>('schematic',
       typeof source === 'string' ? { path: source } : Array.isArray(source) ? { blocks: source }
         : { from: { x: source.from.x, y: source.from.y, z: source.from.z }, to: { x: source.to.x, y: source.to.y, z: source.to.z } });
     // A list loaded again keeps its plan, so a script's handle to it stays good.
-    const plan: Schematic = known ?? { size: vec(reply.size), blocks: reply.blocks, materials: reply.materials, unknown: reply.unknown };
+    const plan: Schematic = known ?? { size: vec(reply.size), blocks: reply.blocks, materials: reply.materials, unknown: reply.unknown, unseen: reply.unseen };
     ids.set(plan, reply.id);
     byId.set(reply.id, plan);
     if (Array.isArray(source)) lists.set(plan, source.map(row => [...row] as Cells[number]));

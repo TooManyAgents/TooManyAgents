@@ -1,7 +1,7 @@
 # World, players and stations
 
 - `findBlocks` returns at most `count` (up to 65536) positions and never matches unloaded cells. `blockAt(position, false)` skips block entity data.
-- In Survival and Adventure, ground you haven't reached reads as stone to both (your intro says what shows), so a block that reads as stone can be something else once you dig to it.
+- In Survival and Adventure, ground you haven't reached reads as stone to both (your intro says what shows), so a block that reads as stone can be something else once you dig to it. `bot.entities` leaves out what is in that ground, except players, agents and creatures within 16 blocks. `schematic` captures and `diff` count its cells as `unseen`: go there first to include them.
 - Block `shapes`, `boundingBox` and `canHarvest(itemType)` are observations, not promises about what an action will do.
 
 ## Stations and project blocks

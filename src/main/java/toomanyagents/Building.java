@@ -37,10 +37,11 @@ final class Building {
         "snowy", "waterlogged", "instrument", "in_wall", "occupied", "attached", "disarmed", "has_book", "has_record", "bottom", "enabled");
     private static final Set<String> SIDES = Set.of("north", "east", "south", "west", "up", "down");
 
-    /** Counts of each kind of difference, a few examples of each, and the materials still needed. */
-    static JsonObject diff(ServerLevel level, Schematic plan, Schematic.Placement placement, boolean ignoreAir, Inventory inventory) {
+    /** Counts of each kind of difference, a few examples of each, and the materials still needed, as far as a body with this sight can tell. */
+    static JsonObject diff(ServerLevel level, Schematic plan, Schematic.Placement placement, boolean ignoreAir, Inventory inventory, GroundSight sight) {
         var size = requireInsideWorld(level, plan, placement);
-        int cells = 0, done = 0, missing = 0, wrong = 0, conflicts = 0, floating = 0, unloaded = 0;
+        int cells = 0, done = 0, missing = 0, wrong = 0, conflicts = 0, floating = 0, unloaded = 0, unseen = 0;
+        var ground = new GroundSight.Reading(level, sight);
         var toFill = new HashSet<BlockPos>();
         var examples = new JsonObject();
         for (var kind : List.of("missing", "wrongState", "conflicts")) examples.add(kind, new JsonArray());
@@ -53,14 +54,16 @@ final class Building {
             var want = placement.state(planned);
             var pos = placement.world(plan, x, y, z);
             if (!level.hasChunkAt(pos)) { unloaded++; continue; }
-            var have = level.getBlockState(pos);
-            if (matches(want, have)) { done++; continue; }
+            var have = ground.at(pos);
+            if (have != null && matches(want, have)) { done++; continue; }
+            // What unseen ground needs is counted too, as it may all be still to place.
             if (!want.isAir()) need.merge(item(want), count(want), Integer::sum);
+            if (have == null) { unseen++; continue; }
             String kind;
             if (have.getBlock() == want.getBlock()) { wrong++; kind = "wrongState"; }
             else if (!want.isAir() && (have.isAir() || have.canBeReplaced())) { missing++; kind = "missing"; toFill.add(pos); }
             else { conflicts++; kind = "conflicts"; conflicting.merge(name(have.getBlock()), 1, Integer::sum); }
-            if (y == 0 && !want.isAir() && level.getBlockState(pos.below()).canBeReplaced()) floating++;
+            if (y == 0 && !want.isAir() && ground.at(pos.below()) instanceof BlockState below && below.canBeReplaced()) floating++;
             var list = examples.getAsJsonArray(kind);
             if (list.size() < EXAMPLES) {
                 var example = new JsonObject();
@@ -80,8 +83,9 @@ final class Building {
         result.addProperty("wrongState", wrong);
         result.addProperty("conflicts", conflicts);
         result.addProperty("floating", floating);
-        result.addProperty("unanchored", unanchored(level, toFill).size());
+        result.addProperty("unanchored", unanchored(level, toFill, ground).size());
         result.addProperty("unloaded", unloaded);
+        result.addProperty("unseen", unseen);
         var byBlock = new JsonObject();
         conflicting.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed()).limit(10)
             .forEach(entry -> byBlock.addProperty(entry.getKey(), entry.getValue()));
@@ -116,14 +120,14 @@ final class Building {
      * Cells to fill that no chain of faces, through other such cells, joins to a solid block in the world.
      * Blocks go in against a face, so nothing in this plan alone can ever hold these up.
      */
-    static Set<BlockPos> unanchored(ServerLevel level, Set<BlockPos> cells) {
+    static Set<BlockPos> unanchored(ServerLevel level, Set<BlockPos> cells, GroundSight.Reading ground) {
         var reached = new HashSet<BlockPos>();
         var queue = new ArrayDeque<BlockPos>();
         for (var pos : cells)
             for (var side : Direction.values()) {
                 var next = pos.relative(side);
-                // An unloaded neighbour may well be solid; only claim what is known.
-                if (!cells.contains(next) && (!level.hasChunkAt(next) || solid(level.getBlockState(next)))) {
+                // An unloaded or unseen neighbour may well be solid; only claim what is known.
+                if (!cells.contains(next) && (!level.hasChunkAt(next) || !(ground.at(next) instanceof BlockState beside) || solid(beside))) {
                     reached.add(pos); queue.add(pos); break;
                 }
             }
@@ -162,6 +166,7 @@ final class Building {
         var unknown = new JsonArray();
         plan.unknown.forEach(unknown::add);
         result.add("unknown", unknown);
+        result.addProperty("unseen", plan.unseen);
         return result;
     }
 
@@ -305,7 +310,7 @@ final class Building {
             }
             refresh();
             placed += written.size();
-            return result(null);
+            return result(null, null);
         }
 
         private boolean writable(BlockPos pos, BlockState want) {
@@ -655,8 +660,11 @@ final class Building {
         // Drops cells that match now, whoever placed them.
         private void refresh() { pending.entrySet().removeIf(entry -> matches(entry.getValue(), level.getBlockState(entry.getKey()))); }
 
-        /** What was placed, what is left, and why it stopped: done, time, or what the agent has to sort out. */
-        JsonObject result(String stopped) {
+        /**
+         * What was placed, what is left, and why it stopped: done, time, or what the agent has to sort out. It names only
+         * blocks a body with this sight knows; building itself goes by what is there.
+         */
+        JsonObject result(String stopped, GroundSight sight) {
             refresh();
             var reasons = new TreeMap<String, List<BlockPos>>();
             var need = new HashMap<Item, Integer>();
@@ -676,7 +684,7 @@ final class Building {
             if (unsupported != null) {
                 var open = new HashSet<BlockPos>();
                 pending.forEach((pos, want) -> { if (!want.isAir()) open.add(pos); });
-                var loose = unanchored(level, open);
+                var loose = unanchored(level, open, new GroundSight.Reading(level, null));
                 var stranded = new ArrayList<BlockPos>();
                 unsupported.removeIf(pos -> loose.contains(pos) && stranded.add(pos));
                 if (unsupported.isEmpty()) reasons.remove("unsupported");
@@ -691,6 +699,7 @@ final class Building {
             result.addProperty("remaining", pending.size());
             var counts = new JsonObject();
             var examples = new JsonObject();
+            var ground = new GroundSight.Reading(level, sight);
             // Cells waiting for the same reason say it once.
             var said = new HashSet<String>();
             reasons.forEach((reason, cells) -> {
@@ -699,8 +708,8 @@ final class Building {
                 cells.stream().sorted(Comparator.comparingInt(BlockPos::getY)).limit(EXAMPLES).forEach(pos -> {
                     var row = new JsonObject();
                     row.add("at", Observations.coordinates(pos.getX(), pos.getY(), pos.getZ()));
-                    var have = level.getBlockState(pos);
-                    if (!have.isAir()) row.addProperty("has", text(have));
+                    var have = ground.at(pos);
+                    if (have != null && !have.isAir()) row.addProperty("has", text(have));
                     var want = pending.get(pos);
                     row.addProperty("wants", text(want));
                     // A second half's why is its first half's.
@@ -721,7 +730,7 @@ final class Building {
                     };
                     if (why != null && said.add(why)) row.addProperty("why", why);
                     // Bodies in a crowd are often each other's obstacle; say whose.
-                    var occupant = reason.equals("occupied") ? occupant(pos, want, hands.visibleBody()) : null;
+                    var occupant = have != null && reason.equals("occupied") ? occupant(pos, want, hands.visibleBody()) : null;
                     if (occupant != null) row.addProperty("by", occupant.getName().getString());
                     rows.add(row);
                 });

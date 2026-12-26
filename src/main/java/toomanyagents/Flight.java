@@ -2,6 +2,7 @@ package toomanyagents;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -15,13 +16,15 @@ import net.minecraft.world.phys.Vec3;
  */
 final class Flight {
     private final Mob mob;
+    // The cells in ground the body hasn't seen.
+    private final Predicate<BlockPos> unseen;
     private FlightRoute search;
     private List<Vec3> route;
     // Where the route was asked to go.
     private Vec3 target;
     private int leg, replans, flown;
 
-    Flight(Mob mob) { this.mob = mob; }
+    Flight(Mob mob, Predicate<BlockPos> unseen) { this.mob = mob; this.unseen = unseen; }
 
     void reset() { search = null; route = null; target = null; leg = replans = flown = 0; }
 
@@ -51,7 +54,7 @@ final class Flight {
             var destination = search.goal();
             target = search.target();
             search = null;
-            if (!plan.reached()) throw new IllegalStateException(unreachable(plan, destination));
+            if (!plan.reached()) throw new IllegalStateException(unreachable(plan, destination, unseen.test(BlockPos.containing(destination))));
             route = plan.waypoints();
             leg = 0;
         }
@@ -98,8 +101,10 @@ final class Flight {
         mob.setYRot(yaw); mob.setYHeadRot(yaw); mob.setYBodyRot(yaw); mob.setXRot(pitch);
     }
 
-    static String unreachable(FlightRoute.Plan plan, Vec3 to) {
+    private static String unreachable(FlightRoute.Plan plan, Vec3 to, boolean unseen) {
         var where = String.format(Locale.ROOT, "%.1f,%.1f,%.1f", to.x, to.y, to.z);
+        // Any more would tell what is in ground it hasn't seen.
+        if (unseen) return "unreachable: no way with room for you to " + where + " was found";
         var closest = String.format(Locale.ROOT, "The closest point reached is %.1f,%.1f,%.1f, %.1f blocks away",
             plan.end().x, plan.end().y, plan.end().z, plan.end().distanceTo(to));
         return switch (plan.failure()) {

@@ -10,6 +10,8 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.BitSet;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -37,6 +39,7 @@ final class ScriptColumns {
     // A script decodes each new chunk within its 1 s CPU slice, so a frame carries at most 9 (the 3x3
     // around the body); the rest follow on later ticks, nearest first.
     private static final int NEW_COLUMNS_PER_FRAME = 9, CHANGES_PER_FRAME = 4096;
+    private static final BitSet NONE = new BitSet(0);
     private ServerLevel level;
     private final Set<Long> sent = new HashSet<>();
     private final Set<BlockPos> blocks = new LinkedHashSet<>();
@@ -51,12 +54,19 @@ final class ScriptColumns {
 
     void changed(ScriptChunkChangeEvent event) {
         if (event.level != level) return;
-        if (event.block != null && sight != null) sight.changed();
         if (event.block != null) {
             changed(event.block);
-            // A change can lower its column's ground and open up the blocks beside it, which then show as they are
-            // with nothing else to say so: the shaft floor under a body that dug down to it.
-            if (sight != null) for (var side : net.minecraft.core.Direction.values()) changed(event.block.relative(side));
+            if (sight != null) {
+                sight.changed(level, event.block);
+                // A change can lower its column's ground and open up the blocks beside and under it, which then show as they
+                // are with nothing else to say so: the shaft floor under a body that dug down to it, or a cave it dug into.
+                for (var side : net.minecraft.core.Direction.values()) changed(event.block.relative(side));
+                if (level.getBlockState(event.block).isAir() && !level.dimensionType().hasCeiling())
+                    for (var below = event.block.below(GroundSight.SURFACE + 1); !level.isOutsideBuildHeight(below) && !sight.hides(level, below); below = below.below()) {
+                        changed(below);
+                        light.add(SectionPos.of(below));
+                    }
+            }
         }
         if (event.light != null && sent.contains(Compat.key(event.light.chunk()))) light.add(event.light);
     }
@@ -77,7 +87,10 @@ final class ScriptColumns {
         this.sight = sight;
         // What the body's space has just reached is a change like any other: the rock it was taken for turns out to be
         // something else. Before any chunk is written, so a new chunk has it too.
-        if (sight != null) blocks.addAll(sight.look(level, body));
+        if (sight != null) for (var found : sight.look(level, body)) {
+            blocks.add(found);
+            light.add(SectionPos.of(found));
+        }
         var center = body.blockPosition();
         var wanted = new ArrayList<ChunkPos>();
         int x0 = Math.floorDiv(center.getX() - radius, 16), x1 = Math.floorDiv(center.getX() + radius, 16);
@@ -132,13 +145,16 @@ final class ScriptColumns {
             entities.add(JsonState.object("x", pos.getX(), "y", pos.getY(), "z", pos.getZ(), "nbt", nbt));
         }
         var lights = new JsonArray();
+        var surfaces = new HashMap<Long, int[]>();
         for (var section : light) {
             long key = Compat.key(section.chunk());
             if (!sent.contains(key) || !keep.contains(key)) continue;
             if (section.y() < level.getMinSectionY() - 1 || section.y() > maxSection(level)) continue;
+            var hidden = sight == null ? NONE : sight.hidden(section,
+                surfaces.computeIfAbsent(key, chunk -> GroundSight.surfaces(level.getChunk(section.x(), section.z()))));
             lights.add(JsonState.object("x", section.x(), "y", section.y(), "z", section.z(),
-                "sky", light(level, section.chunk(), section.y(), LightLayer.SKY),
-                "block", light(level, section.chunk(), section.y(), LightLayer.BLOCK)));
+                "sky", light(level, section.chunk(), section.y(), LightLayer.SKY, hidden),
+                "block", light(level, section.chunk(), section.y(), LightLayer.BLOCK, hidden)));
         }
         blocks.clear(); light.clear();
         blocks.addAll(later);
@@ -153,8 +169,9 @@ final class ScriptColumns {
     private static JsonObject column(ServerLevel level, LevelChunk chunk, ScriptNbt.Budget nbtBudget, GroundSight sight) {
         boolean first = nbtBudget.untouched();
         var sections = chunk.getSections().clone();
+        var surface = sight == null ? null : GroundSight.surfaces(chunk);
         if (sight != null) {
-            var surface = GroundSight.surfaces(chunk);
+            sight.faces(chunk, surface);
             for (int i = 0; i < sections.length; i++) sections[i] = unseen(level, sections[i], chunk.getPos(), level.getSectionYFromSectionIndex(i), sight, surface);
         }
         var buffer = new FriendlyByteBuf(Unpooled.buffer(4096, 2 * 1024 * 1024));
@@ -176,8 +193,9 @@ final class ScriptColumns {
             "worldHeight", level.getHeight(), "data", Base64.getEncoder().encodeToString(wire));
         var sky = new JsonArray(); var block = new JsonArray();
         for (int y = level.getMinSectionY() - 1; y <= maxSection(level); y++) {
-            sky.add(light(level, pos, y, LightLayer.SKY));
-            block.add(light(level, pos, y, LightLayer.BLOCK));
+            var hidden = sight == null ? NONE : sight.hidden(SectionPos.of(pos, y), surface);
+            sky.add(light(level, pos, y, LightLayer.SKY, hidden));
+            block.add(light(level, pos, y, LightLayer.BLOCK, hidden));
         }
         row.add("skyLight", sky); row.add("blockLight", block);
         // A block entity whose data could never fit is left out, as one with none: a dense base of another mod's machines
@@ -274,13 +292,15 @@ final class ScriptColumns {
         return copy;
     }
 
-    private static JsonElement light(ServerLevel level, ChunkPos chunk, int sectionY, LightLayer kind) {
-        if (kind == LightLayer.SKY && !level.dimensionType().hasSkyLight()) return new JsonPrimitive(0);
+    /** A section's light, one value when it is all the same, and dark in the hidden cells. */
+    private static JsonElement light(ServerLevel level, ChunkPos chunk, int sectionY, LightLayer kind, BitSet hidden) {
+        if (kind == LightLayer.SKY && !level.dimensionType().hasSkyLight() || hidden.cardinality() == 4096) return new JsonPrimitive(0);
         var listener = level.getLightEngine().getLayerListener(kind);
         var layer = listener.getDataLayerData(SectionPos.of(chunk, sectionY));
-        if (layer != null && layer.isDefinitelyHomogenous()) return new JsonPrimitive(layer.get(0, 0, 0));
+        if (layer != null && layer.isDefinitelyHomogenous() && hidden.isEmpty()) return new JsonPrimitive(layer.get(0, 0, 0));
         byte[] bytes;
-        if (layer != null) bytes = layer.getData();
+        // The layer is the light engine's own, so cells are darkened in a copy.
+        if (layer != null) bytes = hidden.isEmpty() ? layer.getData() : layer.copy().getData();
         else if (kind == LightLayer.BLOCK) return new JsonPrimitive(0);
         else {
             // Missing sky sections inherit the next layer's bottom X/Z plane.
@@ -293,6 +313,7 @@ final class ScriptColumns {
                 for (int y = 0; y < 16; y++) bytes[(y * 256 + z * 16 + x) / 2] = (byte)(a | b << 4);
             }
         }
+        for (int cell = hidden.nextSetBit(0); cell >= 0; cell = hidden.nextSetBit(cell + 1)) bytes[cell >> 1] &= (byte) ((cell & 1) == 0 ? 0xF0 : 0x0F);
         int value = bytes[0] & 15, packed = value | value << 4;
         boolean uniform = true;
         for (byte b : bytes) if ((b & 255) != packed) { uniform = false; break; }

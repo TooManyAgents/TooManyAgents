@@ -46,11 +46,13 @@ final class Schematic {
     final Map<Integer, CompoundTag> blockEntities;
     // Blocks in the file this game doesn't know (other versions or mods); their cells are left as "don't care".
     final Set<String> unknown;
+    // How many cells of a capture are left as "don't care" because the body hasn't seen that ground.
+    final int unseen;
 
     private Schematic(int sizeX, int sizeY, int sizeZ, List<BlockState> palette, int[] cells,
-                      Map<Integer, CompoundTag> blockEntities, Set<String> unknown) {
+                      Map<Integer, CompoundTag> blockEntities, Set<String> unknown, int unseen) {
         this.sizeX = sizeX; this.sizeY = sizeY; this.sizeZ = sizeZ;
-        this.palette = palette; this.cells = cells; this.blockEntities = blockEntities; this.unknown = unknown;
+        this.palette = palette; this.cells = cells; this.blockEntities = blockEntities; this.unknown = unknown; this.unseen = unseen;
     }
 
     int index(int x, int y, int z) { return x + sizeX * (z + sizeZ * y); }
@@ -376,15 +378,18 @@ final class Schematic {
 
     // Capturing and saving
 
-    /** The blocks in a box of the world, with their block entities as saved, corner to corner. */
-    static Schematic capture(net.minecraft.server.level.ServerLevel level, BlockPos a, BlockPos b) {
+    /** The blocks in a box of the world, with their block entities as saved, corner to corner. With sight, only as a body knows them. */
+    static Schematic capture(net.minecraft.server.level.ServerLevel level, BlockPos a, BlockPos b, GroundSight sight) {
         var min = BlockPos.min(a, b);
         var max = BlockPos.max(a, b);
         var box = new Builder((long) max.getX() - min.getX() + 1, (long) max.getY() - min.getY() + 1, (long) max.getZ() - min.getZ() + 1);
         if (!level.hasChunksAt(min, max)) throw new IllegalStateException("box_unloaded: part of the box isn't loaded");
+        var ground = new GroundSight.Reading(level, sight);
         for (var pos : BlockPos.betweenClosed(min, max)) {
+            var state = ground.at(pos);
+            if (state == null) { box.unseen++; continue; }
             int index = box.index(pos.getX() - min.getX(), pos.getY() - min.getY(), pos.getZ() - min.getZ());
-            box.cells[index] = box.add(level.getBlockState(pos));
+            box.cells[index] = box.add(state);
             var entity = level.getBlockEntity(pos);
             if (entity != null) {
                 // With its id, as a structure block saves it, so another version's upgrader can upgrade what it holds.
@@ -451,6 +456,7 @@ final class Schematic {
         final Map<BlockState, Integer> ids = new HashMap<>();
         final Map<Integer, CompoundTag> blockEntities = new HashMap<>();
         final Set<String> unknown = new TreeSet<>();
+        int unseen;
 
         Builder(long x, long y, long z) {
             if (x < 1 || y < 1 || z < 1) throw new IllegalStateException("schematic_empty: no blocks");
@@ -497,7 +503,7 @@ final class Schematic {
         Schematic build() {
             // Keep block entities only where the cell holds a block that has one.
             blockEntities.keySet().removeIf(index -> cells[index] < 0 || !palette.get(cells[index]).hasBlockEntity());
-            return new Schematic(sizeX, sizeY, sizeZ, List.copyOf(palette), cells, Map.copyOf(blockEntities), Set.copyOf(unknown));
+            return new Schematic(sizeX, sizeY, sizeZ, List.copyOf(palette), cells, Map.copyOf(blockEntities), Set.copyOf(unknown), unseen);
         }
     }
 }

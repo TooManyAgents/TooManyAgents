@@ -259,7 +259,7 @@ final class CameraCapture {
                 if (entity == body && view.from() == null) continue;
                 var box = entity.getBoundingBox().move(-eye.x, -eye.y, -eye.z);
                 if (!frustum.testAab((float) box.minX, (float) box.minY, (float) box.minZ, (float) box.maxX, (float) box.maxY, (float) box.maxZ)) continue;
-                if (entity != body && hidden(level, sight, entity.blockPosition())) continue;
+                if (entity != body && sight != null && sight.hides(level, entity.blockPosition())) continue;
                 // Seen from elsewhere, the body is in its own picture and should know itself.
                 things.add(new Thing(entity.getBoundingBox(), entity == body ? label(entity, viewer) + " (you)" : label(entity, viewer), color(entity)));
                 far = Math.max(far, entity.getBoundingBox().getCenter().distanceTo(eye) + entity.getBoundingBox().getSize() + 1);
@@ -270,16 +270,6 @@ final class CameraCapture {
         return new Scene(world, things, eye, look, up, matrix, view.plan() == null && level.dimensionType().hasSkyLight());
     }
 
-    /** Whether the body takes this cell for rock it hasn't seen into. */
-    private static boolean hidden(ServerLevel level, GroundSight sight, BlockPos pos) {
-        if (sight == null) return false;
-        // Never loads a chunk: one that isn't loaded has no ground in the picture either.
-        var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
-        if (chunk == null) return true;
-        var state = chunk.getBlockState(pos);
-        return sight.shown(chunk, pos, state) != state;
-    }
-
     /** Signs say what they say over themselves: their text is too small to read at most distances. */
     private static void signs(ServerLevel level, AABB range, FrustumIntersection frustum, Vec3 eye, List<Thing> things, GroundSight sight) {
         for (int cx = (int) range.minX >> 4; cx < (int) range.maxX >> 4; cx++) for (int cz = (int) range.minZ >> 4; cz < (int) range.maxZ >> 4; cz++) {
@@ -288,7 +278,7 @@ final class CameraCapture {
             var chunk = level.getChunkSource().getChunkNow(cx, cz);
             if (chunk == null) continue;
             for (var entity : chunk.getBlockEntities().values()) {
-                if (!(entity instanceof SignBlockEntity sign) || hidden(level, sight, sign.getBlockPos())) continue;
+                if (!(entity instanceof SignBlockEntity sign) || sight != null && sight.hides(level, sign.getBlockPos())) continue;
                 var pos = sign.getBlockPos();
                 var shape = sign.getBlockState().getShape(level, pos);
                 var box = (shape.isEmpty() ? new AABB(0, 0, 0, 1, 1, 1) : shape.bounds()).move(pos);
