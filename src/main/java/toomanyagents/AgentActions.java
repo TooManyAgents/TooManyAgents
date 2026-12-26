@@ -1295,8 +1295,11 @@ final class AgentActions {
             var shape = level.getBlockState(next).getCollisionShape(level, next, net.minecraft.world.phys.shapes.CollisionContext.of(mob));
             double top = shape.isEmpty() ? 0 : shape.max(Direction.Axis.Y);
             if (top < 1 && next.getY() + top > mob.getY() + mob.maxUpStep()) mob.setJumping(true);
-            // Stepping off onto a ladder or vines below, it heads straight for it rather than turn in an arc and miss.
-            if (next.getY() < feet.getY() && level.getBlockState(next).is(net.minecraft.tags.BlockTags.CLIMBABLE)) turnTo(next);
+            // Stepping off onto a ladder, vines or an open hatch below, it heads straight for it rather than turn in an arc and
+            // miss, and slows down over it, since a wide body only just fits beside a ladder.
+            var below = level.getBlockState(next);
+            if (next.getY() < feet.getY() && (below.is(net.minecraft.tags.BlockTags.CLIMBABLE) || ladder(below)))
+                mob.setZza(mob.zza * (float) Math.min(1, 4 * turnTo(next)));
             // A drop it couldn't take onto plain ground counts on what it lands on (slime, hay, water), so it edges off.
             // Bouncing on slime, it lands back on it until the bounces are small, rather than fall off one.
             boolean bounces = mob.getBlockStateOn().is(net.minecraft.world.level.block.Blocks.SLIME_BLOCK) && mob.getDeltaMovement().y > 0.1;
@@ -1314,9 +1317,20 @@ final class AgentActions {
         } else if (climbing) turnTo(next);
     }
 
-    // Turns the body's walking toward the middle of a cell, and says how far away that is across.
+    // Whether it is a ladder, or an open hatch, which is as thick and climbs as one.
+    private static boolean ladder(BlockState state) {
+        return state.getBlock() instanceof net.minecraft.world.level.block.LadderBlock
+            || state.getBlock() instanceof net.minecraft.world.level.block.TrapDoorBlock && state.getValue(net.minecraft.world.level.block.TrapDoorBlock.OPEN);
+    }
+
+    // Turns the body's walking toward the middle of a cell, and says how far away that is across. In a ladder's cell it is
+    // the middle of the room beside the ladder, half its thickness (3/16) off: a wide body heading for the cell's own middle
+    // would push into the ladder, which climbs.
     private double turnTo(BlockPos cell) {
-        var to = Vec3.atBottomCenterOf(cell).subtract(mob.position());
+        var state = mob.level().getBlockState(cell);
+        var middle = Vec3.atBottomCenterOf(cell);
+        if (ladder(state)) middle = middle.relative(state.getValue(net.minecraft.world.level.block.HorizontalDirectionalBlock.FACING), 3 / 32.0);
+        var to = middle.subtract(mob.position());
         mob.setYRot((float) Math.toDegrees(Math.atan2(to.z, to.x)) - 90);
         return to.horizontalDistance();
     }
