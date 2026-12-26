@@ -3563,8 +3563,7 @@ final class GameAccess {
             .withHoverEvent(Compat.showText(whose)));
     }
 
-    private static final String NO_COMMANDS = "world_commands_disabled: your game mode doesn't let you run commands,"
-        + " so do it without one or ask your player to change your mode to Creative + commands";
+    private static final String NO_COMMANDS = "world_commands_disabled: your game mode doesn't let you run commands";
 
     private JsonObject command(MinecraftServer current, Mob mob, JsonObject args) {
         if (!agentState(mob).mode().commands) throw error(NO_COMMANDS);

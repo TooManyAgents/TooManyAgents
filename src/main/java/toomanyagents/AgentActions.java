@@ -1253,9 +1253,7 @@ final class AgentActions {
                     ? "no walking path to " + at(pos) : at(pos) + " is powder snow, which holds you up only in leather boots";
                 case BLOCKED -> at(pos) + " is " + net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(level.getBlockState(pos).getBlock()).getPath() + ", which isn't walkable";
                 default -> "no walking path to " + at(pos) + (planTooLong ? " within the " + WALK_LENGTH + " blocks a walk goes" : "");
-            }, pos, path)
-                // A walk's goal no one can stand in is usually somewhere to get near.
-                + ("walk".equals(kind) && !args.has("entity") ? ". To get near it, walk to that closest cell, or approach " + at(pos) + " to stop within reach of it" : ""));
+            }, pos, path));
         }
         var path = mob.getNavigation().getPath();
         if (path != null && !path.isDone() && !level.hasChunkAt(path.getNextNodePos())) throw error("path_enters_unloaded_chunk");
@@ -1663,7 +1661,7 @@ final class AgentActions {
     private JsonObject built(String stopped) {
         var result = buildJob.result(stopped);
         if (result.get("stopped").getAsString().equals("done") && !hands.mode().creative && flightPace() == null && shutIn())
-            result.addProperty("note", "the build is done and you are shut inside it, so dig your way out");
+            result.addProperty("note", "the build is done, and no walk leads out from where you stand");
         else if (towerLeft != null) result.addProperty("note", towerLeft);
         return result;
     }
@@ -1724,7 +1722,7 @@ final class AgentActions {
             return;
         }
         // A body the build has shut in can't get to a spot for one.
-        buildJob.unreachable(cell, shutIn() ? "the build closed you in, so dig your way out and build again" : why);
+        buildJob.unreachable(cell, shutIn() ? "no walk leads out from where you stand" : why);
         // With no tower to wait for, a walk is tried for each of the others.
         buildJob.moved();
     }
@@ -1796,8 +1794,7 @@ final class AgentActions {
             float speed = state.getDestroyProgress(hands, level, BlockPos.ZERO);
             if (speed > fastest) { fastest = speed; filler = state; }
         }
-        if (filler == null) return "out of reach from the ground, so carry " + height + " spare full block" + (height == 1 ? "" : "s")
-            + " the plan doesn't use (dirt is best) for the build to pillar up on and dig back, or place steps up beside it, and build again";
+        if (filler == null) return "out of reach from the ground, and pillaring up takes " + height + " of a full block the plan doesn't need and you can dig back up";
         towerBase = base;
         towerFor = cell;
         towerGoal = height;
@@ -1912,7 +1909,7 @@ final class AgentActions {
                 try { leave = reachToBuild(top, null, hands.blockInteractionRange()); }
                 catch (RuntimeException unreachable) { leave = true; }
                 if (leave) {
-                    towerLeft = "you found no way back to the tower you built from, so it still stands from " + at(tower.getFirst()) + " up to " + at(top) + ": dig it away";
+                    towerLeft = "you found no way back to the tower you built from, so it still stands from " + at(tower.getFirst()) + " up to " + at(top);
                     tower.clear();
                 }
                 return;

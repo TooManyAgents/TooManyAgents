@@ -210,7 +210,7 @@ final class Building {
             this.level = level; this.plan = plan; this.placement = placement; this.hands = hands; this.clear = clear;
             this.creative = hands.mode().creative;
             this.gameMaster = creative && gameMaster;
-            if (clear == Clear.ALL && !creative) throw new IllegalStateException("survival_cannot_clear: dig what's in the way first (bot.dig), then build");
+            if (clear == Clear.ALL && !creative) throw new IllegalStateException("survival_cannot_clear: clear: 'all' is only for creative");
             requireInsideWorld(level, plan, placement);
             var planned = new HashMap<BlockPos, BlockState>();
             for (int y = 0; y < plan.sizeY; y++) for (int z = 0; z < plan.sizeZ; z++) for (int x = 0; x < plan.sizeX; x++) {
@@ -712,11 +712,11 @@ final class Building {
                             ? "a bed's head goes in the cell its foot faces, so with facing=" + want.getValue(BlockStateProperties.HORIZONTAL_FACING).getSerializedName()
                                 + " the head is one block " + want.getValue(BlockStateProperties.HORIZONTAL_FACING).getSerializedName() + " of the foot: swap the two halves or turn the facing"
                             : "the upper half of " + name(want.getBlock()) + " goes right above its lower half, with the same settings, so line the two halves up in the plan";
-                        case "covered" -> "full blocks on all six sides hide every face to place it against, so it can go in only once one of them is gone: dig one away and build again, or leave this cell out of the plan";
-                        case "unanchored" -> "no face of it touches anything solid, in the world or through other blocks of this plan, so nothing can hold it as it goes in: put a temporary block beside or under it and dig that away after, or add a block to the plan that joins it to the rest";
-                        case "unsupported" -> against(cell, wanted).isEmpty() ? "nothing solid touches any face of it yet, so it goes in once a block of the plan beside it does: sort out the cells waiting for other reasons and build again, or put a temporary block beside or under it and dig that away after"
-                            : !wanted.canSurvive(level, cell) ? "this block can't stay here without the right block under or behind it, as a door needs ground and a torch a wall, so build that first or change the plan"
-                            : "it would fall, as sand and gravel do with nothing under them, so fill the cell under it first";
+                        case "covered" -> "full blocks on all six sides hide every face to place it against";
+                        case "unanchored" -> "no face of it touches anything solid, in the world or through other blocks of this plan";
+                        case "unsupported" -> against(cell, wanted).isEmpty() ? "nothing solid touches any face of it yet"
+                            : !wanted.canSurvive(level, cell) ? "this block can't stay here without the right block under or behind it, as a door needs ground and a torch a wall"
+                            : "it would fall, as sand and gravel do with nothing under them";
                         default -> null;
                     };
                     if (why != null && said.add(why)) row.addProperty("why", why);

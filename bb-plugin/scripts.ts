@@ -1156,11 +1156,9 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         ? 'Running in the background. End your turn now unless you have other work to do: you\'re woken with its result when '
           + 'it ends, so don\'t wait for it or check on it.'
         : (why === 'message' ? 'A message arrived; act on it. ' : '')
-          + (run.failing >= FAILING
-            ? `Still running, but its last ${run.failing} actions failed, see doing: it's likely stuck. Cancel it or replace it with `
-              + 'a fix; wait again only if it will get past this by itself.'
-            : (why === 'waited' ? `Still running after ${duration(WAIT_MS)}. ` : 'Still running. ')
-              + 'Call with no code to wait again, replace or cancel it, or end your turn: you\'re woken with its result when it ends.'),
+          + (run.failing >= FAILING ? `Still running, but its last ${run.failing} actions failed, see doing. `
+            : why === 'waited' ? `Still running after ${duration(WAIT_MS)}. ` : 'Still running. ')
+          + 'Call with no code to wait again, replace or cancel it, or end your turn: you\'re woken with its result when it ends.',
     });
   }
 

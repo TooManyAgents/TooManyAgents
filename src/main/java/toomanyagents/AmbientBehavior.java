@@ -238,14 +238,14 @@ final class AmbientBehavior {
     // Whether its agent was told it is hungry, until its food is back to 18; null until first seen, when a body already
     // hungry counts as told, so a reloaded one isn't told again.
     private Boolean toldHungry;
-    /** Once its character's food is 14 or less, its agent is told to eat, once: it doesn't eat by itself. */
+    /** Once its character's food is 14 or less, its agent is told, once: it doesn't eat by itself. */
     String hunger(AgentHands hands) {
         int food = hands.getFoodData().getFoodLevel();
         if (toldHungry == null) toldHungry = food <= 14;
         if (food >= 18) toldHungry = false;
         if (toldHungry || food > 14) return null;
         toldHungry = true;
-        return String.format("You are hungry (food %d of 20, health %d of %.0f). Eat something.", food, health(mob), mob.getMaxHealth());
+        return String.format("You are hungry (food %d of 20, health %d of %.0f).", food, health(mob), mob.getMaxHealth());
     }
 
     private LivingEntity threat;

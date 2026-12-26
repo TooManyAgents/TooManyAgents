@@ -528,7 +528,7 @@ public final class AgentHands extends FakePlayer {
         // A player can't target a fluid; mining one would only run until the action times out.
         if (state.getBlock() instanceof LiquidBlock) throw error("mine_target_is_fluid");
         if (!isCreative() && state.getDestroySpeed(level(), pos) < 0) throw error("block_is_unbreakable");
-        if (blockActionRestricted(level(), pos, gameMode.getGameModeForPlayer())) throw error("block_action_restricted: Adventure mode doesn't let you break this block, so ask your player to change your mode if you need it gone");
+        if (blockActionRestricted(level(), pos, gameMode.getGameModeForPlayer())) throw error("block_action_restricted: Adventure mode doesn't let you break this block");
         // A ward, on or off, is never an agent's to break.
         if (state.getBlock() instanceof toomanyagents.wards.GuardianWardBlock)
             throw error("ward_is_players_only: agents can't break a ward, on or off, and only a player can remove one");
@@ -632,7 +632,7 @@ public final class AgentHands extends FakePlayer {
             save();
         }
         if (!accepted || serverLevel().getBlockState(pos) == before) throw error("block_break_rejected: the game refused to break it"
-            + (mode().creative ? ", as it does in creative for a held weapon such as a sword, so hold something else and dig again" : ""));
+            + (getMainHandItem().isEmpty() ? "" : " with your " + name(getMainHandItem()) + " in hand"));
         var result = status("completed");
         result.add("position", Observations.position(Vec3.atLowerCornerOf(pos)));
         result.addProperty("progress", 1);
@@ -729,7 +729,7 @@ public final class AgentHands extends FakePlayer {
             checkBlockAccess(placement.getClickedPos());
             // Vanilla Adventure passes on the use; say why instead.
             if (!getAbilities().mayBuild && !getItemInHand(hand).canPlaceOnBlockInAdventureMode(new net.minecraft.world.level.block.state.pattern.BlockInWorld(level(), hit.getBlockPos(), false)))
-                throw error("block_action_restricted: Adventure mode doesn't let you place blocks here, so ask your player to change your mode if you need to build");
+                throw error("block_action_restricted: Adventure mode doesn't let you place blocks here");
             requireUnwarded(placement.getClickedPos());
             // Against a block a placed one replaces, such as air, water or grass, it goes in that block's own cell.
             if (expectedDestination != null && !placement.getClickedPos().equals(expectedDestination))

@@ -97,7 +97,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
         try { await bot.moveTo(restingCell(position)); }
         catch (error) {
           if ((error as { code?: string }).code !== 'MovementFailed' || attacked(error)) throw error;
-          reason = `${(error as Error).message} - if it lies in a hole your body doesn't fit, stand beside it or dig the hole wider`;
+          reason = (error as Error).message;
           break;
         }
         // A fresh drop can't be picked up for its first 10 ticks.
@@ -165,12 +165,12 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     }
     if (!item) throw failure('NoBlocks', matching == null ? 'hold a block, or pass the block to place' : `no ${typeof matching === 'function' ? 'matching block' : [matching].flat().join(' or ')} in the inventory`);
     if (target.name === item.name) return target;
-    if (target.boundingBox !== 'empty') throw failure('Occupied', `${target.name} is already at ${at(cell)}; dig it first`);
+    if (target.boundingBox !== 'empty') throw failure('Occupied', `${target.name} is already at ${at(cell)}`);
     const feet = bot.entity.position.floored();
     if (cell.x === feet.x && cell.z === feet.z && cell.y >= feet.y && cell.y < feet.y + Math.ceil(bot.entity.height - 0.01))
-      throw failure('Occupied', `you are standing in ${at(cell)}, and a block can't go where your body is: step out of that cell, pillarUp to put it under you, or dig out a cell beside you and place it there`);
+      throw failure('Occupied', `you are standing in ${at(cell)}, and a block can't go where your body is`);
     const supports = SUPPORTS.map(offset => bot.blockAt(cell.minus(offset))).filter((block): block is Block => block?.boundingBox === 'block');
-    if (!supports.length) throw failure('NoSupport', `nothing solid beside or below ${at(cell)} to place against; place one there first`);
+    if (!supports.length) throw failure('NoSupport', `nothing solid beside or below ${at(cell)} to place against`);
     if (bot.heldItem?.type !== item.type) await bot.equip(item, 'hand');
     let firstError;
     for (const support of supports) {
@@ -257,9 +257,9 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       seen ||= lying > 0;
     }
     if ([...given.keys()].some(item => (counts().get(item) ?? 0) > (left.get(item) ?? 0)))
-      throw failure('GiveFailed', `the ${what} hit something on the way and came back to you, so ${name ?? 'the player'} didn't get them. Stand on their level with nothing between you and give again`);
+      throw failure('GiveFailed', `the ${what} hit something on the way and came back to you, so ${name ?? 'the player'} didn't get them`);
     const lying = thrown()[0];
-    if (lying) throw failure('GiveFailed', `the ${what} landed at ${at(lying.position.floored())} and ${name ?? 'the player'} hasn't picked them up, maybe because their inventory is full. Tell them, or collect the drop and give again from closer`);
+    if (lying) throw failure('GiveFailed', `the ${what} landed at ${at(lying.position.floored())} and ${name ?? 'the player'} hasn't picked them up`);
     return [...given].map(([name, count]) => ({ name, count }));
   };
 
@@ -365,13 +365,13 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     recipe = ranked[0].candidate;
     if (recipe.requiresTable && !table) {
       table = bot.findBlock({ matching: 'crafting_table', maxDistance: 16 });
-      if (!table) throw failure('RequiresCraftingTable', `${name} needs a crafting table and none is within 16 blocks; place one (4 planks make one) and try again`);
+      if (!table) throw failure('RequiresCraftingTable', `${name} needs a crafting table and none is within 16 blocks`);
     }
     if (recipe.requiresTable) {
       try { await bot.approach(table!); }
       catch (error) {
         if ((error as { code?: string }).code !== 'MovementFailed' || attacked(error)) throw error;
-        throw failure('RequiresCraftingTable', `${name} needs a crafting table, and the nearest, at ${at(table!.position)}, can't be walked to; place one where you are, or pass the table to use`);
+        throw failure('RequiresCraftingTable', `${name} needs a crafting table, and the nearest, at ${at(table!.position)}, can't be walked to`);
       }
     }
     return craft(recipe, count, recipe.requiresTable ? table : null);
@@ -401,7 +401,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
       catch (error) {
         const above = Math.round(block.position.y - bot.entity.position.y);
         if ((error as { code?: string }).code === 'MovementFailed' && above >= 3 && !attacked(error) && !/overhead/.test((error as Error).message))
-          (error as Error).message += ` - it is ${above} blocks overhead: pillarUp beneath it, or take one you can reach from the ground`;
+          (error as Error).message += ` - it is ${above} blocks overhead`;
         if ((error as { code?: string }).code !== 'MovementFailed' || !/nowhere to stand/.test((error as Error).message) || dug >= 16) throw error;
         const wall = inTheWay(block);
         if (!wall?.diggable || SIDES.some(([x, y, z]) => fluid(wall.position.offset(x, y, z)))) throw error;
