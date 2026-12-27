@@ -176,6 +176,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             var released=game.get().releaseArchivedStation(agent.id,session);
             // A lost body has nothing to store; it is recovered once the agent is restored.
             if(agent.removed() || agent.bodyState==BodyState.STORED || agent.bodyState==BodyState.LOST) return released;
+            adopt(agent,game.get().settings(agent.body));
             return released.thenCompose(done -> game.get().archiveBody(agent.body,session)).thenCompose(done -> {
                 synchronized(this) { requireCurrent(agent,session); agent.bodyState=BodyState.STORED; }
                 return save();
@@ -261,6 +262,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             agent.body=new GameAccess.Body(UUID.fromString(agent.body.entityUuid()).toString(),worldId,agent.body.dimension());
         }
         agent.settings=BodySettings.copy(obj(row,"settings"));
+        // Not a setting anyone chooses: what adopt last saw of its body, which its portrait and face keep while it has none.
+        if(!text(obj(row,"settings"),"variant").isEmpty()) agent.settings.addProperty("variant",text(obj(row,"settings"),"variant"));
         if(agent.settings.has("behaviors")) try { validateBehaviors(agent.settings.get("behaviors")); }
             catch(IllegalArgumentException obsolete) { agent.settings.remove("behaviors"); }
         if(agent.settings.has("behavior")) try { BodySettings.behavior(text(agent.settings,"behavior")); }
@@ -602,8 +605,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     /** Who an agent's line in your chat is from. */
     private toomanyagents.ui.AgentChatLines.Who who(Agent agent) {
         var project = ownsConnection(agent) ? projectLabel(agent.projectId) : null;
-        return new toomanyagents.ui.AgentChatLines.Who(agent.id, agent.name, project == null ? text(agent.remote, "projectColor") : project.color(), text(agent.settings, "mob"));
+        return new toomanyagents.ui.AgentChatLines.Who(agent.id, agent.name, project == null ? text(agent.remote, "projectColor") : project.color(), text(agent.settings, "mob"),
+            variant(agent, agent.body == null ? new JsonObject() : game.get().cached(agent.body)));
     }
+    /** An agent's variants as its body is now, or as they were last recorded while it isn't loaded. */
+    private static String variant(Agent agent, JsonObject live) { return text(live.has("variant") ? live : agent.settings, "variant"); }
     /** Only the fields drawn above bodies. Built once per client tick for nametags, what agents say and other players. */
     synchronized Map<UUID, NameTag> nameTags() {
         if (!currentSession(loadedSession)) return Map.of();
@@ -679,8 +685,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(position!=null) state.add("position",position);
         if(live.has("action")) state.add("action",live.get("action"));
         if(live.has("vitals")) state.add("vitals",live.get("vitals"));
-        // As the body is now, or as it was last recorded while it isn't loaded.
-        state.addProperty("variant",text(live.has("variant")?live:agent.settings,"variant"));
+        state.addProperty("variant",variant(agent,live));
         state.addProperty("idleRunning",idleScripts.containsKey(agent.id));
         state.addProperty("scriptRunning",runScripts.containsKey(agent.id));
         int pending=scopes.entrySet().stream().filter(e -> agent.id.equals(scopeAgents.get(e.getKey()))).mapToInt(e -> e.getValue().pendingCount()).sum();

@@ -80,6 +80,26 @@
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/creaking.png", "ascent": 7, "height": 8, "chars": ["\uE04D"]},
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/nautilus.png", "ascent": 7, "height": 8, "chars": ["\uE04E"]},
     {"type": "bitmap", "file": "too_many_agents:gui/mob_face/parched.png", "ascent": 7, "height": 8, "chars": ["\uE04F"]},
-    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/zombie_nautilus.png", "ascent": 7, "height": 8, "chars": ["\uE050"]}
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/zombie_nautilus.png", "ascent": 7, "height": 8, "chars": ["\uE050"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/clanker.png", "ascent": 7, "height": 8, "chars": ["\uE051"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/clinker.png", "ascent": 7, "height": 8, "chars": ["\uE052"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/wisp.png", "ascent": 7, "height": 8, "chars": ["\uE053"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/elder_wisp.png", "ascent": 7, "height": 8, "chars": ["\uE054"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/wisp/fire.png", "ascent": 7, "height": 8, "chars": ["\uE055"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/wisp/coral.png", "ascent": 7, "height": 8, "chars": ["\uE056"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/wisp/azure.png", "ascent": 7, "height": 8, "chars": ["\uE057"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/wisp/moon.png", "ascent": 7, "height": 8, "chars": ["\uE058"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/elder_wisp/fire.png", "ascent": 7, "height": 8, "chars": ["\uE059"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/elder_wisp/coral.png", "ascent": 7, "height": 8, "chars": ["\uE05A"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/elder_wisp/azure.png", "ascent": 7, "height": 8, "chars": ["\uE05B"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/elder_wisp/moon.png", "ascent": 7, "height": 8, "chars": ["\uE05C"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/clanker/coastal.png", "ascent": 7, "height": 8, "chars": ["\uE05D"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/clanker/sentry.png", "ascent": 7, "height": 8, "chars": ["\uE05E"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/clanker/radio.png", "ascent": 7, "height": 8, "chars": ["\uE05F"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/clanker/headphones.png", "ascent": 7, "height": 8, "chars": ["\uE060"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/clinker/oak.png", "ascent": 7, "height": 8, "chars": ["\uE061"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/clinker/crafter.png", "ascent": 7, "height": 8, "chars": ["\uE062"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/clinker/spring.png", "ascent": 7, "height": 8, "chars": ["\uE063"]},
+    {"type": "bitmap", "file": "too_many_agents:gui/mob_face/clinker/amber.png", "ascent": 7, "height": 8, "chars": ["\uE064"]}
   ]
 }

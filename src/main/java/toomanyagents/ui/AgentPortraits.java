@@ -19,7 +19,8 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import toomanyagents.Nbt;
-import toomanyagents.mobs.Codex;
+import toomanyagents.mobs.Mobs;
+import toomanyagents.mobs.Robot;
 import org.joml.Quaternionf;
 //? if >=26.3 {
 import com.mojang.blaze3d.ProjectionType;
@@ -159,9 +160,9 @@ final class AgentPortraits {
         return type != null && toomanyagents.Compat.create(type, Minecraft.getInstance().level) instanceof LivingEntity model ? model : null;
     }
 
-    /** How high its face is: at its eyes, but Codex sees from over the ones on its screen. */
+    /** How high its face is: at its eyes, but a robot with a screen sees from over the ones on it. */
     private static float faceHeight(LivingEntity model) {
-        return model instanceof Codex ? 0.875F : model.getEyeHeight();
+        return model instanceof Robot && model.getType() != Mobs.CLINKER.get() ? 0.875F : model.getEyeHeight();
     }
 
     /** The model's image. */
@@ -170,7 +171,6 @@ final class AgentPortraits {
     //?} else
     //private static NativeImage capture(LivingEntity model) {
         var client = Minecraft.getInstance();
-        //? if >=26.3
         model.setId(-1);
         model.yBodyRot = model.yHeadRot = model.yHeadRotO = 180;
         model.setYRot(180);

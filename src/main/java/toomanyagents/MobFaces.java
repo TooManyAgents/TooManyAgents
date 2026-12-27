@@ -28,10 +28,14 @@ public final class MobFaces {
 
     private MobFaces() {}
 
-    /** The face as a glyph, to go before a speaker's name in chat; a plain square for a mob without one of its own. */
-    public static MutableComponent glyph(String mob) {
+    /**
+     * The face as a glyph, to go before a speaker's name in chat; a plain square for a mob without one of its own.
+     * Variants, as Variants.of writes them, pick the face of a mob with one for each, or its first's.
+     */
+    public static MutableComponent glyph(String mob, String variants) {
         if (mob.isBlank()) return Component.empty();
-        String glyph = GLYPHS.getOrDefault(name(mob), GLYPHS.get("unknown"));
+        String name = name(mob), glyph = GLYPHS.get(name + "/" + Nbt.string(Nbt.parse(variants), "variant"));
+        if (glyph == null) glyph = GLYPHS.getOrDefault(name, GLYPHS.get("unknown"));
         // White and upright, whatever the name around it is.
         return Component.literal(glyph).withStyle(style -> style.withFont(FONT).withColor(0xFFFFFF).withItalic(false));
     }

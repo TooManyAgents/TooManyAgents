@@ -18,6 +18,7 @@ public final class StarterAgents {
     // Our own mobs, the plainest humanoids, and animals small enough for a door.
     private static final List<String> MOBS = List.of(
         "too_many_agents:claude", "too_many_agents:codex", "too_many_agents:clawd",
+        "too_many_agents:clanker", "too_many_agents:clinker", "too_many_agents:wisp", "too_many_agents:elder_wisp",
         "minecraft:villager", "minecraft:piglin", "minecraft:zombie", "minecraft:skeleton",
         "minecraft:fox", "minecraft:wolf", "minecraft:cat", "minecraft:ocelot", "minecraft:pig", "minecraft:cow",
         "minecraft:sheep", "minecraft:goat", "minecraft:llama", "minecraft:chicken", "minecraft:rabbit", "minecraft:frog",

@@ -9,6 +9,7 @@ import net.minecraft.world.entity.ai.navigation.FlyingPathNavigation;
 import net.minecraft.world.entity.ai.navigation.GroundPathNavigation;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.entity.animal.rabbit.Rabbit;
+import toomanyagents.mobs.Wisp;
 
 /** How fast a body moves on land and in the air, in blocks per second. Server thread only. */
 final class Gait {
@@ -51,7 +52,12 @@ final class Gait {
     }
 
     private static double strollShare(Mob mob) {
-        return STROLL_SHARE.getOrDefault(EntityType.getKey(mob.getType()).toString(), 1.0);
+        return STROLL_SHARE.getOrDefault(species(mob), 1.0);
+    }
+
+    /** The mob it moves as, by id: itself, but wisps fly as an allay does. */
+    private static String species(Mob mob) {
+        return mob instanceof Wisp ? "minecraft:allay" : EntityType.getKey(mob.getType()).toString();
     }
 
     /** Wandering about, as the mob's own AI would. */
@@ -70,7 +76,7 @@ final class Gait {
      * and a parrot, slow in vanilla, at the pace a slow animal hurries at. Up or down is a little slower.
      */
     static FlightRoute.Pace flight(Mob mob) {
-        double pace = switch (EntityType.getKey(mob.getType()).toString()) {
+        double pace = switch (species(mob)) {
             case "minecraft:allay" -> SPRINT;
             case "minecraft:bee" -> 2.9;
             default -> travel(mob);

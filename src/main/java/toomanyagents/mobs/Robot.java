@@ -1,8 +1,8 @@
 package toomanyagents.mobs;
 
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
-import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -12,14 +12,26 @@ import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.state.BlockState;
 
-/** Codex, a small blue robot with a screen for a face. On its own it wanders like a passive animal; as an agent body its agent moves it. */
-public final class Codex extends PathfinderMob {
-    Codex(EntityType<? extends Codex> type, Level level) {
+/** A small robot: Codex, a Clanker or a Clinker. On its own it wanders like a passive animal; as an agent body its agent moves it. */
+public final class Robot extends VariantMob {
+    Robot(EntityType<? extends Robot> type, Level level) {
         super(type, level);
     }
 
-    // Agent bodies are NoAI, so these only run for Codexes spawned as ordinary mobs.
+    // A step sounds as each foot lands, by how fast the model moves its legs. In water this paces the strokes instead.
+    @Override
+    protected float nextStep() {
+        return isInWater() ? super.nextStep() : moveDist + 0.37F;
+    }
+
+    @Override
+    protected void playStepSound(BlockPos pos, BlockState state) {
+        Mobs.playSmallStep(this, pos, state);
+    }
+
+    // Agent bodies are NoAI, so these only run for robots spawned as ordinary mobs.
     @Override
     protected void registerGoals() {
         goalSelector.addGoal(0, new FloatGoal(this));

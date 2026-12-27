@@ -69,6 +69,8 @@ public final class Stations {
     public static final DeferredHolder<ParticleType<?>, ParticleType<ColorParticleOption>> SPAWN_SPARK = colored("spawn_spark");
     /** Drifts up from a ghost's feet, in its project's color. */
     public static final DeferredHolder<ParticleType<?>, ParticleType<ColorParticleOption>> SPAWN_STAR = colored("spawn_star");
+    /** A mote of light off a Wisp's hand; see the client's WispMote. */
+    public static final DeferredHolder<ParticleType<?>, ParticleType<ColorParticleOption>> WISP_MOTE = colored("wisp_mote");
     public static final DeferredHolder<EntityType<?>, EntityType<SummoningOrb>> SUMMONING_ORB = ENTITIES.register("summoning_orb",
         () -> EntityType.Builder.<SummoningOrb>of(SummoningOrb::new, MobCategory.MISC).sized(0.25F, 0.25F)
             .clientTrackingRange(4).updateInterval(10).noSave().noSummon().build(toomanyagents.Compat.entityId("summoning_orb")));

@@ -1,6 +1,5 @@
 package toomanyagents.mobs;
 
-import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
@@ -17,22 +16,31 @@ public final class MobRenderers {
         modBus.addListener((EntityRenderersEvent.RegisterLayerDefinitions event) -> {
             event.registerLayerDefinition(ClawdRenderer.LAYER, ClawdRenderer::layer);
             event.registerLayerDefinition(ClaudeRenderer.LAYER, ClaudeRenderer::layer);
-            event.registerLayerDefinition(RobotRenderer.layer("codex"), () -> LayerDefinition.create(RobotRenderer.codex(), 64, 32));
         });
         modBus.addListener((EntityRenderersEvent.AddLayers event) -> HeldItemLayer.addWhereMissing(event));
         //? if >=26.3
         modBus.addListener((net.neoforged.neoforge.client.renderstate.RegisterRenderStateModifiersEvent event) -> HeldItemLayer.gather(event));
+        //? if <26.3
+        //modBus.addListener((net.neoforged.neoforge.client.event.RegisterRenderBuffersEvent event) -> VariantRenderer.drawClearLate(event));
         //? if >=26.4 {
         var renderers = net.neoforged.neoforge.client.registries.DependentDeferredRegister.createEntityRenderers("too_many_agents");
         renderers.registerRenderer(Mobs.CLAWD, ClawdRenderer::new);
         renderers.registerRenderer(Mobs.CLAUDE, ClaudeRenderer::new);
-        renderers.registerRenderer(Mobs.CODEX, context -> new RobotRenderer<>(context, "codex"));
+        renderers.registerRenderer(Mobs.CODEX, context -> new VariantRenderer<>(context, "codex", RobotModel::shape, RobotModel::new, 0.35F));
+        renderers.registerRenderer(Mobs.CLANKER, context -> new VariantRenderer<>(context, "clanker", RobotModel::shape, RobotModel::new, 0.35F));
+        renderers.registerRenderer(Mobs.CLINKER, context -> new VariantRenderer<>(context, "clinker", RobotModel::shape, RobotModel::new, 0.35F));
+        renderers.registerRenderer(Mobs.WISP, context -> new VariantRenderer<>(context, "wisp", WispModel::shape, WispModel::new, 0.3F));
+        renderers.registerRenderer(Mobs.ELDER_WISP, context -> new VariantRenderer<>(context, "elder_wisp", WispModel::shape, WispModel::new, 0.35F));
         renderers.register(modBus);
         //?} else {
         /*modBus.addListener((EntityRenderersEvent.RegisterRenderers event) -> {
             event.registerEntityRenderer(Mobs.CLAWD.get(), ClawdRenderer::new);
             event.registerEntityRenderer(Mobs.CLAUDE.get(), ClaudeRenderer::new);
-            event.registerEntityRenderer(Mobs.CODEX.get(), context -> new RobotRenderer<>(context, "codex"));
+            event.registerEntityRenderer(Mobs.CODEX.get(), context -> new VariantRenderer<>(context, "codex", RobotModel::shape, RobotModel::new, 0.35F));
+            event.registerEntityRenderer(Mobs.CLANKER.get(), context -> new VariantRenderer<>(context, "clanker", RobotModel::shape, RobotModel::new, 0.35F));
+            event.registerEntityRenderer(Mobs.CLINKER.get(), context -> new VariantRenderer<>(context, "clinker", RobotModel::shape, RobotModel::new, 0.35F));
+            event.registerEntityRenderer(Mobs.WISP.get(), context -> new VariantRenderer<>(context, "wisp", WispModel::shape, WispModel::new, 0.3F));
+            event.registerEntityRenderer(Mobs.ELDER_WISP.get(), context -> new VariantRenderer<>(context, "elder_wisp", WispModel::shape, WispModel::new, 0.35F));
         });
         *///?}
     }

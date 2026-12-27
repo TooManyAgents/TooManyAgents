@@ -28,11 +28,9 @@ import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.common.NeoForge;
 //? if >=26.3 {
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.util.LightCoordsUtil;
 import net.neoforged.neoforge.client.event.SubmitCustomGeometryEvent;
 //?} else {
 /*import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.client.renderer.LevelRenderer;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 *///?}
 import toomanyagents.Nbt;
@@ -493,10 +491,9 @@ public final class SpawnGhost {
         var dispatcher = client.getEntityRenderDispatcher();
         //? if >=26.3 {
         var state = dispatcher.extractEntity(ghost, 1);
-        state.lightCoords = LightCoordsUtil.getLightCoords(client.level, BlockPos.containing(at));
         dispatcher.submit(state, cameraState, at.x - camera.x, at.y - camera.y, at.z - camera.z, overlay.pose(), overlay.collector());
         //?} else
-        //dispatcher.render(ghost, at.x - camera.x, at.y - camera.y, at.z - camera.z, ghost.getYRot(), 1, overlay.pose(), overlay.buffers(), LevelRenderer.getLightColor(client.level, BlockPos.containing(at)));
+        //dispatcher.render(ghost, at.x - camera.x, at.y - camera.y, at.z - camera.z, ghost.getYRot(), 1, overlay.pose(), overlay.buffers(), dispatcher.getPackedLightCoords(ghost, 1));
     }
 
     /** Faces the player, as the spawned body will. */

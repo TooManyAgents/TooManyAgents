@@ -3554,7 +3554,7 @@ final class GameAccess {
     /** The name, after the body's face when players will see it; agents read lines without faces. */
     private static Component agentName(Mob mob, boolean face) {
         var whose = Component.literal(toomanyagents.stations.Stations.atStart(toomanyagents.stations.Stations.ownerName(mob.level().getServer(), AgentHands.owner(mob))) + "'s agent");
-        var name = face ? Component.empty().append(MobFaces.glyph(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString())).append(mob.getName()) : mob.getName().copy();
+        var name = face ? Component.empty().append(MobFaces.glyph(BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString(), Nbt.string(mob.getPersistentData(), "too_many_agents_variant"))).append(mob.getName()) : mob.getName().copy();
         return name.withStyle(style -> style.withItalic(true)
             .withHoverEvent(Compat.showText(whose)));
     }

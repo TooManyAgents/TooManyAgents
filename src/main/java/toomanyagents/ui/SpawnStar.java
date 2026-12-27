@@ -11,6 +11,7 @@ import net.minecraft.util.RandomSource;
 import net.neoforged.bus.api.IEventBus;
 //? if <26.4
 //import net.neoforged.neoforge.client.event.RegisterParticleProvidersEvent;
+import toomanyagents.mobs.WispMote;
 import toomanyagents.stations.Stations;
 
 /**
@@ -37,16 +38,19 @@ public final class SpawnStar extends GlowParticle {
         setSprite(sprites.get(Math.clamp(age - shining + 1, 0, DUST), DUST));
     }
 
+    /** The providers of all our particles. */
     public static void register(IEventBus modBus) {
         //? if >=26.4 {
         var providers = net.neoforged.neoforge.client.registries.DependentDeferredRegister.createParticleProviders("too_many_agents");
         providers.registerSpriteRegistration(Stations.SPAWN_SPARK, sprites -> new Provider(sprites, 2, 3));
         providers.registerSpriteRegistration(Stations.SPAWN_STAR, sprites -> new Provider(sprites, 10, 8));
+        providers.registerSpriteRegistration(Stations.WISP_MOTE, WispMote.Provider::new);
         providers.register(modBus);
         //?} else {
         /*modBus.addListener((RegisterParticleProvidersEvent event) -> {
             event.registerSpriteSet(Stations.SPAWN_SPARK.get(), sprites -> new Provider(sprites, 2, 3));
             event.registerSpriteSet(Stations.SPAWN_STAR.get(), sprites -> new Provider(sprites, 10, 8));
+            event.registerSpriteSet(Stations.WISP_MOTE.get(), WispMote.Provider::new);
         });
         *///?}
     }
