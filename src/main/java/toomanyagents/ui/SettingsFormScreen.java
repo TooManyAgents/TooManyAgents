@@ -667,6 +667,9 @@ public abstract class SettingsFormScreen extends Screen {
         }
         if (anchor != null) renderDropdown(g, mouseX, mouseY, delta);
         if (mobPicker != null) mobPicker.render(g, mouseX, mouseY);
+        // The mob list's filter isn't a text field, and typing with nothing focused searches, so both ask for typed characters.
+        //? if >=26.3
+        minecraft.textInputManager().onTextInputFocusChange(this, mobPicker != null || anchor == null && search != null && getFocused() == null);
     }
 
     /** Shows text wrapped as a tooltip by the pointer, over any other this frame. */

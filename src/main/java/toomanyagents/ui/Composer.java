@@ -565,6 +565,9 @@ final class Composer {
         popupX1 = x1;
 
         input.setFocused(focused() && !busy());
+        // A filter and the name aren't text fields, so they ask for typed characters themselves.
+        //? if >=26.3
+        Minecraft.getInstance().textInputManager().onTextInputFocusChange(this, focused() && (editingName || open != null && searchable(open)));
         panel(graphics, x0, barY0, x1, barY1, focused() ? 0x90FFFFFF : EDGE);
         boolean stopping = send.isEmpty() && stop != null && stop.shown.getAsBoolean();
         int sendWidth = !send.isEmpty() ? KeyBadge.width(ENTER) + 3 + font.width(send) : stopping ? (usable(stop) ? KeyBadge.width(stop.letter) + 3 : 0) + font.width(stop.label.get()) : 0;
