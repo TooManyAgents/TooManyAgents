@@ -8,15 +8,20 @@ import java.util.function.Function;
 import net.minecraft.client.model.ArmedModel;
 //? if >=26.3 {
 import net.minecraft.client.model.EntityModel;
+import net.minecraft.client.renderer.SubmitNodeCollection;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
+import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 //?} else {
-/*import net.minecraft.client.model.HierarchicalModel;
+/*import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import java.util.LinkedHashMap;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.HierarchicalModel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.InteractionHand;
-import net.neoforged.neoforge.client.event.RegisterRenderBuffersEvent;
+import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 *///?}
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
@@ -77,10 +82,22 @@ final class VariantRenderer<T extends VariantMob> extends MobRenderer<T, Variant
     }
 
     //? if <26.3 {
-    /*/^* Has the game draw see-through parts after everything solid, which would otherwise cover them. ^/
-    static void drawClearLate(RegisterRenderBuffersEvent event) {
+    /*// See-through parts in the level wait here to be drawn after water and stained glass, as see-through particles are, or they would hide them.
+    private static final MultiBufferSource.BufferSource CLEAR = clearBuffers();
+    private static boolean inLevel;
+
+    private static MultiBufferSource.BufferSource clearBuffers() {
+        var buffers = new LinkedHashMap<RenderType, ByteBufferBuilder>();
         Mobs.VARIANTS.forEach((mob, variants) -> variants.forEach(variant ->
-            event.registerRenderBuffer(RenderType.entityTranslucentCull(texture(name(mob, variant) + "_clear")))));
+            buffers.put(RenderType.entityTranslucentCull(texture(name(mob, variant) + "_clear")), new ByteBufferBuilder(1536))));
+        return MultiBufferSource.immediateWithBuffers(buffers, new ByteBufferBuilder(1536));
+    }
+
+    static void drawClear(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_SKY) inLevel = true;
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_PARTICLES) return;
+        inLevel = false;
+        CLEAR.endBatch();
     }
     *///?}
 
@@ -178,7 +195,13 @@ final class VariantRenderer<T extends VariantMob> extends MobRenderer<T, Variant
             if (mob.look.glow != null) draw(pose, collector, FULL_BRIGHT, mob, RenderTypes.entityCutout(mob.look.glow));
             if (mob.look.clear == null) return;
             mob.viewer = toward(mob.camera, pose);
-            draw(pose, collector, light, mob, RenderTypes.entityTranslucentCull(mob.look.clear));
+            var type = RenderTypes.entityTranslucentCull(mob.look.clear);
+            // Drawn after water and stained glass, as see-through particles are, or it would hide them.
+            if (collector.order(1) instanceof SubmitNodeCollection nodes) {
+                nodes.afterTerrain.submit(new ModelFeatureRenderer.Submit<>(type, pose.last().copy(), getParentModel(), mob, light, getOverlayCoords(mob, 0), -1, null, null));
+            } else {
+                draw(pose, collector, light, mob, type);
+            }
         }
 
         private void draw(PoseStack pose, SubmitNodeCollector collector, int light, State mob, RenderType type) {
@@ -199,7 +222,10 @@ final class VariantRenderer<T extends VariantMob> extends MobRenderer<T, Variant
             if (look.glow != null) draw(pose, buffers, FULL_BRIGHT, mob, RenderType.entityCutoutNoCull(look.glow));
             if (look.clear == null) return;
             getParentModel().face(toward(entityRenderDispatcher.cameraOrientation(), pose));
-            draw(pose, buffers, light, mob, RenderType.entityTranslucentCull(look.clear));
+            // In a GUI they are drawn at once, and in a shader pack's shadows, which it draws with buffers of its own.
+            var game = Minecraft.getInstance();
+            boolean wait = inLevel && game.levelRenderer.renderBuffers == game.renderBuffers();
+            draw(pose, wait ? CLEAR : buffers, light, mob, RenderType.entityTranslucentCull(look.clear));
         }
 
         private void draw(PoseStack pose, MultiBufferSource buffers, int light, T mob, RenderType type) {

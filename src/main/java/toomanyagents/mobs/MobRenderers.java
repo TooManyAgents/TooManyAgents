@@ -21,7 +21,7 @@ public final class MobRenderers {
         //? if >=26.3
         modBus.addListener((net.neoforged.neoforge.client.renderstate.RegisterRenderStateModifiersEvent event) -> HeldItemLayer.gather(event));
         //? if <26.3
-        //modBus.addListener((net.neoforged.neoforge.client.event.RegisterRenderBuffersEvent event) -> VariantRenderer.drawClearLate(event));
+        //toomanyagents.Contained.listen(net.neoforged.neoforge.client.event.RenderLevelStageEvent.class, VariantRenderer::drawClear);
         //? if >=26.4 {
         var renderers = net.neoforged.neoforge.client.registries.DependentDeferredRegister.createEntityRenderers("too_many_agents");
         renderers.registerRenderer(Mobs.CLAWD, ClawdRenderer::new);
