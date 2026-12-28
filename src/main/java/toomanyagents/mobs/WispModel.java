@@ -6,9 +6,6 @@ import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
-import net.minecraft.client.renderer.rendertype.RenderType;
-//? if >=26.3
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.phys.Vec3;
@@ -30,8 +27,7 @@ final class WispModel extends VariantRenderer.Model {
     private final boolean sleeves;
 
     WispModel(ModelPart root) {
-        // The cloth of one in a cloak takes the light; the wisp itself gives its own.
-        super(root, root.getChild("body").hasChild("skirt") ? /*? if >=26.3 {*/RenderTypes::entityCutout/*?} else {*//*RenderType::entityCutoutNoCull*//*?}*/ : Unshaded.SOLID);
+        super(root);
         body = root.getChild("body");
         head = body.getChild("head");
         eyes = head.getChild("eyes");

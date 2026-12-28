@@ -10,6 +10,7 @@ import net.minecraft.client.model.ArmedModel;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 //?} else {
 /*import net.minecraft.client.model.HierarchicalModel;
@@ -79,7 +80,7 @@ final class VariantRenderer<T extends VariantMob> extends MobRenderer<T, Variant
     /*/^* Has the game draw see-through parts after everything solid, which would otherwise cover them. ^/
     static void drawClearLate(RegisterRenderBuffersEvent event) {
         Mobs.VARIANTS.forEach((mob, variants) -> variants.forEach(variant ->
-            event.registerRenderBuffer(Unshaded.CLEAR.apply(texture(name(mob, variant) + "_clear")))));
+            event.registerRenderBuffer(RenderType.entityTranslucentCull(texture(name(mob, variant) + "_clear")))));
     }
     *///?}
 
@@ -174,10 +175,10 @@ final class VariantRenderer<T extends VariantMob> extends MobRenderer<T, Variant
         @Override
         public void submit(PoseStack pose, SubmitNodeCollector collector, int light, State mob, float headYaw, float headPitch) {
             if (mob.isInvisible) return;
-            if (mob.look.glow != null) draw(pose, collector, FULL_BRIGHT, mob, Unshaded.SOLID.apply(mob.look.glow));
+            if (mob.look.glow != null) draw(pose, collector, FULL_BRIGHT, mob, RenderTypes.entityCutout(mob.look.glow));
             if (mob.look.clear == null) return;
             mob.viewer = toward(mob.camera, pose);
-            draw(pose, collector, light, mob, Unshaded.CLEAR.apply(mob.look.clear));
+            draw(pose, collector, light, mob, RenderTypes.entityTranslucentCull(mob.look.clear));
         }
 
         private void draw(PoseStack pose, SubmitNodeCollector collector, int light, State mob, RenderType type) {
@@ -195,10 +196,10 @@ final class VariantRenderer<T extends VariantMob> extends MobRenderer<T, Variant
                            float age, float headYaw, float headPitch) {
             if (mob.isInvisible()) return;
             var look = looks.get(mob.variant());
-            if (look.glow != null) draw(pose, buffers, FULL_BRIGHT, mob, Unshaded.SOLID.apply(look.glow));
+            if (look.glow != null) draw(pose, buffers, FULL_BRIGHT, mob, RenderType.entityCutoutNoCull(look.glow));
             if (look.clear == null) return;
             getParentModel().face(toward(entityRenderDispatcher.cameraOrientation(), pose));
-            draw(pose, buffers, light, mob, Unshaded.CLEAR.apply(look.clear));
+            draw(pose, buffers, light, mob, RenderType.entityTranslucentCull(look.clear));
         }
 
         private void draw(PoseStack pose, MultiBufferSource buffers, int light, T mob, RenderType type) {
@@ -213,8 +214,8 @@ final class VariantRenderer<T extends VariantMob> extends MobRenderer<T, Variant
 
     //? if >=26.3 {
     abstract static class Model extends EntityModel<State> implements ArmedModel<State> {
-        Model(ModelPart root, Function<Identifier, RenderType> type) {
-            super(root, type);
+        Model(ModelPart root) {
+            super(root, RenderTypes::entityCutout);
         }
 
         @Override
@@ -230,8 +231,8 @@ final class VariantRenderer<T extends VariantMob> extends MobRenderer<T, Variant
     /*abstract static class Model<T extends VariantMob> extends HierarchicalModel<T> implements ArmedModel {
         private final ModelPart root;
 
-        Model(ModelPart root, Function<Identifier, RenderType> type) {
-            super(type);
+        Model(ModelPart root) {
+            super(RenderType::entityCutoutNoCull);
             this.root = root;
         }
 

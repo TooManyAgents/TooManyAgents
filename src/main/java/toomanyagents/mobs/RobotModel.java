@@ -6,9 +6,6 @@ import net.minecraft.client.model.geom.PartPose;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.model.geom.builders.LayerDefinition;
 import net.minecraft.client.model.geom.builders.MeshDefinition;
-import net.minecraft.client.renderer.rendertype.RenderType;
-//? if >=26.3
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 
@@ -25,7 +22,7 @@ final class RobotModel extends VariantRenderer.Model {
     private final ModelPart leftEar;
 
     RobotModel(ModelPart root) {
-        super(root, /*? if >=26.3 {*/RenderTypes::entityCutout/*?} else {*//*RenderType::entityCutoutNoCull*//*?}*/);
+        super(root);
         body = root.getChild("body");
         head = root.getChild("head");
         rightArm = root.getChild("right_arm");
