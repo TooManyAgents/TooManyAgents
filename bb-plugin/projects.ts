@@ -109,6 +109,36 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     return project;
   }
 
+  /**
+   * The git repositories on this computer that aren't projects yet, the latest used first, as BB's own setup guide finds
+   * them. It waits while the system asks the player whether folders may be read, so it gives up before the game does.
+   */
+  async function discover() {
+    const { primaryHostId } = await bb.sdk.system.config();
+    if (!primaryHostId) throw new ApiError("host_unavailable", "BB local host daemon is unavailable");
+    const signal = AbortSignal.timeout(60_000);
+    const { repos, truncated, unreadableCount } = await bb.sdk.hosts.experimental_discoverRepos({ hostId: primaryHostId, signal }).catch((error) => {
+      if (!signal.aborted) throw error;
+      throw new ApiError("timed_out", "It took too long. If your computer is asking to allow access to your folders, answer it and try again.");
+    });
+    return {
+      repos: repos.filter((repo) => !repo.projectId).map(({ path, name, lastActivityAt }) => ({ path, name, lastActivityAt: Date.parse(lastActivityAt) })),
+      incomplete: truncated || unreadableCount > 0,
+    };
+  }
+
+  /** Makes each repository a project, or keeps the one BB already has there, so this can be repeated. One failing doesn't stop the rest. */
+  async function importRepos(repos: unknown) {
+    if (!Array.isArray(repos)) throw new ApiError("invalid_request", "repos must be a list");
+    const failed: { path: string; reason: string }[] = [];
+    for (const repo of repos) {
+      const { path, name } = object(repo);
+      try { await create(string(name, "name"), string(path, "path"), undefined, []); }
+      catch (error) { failed.push({ path: String(path), reason: describe(error) }); }
+    }
+    return { failed };
+  }
+
   async function metadata(live: Session) {
     const world = object(await worlds.callback(live, "world_metadata", {}));
     if (typeof world.worldProjectId === "string" && world.worldProjectId)
@@ -460,6 +490,6 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   }
 
   bb.onDispose(() => creating.clear());
-  return { selection, ownFolder, list, metadata, creationOptions, machineList, installedProviders, providerStates, hostOf, create, configure };
+  return { selection, ownFolder, list, metadata, creationOptions, machineList, installedProviders, providerStates, hostOf, create, discover, importRepos, configure };
 }
 export type MinecraftProjects = ReturnType<typeof minecraftProjects>;

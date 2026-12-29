@@ -2,7 +2,7 @@
 
 ## Projects and stations
 
-**G → + Project** connects a folder. Select the project when spawning. **Where** offers the checkout or a new Git worktree when available. Check the chosen folder, machine and worktree if edits seem missing. **No project** uses BB's Personal project. **This world** has a separate shared workspace for playing Minecraft.
+**G → + Project** connects a folder. **Mod settings → Project agents → Import projects** finds the ten git repositories in your home folder used most recently, within 30 days, and adds the ticked ones. Connect any other with **+ Project**. **G** offers the same to a player with no projects until they choose **Not now**. Select the project when spawning. **Where** offers the checkout or a new Git worktree when available. Check the chosen folder, machine and worktree if edits seem missing. **No project** uses BB's Personal project. **This world** has a separate shared workspace for playing Minecraft.
 
 A project agent can work without a station. To give one a desk, place a **Station**, right-click it, choose a project and use **Spawn agent here**. A **Project Block** can assign the same project to multiple station items via its slot or to a bow by right-clicking with it. The block itself has no work area.
 

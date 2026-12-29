@@ -321,6 +321,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
                 () -> minecraft.gui.setScreen(ProjectScreen.edit(access, id, back)));
         }
         item("New project", "", 0, () -> minecraft.gui.setScreen(ProjectScreen.create(access, back)));
+        item("Import projects", "", 0, () -> minecraft.gui.setScreen(new ImportProjectsScreen(access, back)));
     }
 
     /** A project's folder on this computer, with the home folder as ~, or its first folder elsewhere. */

@@ -69,7 +69,7 @@ public final class ProjectScreen extends SettingsFormScreen {
     }
     private static JsonArray array(JsonObject o,String key){return AgentModels.array(o,key);}
     private static String text(JsonObject o,String key){return AgentModels.text(o,key);}
-    private static JsonObject request(String operation){var o=new JsonObject();o.addProperty("operation",operation);return o;}
+    static JsonObject request(String operation){var o=new JsonObject();o.addProperty("operation",operation);return o;}
     private JsonObject world(){return data.has("world")?data.getAsJsonObject("world"):new JsonObject();}
     private JsonObject project(){
         for(var item:array(data,"projects"))if(text(item.getAsJsonObject(),"id").equals(projectId))return item.getAsJsonObject();

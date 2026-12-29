@@ -348,6 +348,10 @@ export function registerGameApi(
         };
       case "project.create":
         return projects.create(string(data.name, "name"), string(data.folder, "folder"), data.color, data.extra);
+      case "project.discover":
+        return projects.discover();
+      case "project.import":
+        return projects.importRepos(data.repos);
       case "project.configure":
         return projects.configure(live(), string(data.projectId, "projectId"), data.name, data.color, data.folders);
       case "project.remove":

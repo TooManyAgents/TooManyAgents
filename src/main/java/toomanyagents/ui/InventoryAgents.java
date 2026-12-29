@@ -41,9 +41,11 @@ import toomanyagents.TooManyAgentsClientSettings;
 public final class InventoryAgents {
     private static InventoryAgents instance;
     private final Supplier<AgentUiAccess> access;
-    // The empty pane's project rows, as last drawn.
+    // The empty pane's rows, as last drawn.
     private final java.util.List<Start> starts = new java.util.ArrayList<>();
-    private record Start(String project, int x0, int y0, int x1, int y1) {}
+    private record Start(Runnable action, int x0, int y0, int x1, int y1) {}
+    // The projects to import, in the empty pane's place while they are being chosen.
+    private ProjectImport importing;
     private final Consumer<String> select;
     private final KeyMapping workspaceKey;
     private final Map<String, AgentChatScreen> chats = new HashMap<>();
@@ -218,6 +220,7 @@ public final class InventoryAgents {
         if (parent != screen || sidebar == null || sidebar.icons() != icons(screen)) {
             newAgentRequest++;
             parent = screen;
+            importing = null;
             // A face among the inventory's icons opens its agent's chat in full.
             sidebar = new InventoryAgentSidebar(access.get(), parent, icons(screen) ? this::openInFull : this::open, project -> newAgent(projectSettings(project)), this::openProject, this::openModSettings,
                 this::openWorldLocation, this::keysShown, () -> !chatClaimsNumbers(), icons(screen));
@@ -704,7 +707,16 @@ public final class InventoryAgents {
         // Last, so a face's tag can reach over the chat.
         draw(graphics, left, mouseX, mouseY, partialTick);
         starts.clear();
-        if (parent instanceof AgentWorkspaceScreen && chat == null) drawStarts(graphics, mouseX, mouseY);
+        if (parent instanceof AgentWorkspaceScreen && chat == null) {
+            if (importing != null && importing.done()) importing = null;
+            if (importing != null) drawImport(graphics, mouseX, mouseY);
+            else drawStarts(graphics, mouseX, mouseY);
+            // The screen has already drawn its own tooltip by now, so this pane's needs asking for.
+            //? if >=26.4 {
+            graphics.extractDeferredElements();
+            //?} else if >=26.1
+            //graphics.extractDeferredElements(mouseX, mouseY, partialTick);
+        }
     }
 
     /** With no chat open, the empty pane starts an agent in this world or one of the projects used most recently. */
@@ -722,23 +734,91 @@ public final class InventoryAgents {
         projects.sort(java.util.Comparator.comparingLong((JsonObject project) -> settings.projectUsed(AgentModels.text(project, "id"))).reversed()
             .thenComparing(project -> AgentModels.text(project, "name"), String.CASE_INSENSITIVE_ORDER));
         if (world != null) projects.addFirst(world);
-        var shown = projects.subList(0, Math.min(5, projects.size()));
+        var shown = projects.subList(0, Math.min(7, projects.size()));
         if (shown.isEmpty()) return;
+        // Offered until the player has a project, or answers.
+        boolean offer = settings.spawns(false) && !Tips.known(Tips.Tip.IMPORT)
+            && projects.stream().allMatch(project -> java.util.Set.of("world", "personal").contains(AgentModels.text(project, "kind")));
 
-        int width = font.width("New agent in");
+        int width = offer ? Math.min(180, parent.width - paneStart() - 16) : font.width("New agent in");
         for (var project : shown) width = Math.max(width, 12 + font.width(startName(project)));
-        int start = left == null ? 8 : left.x + left.width + 12;
-        int x = (start + parent.width - width) / 2, y = parent.height / 2 - (shown.size() * 14 + 14) / 2;
+        int x = (paneStart() + parent.width - width) / 2, y = parent.height / 2 - (shown.size() * 14 + 14 + (offer ? 64 : 0)) / 2;
         g.text(font, "New agent in", x, y, 0xFF6E6E6E, false);
         y += 14;
         for (var project : shown) {
-            boolean over = mouseX >= x - 4 && mouseX < x + width + 4 && mouseY >= y - 3 && mouseY < y + 11;
-            if (over) g.fill(x - 4, y - 3, x + width + 4, y + 11, 0x28FFFFFF);
+            boolean over = start(g, x, y, width, mouseX, mouseY, () -> newAgent(projectSettings(AgentModels.text(project, "id"))));
             Draw.project(g, 0xFF000000 | toomanyagents.ProjectColor.rgb(toomanyagents.ProjectColor.of(project)), x, y + 1);
             g.text(font, startName(project), x + 12, y, over ? 0xFFFFFFFF : 0xFFAEB6B5, false);
-            starts.add(new Start(AgentModels.text(project, "id"), x - 4, y - 3, x + width + 4, y + 11));
             y += 14;
         }
+        if (!offer) return;
+        y += 8;
+        boolean over = area(g, x, y, width, 34, mouseX, mouseY, () -> importing = new ProjectImport(access.get(), () -> {}));
+        g.outline(x, y, width, 34, over ? 0xFFFFFFFF : 0xFF6E6E6E);
+        g.text(font, "Import projects", x + 8, y + 7, 0xFFFFFFFF, false);
+        g.text(font, Draw.ellipsis("From this computer", width - 28), x + 8, y + 19, 0xFF8A8A8A, false);
+        g.text(font, ">", x + width - 13, y + 13, over ? 0xFFFFFFFF : 0xFFAEB6B5, false);
+        link(g, "Not now", x, y + 44, 0xFF6E6E6E, mouseX, mouseY, () -> Tips.learn(Tips.Tip.IMPORT));
+    }
+
+    /** The git repositories to import as projects, each ticked or not, where the empty pane's rows were. */
+    private void drawImport(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+        var choosing = importing;
+        var font = Minecraft.getInstance().font;
+        int width = Math.min(280, parent.width - paneStart() - 16);
+        var note = font.split(net.minecraft.network.chat.Component.literal(choosing.note()), width);
+        int noteHeight = note.isEmpty() ? 0 : note.size() * 10 + 6;
+        int x = (paneStart() + parent.width - width) / 2, y = Math.max(8, (parent.height - (14 + choosing.repos().size() * 14 + noteHeight + 20)) / 2);
+        g.text(font, "Import projects", x, y, 0xFF6E6E6E, false);
+        y += 14;
+        for (var repo : choosing.repos()) {
+            boolean over = start(g, x, y, width, mouseX, mouseY, () -> choosing.toggle(repo)), ticked = choosing.ticked(repo);
+            g.outline(x, y - 1, 10, 10, ticked ? 0xFFFFFFFF : 0xFF6E6E6E);
+            if (ticked) g.text(font, "✔", x + (10 - font.width("✔")) / 2 + 1, y, 0xFFFFFFFF, false);
+            String failure = choosing.failure(repo), ago = failure.isEmpty() ? AgentModels.ago(repo.activeAt()) : "";
+            int right = x + width - font.width(ago);
+            String name = Draw.ellipsis(repo.name(), failure.isEmpty() ? right - 8 - (x + 16) : width / 2 - 16);
+            g.text(font, name, x + 16, y, over ? 0xFFFFFFFF : 0xFFAEB6B5, false);
+            g.text(font, ago, right, y, 0xFF6E6E6E, false);
+            int at = x + 16 + font.width(name) + 8;
+            var folder = java.nio.file.Path.of(repo.path()).getParent();
+            if (!failure.isEmpty()) {
+                String shown = Draw.ellipsis(failure, right - at);
+                g.text(font, shown, at, y, Composer.ERROR, false);
+                if (over && !shown.equals(failure)) g.setTooltipForNextFrame(font, font.split(net.minecraft.network.chat.Component.literal(failure), 170), mouseX, mouseY);
+            // The folder it is in tells two of the same name apart, where there is room.
+            } else if (folder != null && right - 8 - at > 30) g.text(font, Draw.ellipsis(ProjectScreen.home(folder.toString()), right - 8 - at), at, y, 0xFF6E6E6E, false);
+            y += 14;
+        }
+        y += 6;
+        for (var line : note) { g.text(font, line, x, y, 0xFFAEB6B5, false); y += 10; }
+        if (!note.isEmpty()) y += 6;
+        if (!choosing.action().isEmpty()) x += link(g, choosing.action(), x, y, choosing.busy() ? 0xFF6E6E6E : 0xFFFFFFFF, mouseX, mouseY, choosing::add);
+        if (choosing.lookFailed()) x += link(g, "Try again", x, y, 0xFFFFFFFF, mouseX, mouseY, choosing::look);
+        if (!choosing.busy() && choosing.repos().isEmpty()) x += link(g, "Choose a folder…", x, y, 0xFFAEB6B5, mouseX, mouseY, () -> { importing = null; openProject(""); });
+        link(g, "Back", x, y, 0xFF6E6E6E, mouseX, mouseY, () -> importing = null);
+    }
+
+    /** Where the empty pane begins, beside the sidebar. */
+    private int paneStart() { return left == null ? 8 : left.x + left.width + 12; }
+
+    /** A row of the empty pane that runs action when clicked; says whether the mouse is over it, which lights it. */
+    private boolean start(GuiGraphicsExtractor g, int x, int y, int width, int mouseX, int mouseY, Runnable action) {
+        return area(g, x - 4, y - 3, width + 8, 14, mouseX, mouseY, action);
+    }
+
+    private boolean area(GuiGraphicsExtractor g, int x, int y, int width, int height, int mouseX, int mouseY, Runnable action) {
+        boolean over = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
+        if (over) g.fill(x, y, x + width, y + height, 0x28FFFFFF);
+        starts.add(new Start(action, x, y, x + width, y + height));
+        return over;
+    }
+
+    /** A row that is only its words. Returns the room it takes beside another. */
+    private int link(GuiGraphicsExtractor g, String label, int x, int y, int color, int mouseX, int mouseY, Runnable action) {
+        var font = Minecraft.getInstance().font;
+        g.text(font, label, x, y, start(g, x, y, font.width(label), mouseX, mouseY, action) ? 0xFFFFFFFF : color, false);
+        return font.width(label) + 14;
     }
 
     private static String startName(JsonObject project) {
@@ -784,7 +864,7 @@ public final class InventoryAgents {
         if (pane == null) {
             for (var start : starts) if (event.getMouseX() >= start.x0() && event.getMouseX() < start.x1() && event.getMouseY() >= start.y0() && event.getMouseY() < start.y1()) {
                 event.setCanceled(true);
-                newAgent(projectSettings(start.project()));
+                start.action().run();
                 return;
             }
             if (focus != null) focus.screen.setFocused(null);

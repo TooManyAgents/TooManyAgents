@@ -296,7 +296,7 @@ public abstract class SettingsFormScreen extends Screen {
 
     private boolean searching() { return search != null && !query.isBlank(); }
 
-    /** Rows matching every word searched for, by label or description, under their tab's name; what follows a row stays with it. */
+    /** Rows and items matching every word searched for, by label or description, under their tab's name; what follows a row stays with it. */
     private List<Line> results() {
         var words = query.toLowerCase(Locale.ROOT).strip().split("\\s+");
         var found = new ArrayList<Line>();
@@ -304,17 +304,18 @@ public abstract class SettingsFormScreen extends Screen {
             boolean keep = false, named = false;
             for (var line : section.lines()) {
                 if (line instanceof Heading) keep = false;
-                if (line instanceof Row row) {
-                    String text = (row.label() + " " + row.description()).toLowerCase(Locale.ROOT);
-                    keep = !row.label().isBlank() && java.util.Arrays.stream(words).allMatch(text::contains);
-                }
-                if (!keep) continue;
+                if (line instanceof Row row) keep = !row.label().isBlank() && matches(row.label() + " " + row.description(), words);
+                if (!keep && !(line instanceof Item item && matches(item.name() + " " + item.detail(), words))) continue;
                 if (!named) { found.add(new Heading(section.tab().title())); named = true; }
                 found.add(line);
             }
         }
         if (found.isEmpty()) found.add(new Note("Nothing matches \"" + query.strip() + "\"."));
         return found;
+    }
+
+    private static boolean matches(String text, String[] words) {
+        return java.util.Arrays.stream(words).allMatch(text.toLowerCase(Locale.ROOT)::contains);
     }
 
     /** Adds a list widget at a list offset; the list scrolls and clips it. */

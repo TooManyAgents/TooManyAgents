@@ -231,8 +231,11 @@ final class AgentModels {
 
     static String lastSeen(JsonObject machine) {
         if (!machine.has("lastSeenAt") || !machine.get("lastSeenAt").isJsonPrimitive()) return "disconnected";
-        long minutes = Math.max(0, (System.currentTimeMillis() - machine.get("lastSeenAt").getAsLong()) / 60_000);
-        String ago = minutes < 60 ? minutes + "m" : minutes < 1440 ? minutes / 60 + "h" : minutes < 10080 ? minutes / 1440 + "d" : minutes / 10080 + "w";
-        return "last seen " + ago + " ago";
+        return "last seen " + ago(machine.get("lastSeenAt").getAsLong());
+    }
+
+    static String ago(long time) {
+        long minutes = Math.max(0, (System.currentTimeMillis() - time) / 60_000);
+        return (minutes < 60 ? minutes + "m" : minutes < 1440 ? minutes / 60 + "h" : minutes < 10080 ? minutes / 1440 + "d" : minutes / 10080 + "w") + " ago";
     }
 }

@@ -793,8 +793,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             // BB owns deletion. Do not hold the body lock while contacting it.
             response=rpc("project.remove",removal).thenCompose(done -> game.get().projectRemoved(project,session).thenApply(cleared -> done));
         } else response=rpc("project."+operation,request);
-        if(operation.equals("create")||operation.equals("configure")) return response.thenApplyAsync(done -> {
-            // Publish the new or renamed project before a block screen shows it or tries to bind it. sync reports its own errors;
+        if(Set.of("create","import","configure").contains(operation)) return response.thenApplyAsync(done -> {
+            // Publish new or renamed projects before a block screen shows them or tries to bind them. sync reports its own errors;
             // a catalog failure must not turn a completed creation into an invitation to create it again.
             sync();
             return done.getAsJsonObject();
