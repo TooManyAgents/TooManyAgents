@@ -93,6 +93,11 @@ public final class AgentRules {
     public static final Flag PREVENT_XRAY = flag("preventAgentXray", PLAYER, true);
     /** How far around them, in blocks, agents keep the world loaded, see and act: 16 to 96, in whole chunks. */
     public static final Number WORKING_DISTANCE = number("agentWorkingDistance", 48, blocks -> Math.clamp(blocks / 16 * 16, 16, 96));
+    /** How many blocks away a voice has faded to nothing, a player's or an agent's: 12 to 96, in twelves. One step more, 108, is heard everywhere. */
+    public static final int VOICE_EVERYWHERE = 108;
+    public static final Number VOICE_DISTANCE = number("voiceDistance", 48, blocks -> Math.clamp(blocks / 12 * 12, 12, VOICE_EVERYWHERE));
+    /** That distance, which for everywhere is infinite. */
+    public static double voiceReach(int distance) { return distance >= VOICE_EVERYWHERE ? Double.POSITIVE_INFINITY : distance; }
     /** Whether the blocks creative agents change are kept in memory, so a turn can be undone. */
     public static final Flag UNDO = flag("undoAgentEdits", MISC, true);
 

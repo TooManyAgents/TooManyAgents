@@ -100,6 +100,7 @@ public final class TooManyAgents {
         toomanyagents.stations.Stations.register(modBus);
         toomanyagents.wards.Wards.register(modBus);
         Link.register(modBus, container.getModInfo().getVersion().toString());
+        VoiceRelay.register(modBus, container.getModInfo().getVersion().toString());
         toomanyagents.screens.ScreenStream.register(modBus, container.getModInfo().getVersion().toString());
         if (FMLEnvironment.getDist().isDedicatedServer()) {
             ClientAssets.register(container);
@@ -229,6 +230,7 @@ public final class TooManyAgents {
         toomanyagents.wards.Wards.stopped();
         worldServer.stopped();
         AgentPresence.stopped();
+        VoiceRelay.stopped();
     }
 
     private static void serverStopping(ServerStoppingEvent event) {
@@ -245,6 +247,7 @@ public final class TooManyAgents {
     private static void serverTick(ServerTickEvent.Post event) {
         game.tick(event.getServer());
         worldServer.tick(event.getServer());
+        VoiceRelay.tick(event.getServer());
         if (DevelopmentWorld.ENABLED) DevelopmentChecks.tick(event.getServer());
     }
 }

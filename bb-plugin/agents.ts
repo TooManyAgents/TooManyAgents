@@ -336,6 +336,8 @@ export function minecraftAgents(
     ];
     if (Array.isArray(message.images))
       for (const path of message.images) input.push({ type: "localImage", path });
+    // What comes with the player's words that they don't see, as that these were spoken.
+    if (message.note) input.push(gameText([String(message.note)]));
     const modes = new Set(["auto", "queue-if-active", "steer-if-active", "start", "steer"]);
     const delivery = String(message.delivery ?? "");
     const send: ObjectValue = {

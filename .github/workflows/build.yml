@@ -43,6 +43,14 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: bb-plugin/package-lock.json
+      # The mod installs Mouthpiece from npm, so a release needs it there.
+      - name: Check that Mouthpiece is on npm
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          plugin="$(sed -n 's/.*PACKAGE = "\(.*\)", RELEASES = "\(.*\)";/\1@\2/p' src/main/java/toomanyagents/MouthpiecePlugin.java)"
+          if [ -z "$plugin" ] || [ -z "$(npm view "$plugin" version)" ]; then
+            echo "${plugin:-Mouthpiece} isn't on npm. Publish it first (DEVELOPING.md in bb-plugin-mouthpiece), then re-run this job." >&2; exit 1
+          fi
       - uses: actions/cache@v4
         with:
           path: |

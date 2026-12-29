@@ -28,6 +28,7 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityAttachment;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.HitResult;
@@ -43,8 +44,8 @@ import toomanyagents.ProjectColor;
 /**
  * Replaces the vanilla badge for embodied agents. The nametag is there always, or only while you look at the agent if you choose, at the game's own nametag size: the
  * name in its project's color, then one small slot. It holds a red archive box while a hit would archive the agent,
- * else your voice while it hears you, else the agent's mark, else its provider's icon. A second plate above the name shows what
- * it says for as long as chat shows a line, or while it reads it aloud. After that the crosshair on the agent brings
+ * else your voice while it hears you or its own while it talks, dots while it thinks as you talk with it, else the agent's mark, else its provider's icon. A second plate above the name shows what
+ * it says for as long as chat shows a line. After that the crosshair on the agent brings
  * back the last thing it said in this visit to the world; "Working..." when it has started on something new and
  * said nothing yet; or its task when it has said nothing at all.
  */
@@ -120,7 +121,19 @@ public final class AgentNameTags {
     private long entered = System.currentTimeMillis();
     private java.util.Set<UUID> known = java.util.Set.of();
     // The body the crosshair is on.
-    private UUID aimed;
+    private static UUID aimed;
+    /** The body the crosshair is on, or whose tag it is on, up close; null for none. */
+    public static UUID aimed() { return aimed; }
+    // Everyone whose voice sounds now, agents' bodies and players, with their latest levels, oldest first, and the body of the agent you're talking with, which may be thinking.
+    private static Map<UUID, float[]> sounding = Map.of();
+    private static UUID talkingWith;
+    private static boolean thinking;
+    /** Shows these bodies' and players' voices on their tags, and on the one you're talking with, null for none, that you are, or dots while it thinks. */
+    public static void voices(Map<UUID, float[]> sounding, UUID talkingWith, boolean thinking) {
+        AgentNameTags.sounding = sounding;
+        AgentNameTags.talkingWith = talkingWith;
+        AgentNameTags.thinking = thinking;
+    }
     // Set by voice input: the agents hearing you and their bodies, and your voice's latest levels, oldest first; null levels while it transcribes.
     private static java.util.Set<UUID> listening = java.util.Set.of();
     private static java.util.Set<String> listeningAgents = java.util.Set.of();
@@ -138,14 +151,6 @@ public final class AgentNameTags {
     static float[] voice() { return voice; }
     /** Whether this body hears you. */
     public static boolean hears(UUID body) { return listening.contains(body); }
-    // The body reading aloud, until about when it finishes.
-    private static UUID speaking;
-    private static long speakingUntil;
-    /** Shows this body's tag talking until then; null for no one. */
-    public static void speaking(UUID body, long until) {
-        speaking = body;
-        speakingUntil = until;
-    }
 
     public AgentNameTags(Supplier<Map<UUID, NameTag>> nameTags) {
         this.nameTags = nameTags;
@@ -198,7 +203,7 @@ public final class AgentNameTags {
             agents = new HashMap<>(agents);
             agents.putAll(saying);
         }
-        aimed = aimed();
+        aimed = findAimed();
         // Text measures differently after a language, font or resource pack change, and the plate above the name can be turned off.
         var mc = Minecraft.getInstance();
         String now = mc.getLanguageManager().getSelected() + mc.options.forceUnicodeFont().get() + mc.font.width("Agents 0123")
@@ -226,7 +231,7 @@ public final class AgentNameTags {
      * What a body's tag shows this frame and where it hangs from: all but the drawing. anchor is where the vanilla badge
      * would hang. seeThrough: the tag shows dimly through walls, as a nametag does unless its body sneaks.
      */
-    private record Shown(Vec3 anchor, Layout layout, boolean line, boolean archive, boolean sounding, float[] levels, boolean seeThrough) {}
+    private record Shown(Vec3 anchor, Layout layout, boolean line, boolean archive, boolean sounding, float[] levels, boolean with, boolean thinking, boolean seeThrough) {}
 
     /** The tag an agent's body shows this frame, or null when it shows none: hidden by someone else, out of range or out of view. */
     private Shown shown(Entity entity, NameTag agent, float partialTick, boolean hidden) {
@@ -239,13 +244,15 @@ public final class AgentNameTags {
         if (anchor == null) return null;
         boolean seeThrough = !entity.isDiscrete();
         boolean hearing = listening.contains(entity.getUUID());
-        boolean talking = !hearing && entity.getUUID().equals(speaking) && System.currentTimeMillis() < speakingUntil;
-        float[] levels = hearing ? voice : talking ? chatter() : null;
+        boolean with = entity.getUUID().equals(talkingWith), thinks = !hearing && with && thinking;
+        var said = hearing || thinks ? null : sounding.get(entity.getUUID());
+        boolean talking = said != null;
+        float[] levels = hearing ? voice : said;
         // A voice or the archive box needs the slot even on a tag with nothing else to put there, so it has a layout with room for it.
-        boolean archive = BowCasting.archivable(entity);
-        var layout = hearing || talking || archive ? slotted.computeIfAbsent(agent, tag -> Layout.of(tag, true)) : byBody.get(entity.getUUID());
+        boolean archive = BowCasting.archivable(entity) && !toomanyagents.Calls.holdingKeys();
+        var layout = hearing || talking || with || archive ? slotted.computeIfAbsent(agent, tag -> Layout.of(tag, true)) : byBody.get(entity.getUUID());
         // A tag with no kind of speech only repeats what the agent said before.
-        var last = said.get(entity.getUUID());
+        var last = this.said.get(entity.getUUID());
         boolean fresh = !agent.speechKind().isEmpty() && dispatcher.distanceToSqr(entity) <= LEGIBLE * LEGIBLE
             && (talking || last != null && System.currentTimeMillis() - last.since() < AgentChatLines.SHOWN_MS);
         boolean looking = entity.getUUID().equals(aimed);
@@ -256,7 +263,7 @@ public final class AgentNameTags {
         }
         boolean line = !layout.lines().isEmpty() && (fresh || looking);
         lifts.put(entity.getUUID(), line ? (layout.lineHeight() + 1) * UNIT : 0F);
-        return new Shown(anchor, layout, line, archive, hearing || talking, levels, seeThrough);
+        return new Shown(anchor, layout, line, archive, hearing || talking, levels, with, thinks, seeThrough);
     }
 
     /** Whether the body is near enough for its nametag to show, by its own nametag distance. */
@@ -284,12 +291,20 @@ public final class AgentNameTags {
     //? if >=26.3 {
     // Each body's tag from when its render state was extracted, until it is submitted.
     private final Map<EntityRenderState, Shown> pending = new WeakHashMap<>();
+    // The same for the voices on players' own tags.
+    private final Map<EntityRenderState, Talker> talkers = new WeakHashMap<>();
 
     /** Takes the vanilla badge off every agent's body, and keeps the tag to draw in its place for render. */
     private void extract(RenderNameTagEvent.CanRender event) {
         var entity = event.getEntity();
         var agent = agents.get(entity.getUUID());
-        if (agent == null) return;
+        if (agent == null) {
+            var levels = entity instanceof Player ? sounding.get(entity.getUUID()) : null;
+            var anchor = levels == null ? null : entity.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, entity.getViewYRot(event.getPartialTick()));
+            if (anchor == null) talkers.remove(event.getEntityRenderState());
+            else talkers.put(event.getEntityRenderState(), new Talker(anchor, levels, !entity.isDiscrete()));
+            return;
+        }
         var shown = shown(entity, agent, event.getPartialTick(), event.canRender().isFalse());
         // Ours draws in the badge's place, so the badge is kept only to be replaced.
         event.setCanRender(shown == null ? TriState.FALSE : TriState.TRUE);
@@ -298,6 +313,9 @@ public final class AgentNameTags {
     }
 
     private void render(RenderNameTagEvent.DoRender event) {
+        var talker = talkers.remove(event.getEntityRenderState());
+        if (talker != null) talker.draw(frame(event.getPoseStack(), talker.anchor(), event.getCameraRenderState().orientation), Minecraft.getInstance().font.width(event.getContent()),
+            new Out(event.getSubmitNodeCollector().order(1), event.getEntityRenderState().lightCoords, talker.seeThrough()));
         var shown = pending.remove(event.getEntityRenderState());
         if (shown == null) return;
         event.setCanceled(true);
@@ -306,10 +324,38 @@ public final class AgentNameTags {
         draw(shown, matrix, new Out(event.getSubmitNodeCollector().order(1), event.getEntityRenderState().lightCoords, shown.seeThrough()));
     }
     //?} else {
-    /*private void render(RenderNameTagEvent event) {
+    /*// Whether the game shows this player's own tag, which it decides only after this event.
+    private static boolean badged(RenderNameTagEvent event) {
+        var client = Minecraft.getInstance();
+        var player = event.getEntity();
+        return !event.canRender().isFalse() && !client.gui.hud.isHidden() && player != client.getCameraEntity() && !player.isVehicle()
+            && !player.isInvisibleTo(client.player) && teamShows(player, client.player) && inRange(player, client.getEntityRenderDispatcher().distanceToSqr(player));
+    }
+
+    // Whether this player's team lets you see its nametags.
+    private static boolean teamShows(Entity player, Player you) {
+        var team = player.getTeam();
+        return team == null || switch (team.getNameTagVisibility()) {
+            case ALWAYS -> true;
+            case NEVER -> false;
+            case HIDE_FOR_OTHER_TEAMS -> you.getTeam() == null || team.isAlliedTo(you.getTeam());
+            case HIDE_FOR_OWN_TEAM -> you.getTeam() == null || !team.isAlliedTo(you.getTeam());
+        };
+    }
+
+    private void render(RenderNameTagEvent event) {
         var entity = event.getEntity();
         var agent = agents.get(entity.getUUID());
-        if (agent == null) return;
+        if (agent == null) {
+            var levels = entity instanceof Player ? sounding.get(entity.getUUID()) : null;
+            var anchor = levels == null || !badged(event) ? null : entity.getAttachments().getNullable(EntityAttachment.NAME_TAG, 0, entity.getViewYRot(event.getPartialTick()));
+            if (anchor == null) return;
+            var talker = new Talker(anchor, levels, !entity.isDiscrete());
+            var at = frame(event.getPoseStack(), anchor, Minecraft.getInstance().getEntityRenderDispatcher().cameraOrientation());
+            int width = Minecraft.getInstance().font.width(event.getContent()), lit = event.getPackedLight();
+            LateOverlays.draw(event.getMultiBufferSource(), buffers -> talker.draw(at, width, new Out(buffers, lit, talker.seeThrough())));
+            return;
+        }
         boolean hidden = event.canRender().isFalse();
         event.setCanRender(TriState.FALSE);
         var shown = shown(entity, agent, event.getPartialTick(), hidden);
@@ -320,8 +366,17 @@ public final class AgentNameTags {
     }
     *///?}
 
+    /** A player's voice, drawn on a plate of its own right of the game's badge. */
+    private record Talker(Vec3 anchor, float[] levels, boolean seeThrough) {
+        void draw(Matrix4f matrix, int nameWidth, Out out) {
+            float left = nameWidth / 2F + 1;
+            out.quad(matrix, left, BOTTOM - NAME_HEIGHT, left + 9, BOTTOM, -0.01F, Draw.background());
+            waveform(levels, new Matrix4f(matrix).translate(left, 0, 0), out, 1, 4);
+        }
+    }
+
     /** The nearest agent with the crosshair on its body or its tag within AIM blocks, and no block in the way. */
-    private UUID aimed() {
+    private UUID findAimed() {
         var mc = Minecraft.getInstance();
         var viewer = mc.getCameraEntity();
         if (viewer == null || mc.level == null) return null;
@@ -342,15 +397,6 @@ public final class AgentNameTags {
         return clear ? nearest : null;
     }
 
-    /** A voice-like flicker for an agent reading aloud, since the narrator reports no levels of its own. */
-    private static float[] chatter() {
-        float[] levels = new float[4];
-        double time = System.currentTimeMillis() / 70.0;
-        for (int i = 0; i < levels.length; i++)
-            levels[i] = (float) Math.clamp(0.4 + 0.3 * Math.sin(time + i * 1.9) + 0.3 * Math.sin(time * 2.3 + i * 0.7), 0, 1);
-        return levels;
-    }
-
     private static void draw(Shown shown, Matrix4f matrix, Out out) {
         var layout = shown.layout();
         float top = BOTTOM - NAME_HEIGHT, x = -layout.width() / 2F;
@@ -367,7 +413,7 @@ public final class AgentNameTags {
         out.quad(matrix, x - PAD, top, -x + PAD, BOTTOM, -0.01F, Draw.background());
         out.text(layout.name(), x, top + 1, 0xFF000000 | layout.color(), 1, matrix);
         x += layout.nameWidth() + GAP;
-        // The slot, level with the name's letters: that a hit would archive it, else a voice, else the mark, else the provider's icon.
+        // The slot, level with the name's letters: that a hit would archive it, else a voice, else the dots of the agent you're talking with while it thinks, else that it wants you, else that you're talking with it, else the mark, else the provider's icon.
         var small = new Matrix4f(matrix).translate(x, top + 1.5F, 0).scale(SMALL, SMALL, 1);
         if (shown.archive()) {
             // The sidebar's archive box, seven rows of its nine, in its red.
@@ -376,7 +422,19 @@ public final class AgentNameTags {
             for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++)
                 if (rows[row].charAt(col) == '#') out.mark(icon, col, row, col + 1, row + 1, ARCHIVE_RED);
         } else if (shown.sounding()) waveform(shown.levels(), small, out, 1, 4);
+        else if (shown.thinking()) {
+            long now = System.currentTimeMillis();
+            for (int i = 0; i < 3; i++) {
+                int y = now / 160 % 4 == i ? 1 : 3;
+                out.mark(small, i * 3, y, i * 3 + 2, y + 2, WHITE);
+            }
+        }
         else if (layout.mark() == Mark.ASKS) out.text("?", x, top + 1, WHITE, 1, matrix);
+        else if (shown.with()) {
+            var rows = VoiceSlots.TALK;
+            for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++)
+                if (rows[row].charAt(col) == '#') out.mark(small, col, row, col + 1, row + 1, WHITE);
+        }
         else if (layout.mark() == Mark.NONE) { if (layout.provider() != null) out.icon(small, layout.provider()); }
         else {
             // Seven pixels square, as beside a face in the strip.

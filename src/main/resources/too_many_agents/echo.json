@@ -1,0 +1,13 @@
+{
+  "release": "1.0.2",
+  "path": "dev/onvoid/webrtc/webrtc-java/{release}/webrtc-java-{release}-{platform}.jar",
+  "platforms": {
+    "macos-aarch64": { "size": 8029925, "sha256": "e408a0eaba75d557d69fc6bd5a4add3d5c382fe889e4e0e4a5c62af25e26ed01" },
+    "macos-x86_64": { "size": 9286579, "sha256": "8e802b145c92dc4aac49695b91bf66a49ba327532cb743ca4aee60c402617002" },
+    "linux-x86_64": { "size": 10643250, "sha256": "1042b42ae204c7dac838ee3eb4824bdea0df9e52be353a25d335486fc6aefef3" },
+    "linux-aarch64": { "size": 9418506, "sha256": "5e63bd27d6b9b22af2278bbecafe7651f6f84bafb2c3997f7eb41f6bd6e0a1ed" },
+    "linux-aarch32": { "size": 8116621, "sha256": "7700473e1b18c528ad7088fef77fefd957fbc90b8d1238f6d443509322e73252" },
+    "windows-x86_64": { "size": 9336979, "sha256": "8a8107f184e5ef6ca39e523b6207fbef99a32d5fc296e8befc1a72e8204ad25d" },
+    "windows-aarch64": { "size": 7879236, "sha256": "e686ff13e7973c0be9f70a962ad802ba8fd73167923c04f0eda9c68a3d12ba67" }
+  }
+}

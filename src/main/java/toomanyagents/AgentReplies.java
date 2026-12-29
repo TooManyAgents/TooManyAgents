@@ -1,6 +1,5 @@
 package toomanyagents;
 
-import com.mojang.text2speech.Narrator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -17,16 +16,10 @@ import toomanyagents.ui.AgentInteractions;
 import toomanyagents.ui.AgentNameTags;
 
 /**
- * Replies, questions, approvals and errors from your agents in this world as they arrive: a line in chat that only you see, and read
- * aloud when you'd want to hear it. Other players' agents answer you only under their names.
- * An agent you talked to by voice answers aloud; agents within earshot read out their questions and approvals.
- * Only one agent reads at a time, and talking cuts it off.
+ * Replies, questions, approvals and errors from your agents in this world as they arrive: a line in chat that only you see, or
+ * the agent's own voice while you talk with it. Other players' agents answer you only under their names.
  */
 final class AgentReplies {
-    private static final double EARSHOT = 16;
-    // About how fast system voices read, so a nametag shows talking for about as long as its agent does.
-    private static final int CHARS_PER_SECOND = 14;
-
     private final Supplier<AgentService> service;
     // What each of your agents last addressed to you, its body here or not, and when you joined: anything that wanted you before then isn't news.
     private final Map<String, String> said = new HashMap<>();
@@ -35,13 +28,11 @@ final class AgentReplies {
     private long joined = System.currentTimeMillis();
     // Agents whose next reply answers a mention in chat, and when it was made.
     private static final java.util.Map<String, Long> mentioned = new java.util.concurrent.ConcurrentHashMap<>();
-    // Agents whose next reply answers your voice.
-    private final Set<String> spokenTo = new HashSet<>();
-    // Minecraft's narrator speaks only when its accessibility option is on, so agents get a voice of their own.
-    private Narrator narrator;
+    private final Calls calls;
 
-    AgentReplies(Supplier<AgentService> service) {
+    AgentReplies(Supplier<AgentService> service, Calls calls) {
         this.service = service;
+        this.calls = calls;
         Contained.listen(ClientTickEvent.Post.class, this::tick);
     }
 
@@ -54,21 +45,11 @@ final class AgentReplies {
     /** The agent's next reply answers a mention in chat, so it is said in chat, for everyone. Any thread. */
     static void mentioned(String agentId) { mentioned.put(agentId, System.currentTimeMillis()); }
 
-    /** The agent's next reply answers your voice, so it is read aloud. */
-    void spokeTo(String agentId) { spokenTo.add(agentId); }
-
-    /** Stops whoever is reading aloud. */
-    void hush() {
-        if (narrator != null) narrator.clear();
-        AgentNameTags.speaking(null, 0);
-    }
-
     private void tick(ClientTickEvent.Post event) {
         var agents = service.get();
         if (Minecraft.getInstance().level == null || agents == null) {
             said.clear();
             stopped.clear();
-            spokenTo.clear();
             mentioned.clear();
             AgentChatLines.clear();
             joined = System.currentTimeMillis();
@@ -108,35 +89,19 @@ final class AgentReplies {
         var settings = TooManyAgentsClientSettings.get();
         String kind = tag.speechKind(), text = tag.speechText();
         Long asked = kind.equals("reply") ? mentioned.remove(agentId) : null;
-        // Asked in chat, answered in chat: the world says it to everyone who hears this agent, you included.
+        boolean talking = calls.aloud(agentId);
+        var agent = agents.snapshot(agentId);
+        // Asked in chat, answered in chat: the world says it to everyone who hears this agent, you included, even while you talk with it.
         if (asked != null) agents.say(body.toString(), text, System.currentTimeMillis() - asked).exceptionally(failure -> null);
-        else if (settings.repliesInChat()) {
-            var agent = agents.snapshot(agentId);
+        // Talking with it out loud you hear it instead, if you can hear voices, so your chat is left alone whatever the setting. What needs its buttons still shows.
+        else if (settings.repliesInChat() && !(talking && tag.interaction().isEmpty()))
             AgentChatLines.said(agents, new AgentChatLines.Who(agentId, tag.name(), tag.projectColor(), JsonState.text(agent, "mob"), JsonState.text(agent, "variant")), text, tag.speechMore(), tag.interaction());
+        // Then the agent's own voice tells you its reply, whole. What it asks, Calls has it say.
+        if (talking && kind.equals("reply")) {
+            var speech = JsonState.obj(agent, "speech");
+            // Heard is read.
+            agents.markRead(agentId, 0);
+            calls.replied(JsonState.text(speech, "text").isBlank() ? text : JsonState.text(speech, "text"));
         }
-        boolean answer = kind.equals("reply") && spokenTo.remove(agentId);
-        String mode = settings.readAloud();
-        if (mode.equals("off")) return;
-        // Its buttons say it in chat; aloud, the agent says it.
-        if (kind.equals("approval")) text = "I need your approval. " + text;
-        if (answer || nearby(body) && (mode.equals("nearby") || !kind.equals("reply"))) read(body, text);
-    }
-
-    private static boolean nearby(UUID body) {
-        var client = Minecraft.getInstance();
-        for (var entity : client.level.entitiesForRendering())
-            if (entity.getUUID().equals(body)) return entity.distanceToSqr(client.player) <= EARSHOT * EARSHOT;
-        return false;
-    }
-
-    private void read(UUID body, String text) {
-        if (narrator == null) narrator = Narrator.getNarrator();
-        if (!narrator.active()) return;
-        narrator.clear();
-        //? if >=26.3 {
-        narrator.say(text, true, 1);
-        //?} else
-        //narrator.say(text, true);
-        AgentNameTags.speaking(body, System.currentTimeMillis() + 1000L * text.length() / CHARS_PER_SECOND + 500);
     }
 }

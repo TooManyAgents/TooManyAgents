@@ -89,14 +89,16 @@ final class BbServer {
     }
 
     /** Runs BB's own CLI against the running BB, and returns its JSON. */
-    static JsonObject cli(Running bb, String... args) throws Exception {
+    static JsonObject cli(Running bb, String... args) throws Exception { return cli(45, bb, args); }
+
+    static JsonObject cli(int seconds, Running bb, String... args) throws Exception {
         String label = String.join(" ", List.of(args).subList(0, 2));
         var command = new ArrayList<String>(List.of("node_modules/bb-app/dist/bb.js"));
         command.addAll(List.of(args));
         command.add("--json");
         // Without all three, BB's CLI reads the settings in ~/.bb and talks to a BB the player installed.
         var target = Map.of("BB_SERVER_URL", bb.address().toString(), "BB_HOST_DAEMON_PORT", bb.daemonPort(), "BB_DATA_DIR", HOME.resolve("bb-data").toString());
-        var result = run(45, label, target, command.toArray(String[]::new));
+        var result = run(seconds, label, target, command.toArray(String[]::new));
         if (result.has("ok") && !flag(result, "ok")) {
             // Plugin activation can return a plain error string instead of BB's usual error object.
             String reason = text(result, "error");

@@ -553,7 +553,7 @@ final class GameAccess {
             var rules = new JsonObject();
             for (var key : List.of(AgentRules.UNDO, AgentRules.KEEP_INVENTORY, AgentRules.RESPAWN_LIKE_PLAYERS, AgentRules.HOSTILES_HUNT, AgentRules.PREVENT_XRAY))
                 rules.addProperty(key.name(), key.on(current));
-            for (var key : List.of(AgentRules.WORKING_DISTANCE, AgentRules.BODIES, AgentRules.STATIONS, AgentRules.SCREENS, AgentRules.ARCHIVED_BODIES))
+            for (var key : List.of(AgentRules.WORKING_DISTANCE, AgentRules.VOICE_DISTANCE, AgentRules.BODIES, AgentRules.STATIONS, AgentRules.SCREENS, AgentRules.ARCHIVED_BODIES))
                 rules.addProperty(key.name(), AgentRules.limit(current, key));
             return new WorldSources(current, WorldState.get(current).snapshot(), StationIndex.version(), ScreenTools.links(current),
                 toomanyagents.wards.Wards.all(current), current.getPlayerList().getPlayers().stream().map(Entity::getUUID).collect(java.util.stream.Collectors.toSet()),

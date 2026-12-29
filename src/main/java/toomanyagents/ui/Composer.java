@@ -249,6 +249,16 @@ final class Composer {
     private Supplier<String> typeKey = () -> null;
     void typeKey(Supplier<String> key) { typeKey = key; }
 
+    /** Your words on a call that the agent hasn't been given yet: they fill in the empty message as they are heard. */
+    private Supplier<String> heard = () -> "";
+    void heard(Supplier<String> words) { heard = words; }
+
+    /** The heard words, wrapped to the message, while it has none of your own. */
+    List<FormattedCharSequence> heardLines() {
+        String words = input.getValue().isEmpty() ? heard.get() : "";
+        return words.isBlank() ? List.of() : input.font().split(Component.literal(words).withStyle(net.minecraft.ChatFormatting.ITALIC), input.getWidth() - 8);
+    }
+
     /** Keeps the identity on a line above the message instead of in the host's details. */
     Composer inline() { inline = true; return this; }
 
@@ -257,6 +267,18 @@ final class Composer {
     /** An action at the top right of the message, with an arrow. Its key comes before the others'. */
     Composer corner(Control control) { corner = control; return this; }
 
+    // Whether the host draws the corner control itself, among its own.
+    private BooleanSupplier cornerPlaced = () -> false;
+    void cornerPlaced(BooleanSupplier value) { cornerPlaced = value; }
+    /** Draws the corner control ending at right, on the row with its top at y, where there is one. Returns where it starts. */
+    int corner(GuiGraphicsExtractor graphics, int right, int y, int mouseX, int mouseY) {
+        if (!cornerShown()) return right;
+        int x = right - chipWidth(corner);
+        chip(graphics, corner, x, y + 1, mouseX, mouseY);
+        return x - 10;
+    }
+    /** The top of the row over the message that the corner control is on. */
+    int cornerY() { return identityY - 1; }
     private boolean cornerShown() { return corner != null && corner.shown.getAsBoolean(); }
 
     private static final String[] UP = {"...#...", "..###..", ".#.#.#.", "...#...", "...#...", "...#...", "...#..."};
@@ -575,14 +597,20 @@ final class Composer {
         input.setX(textX - 4);
         input.setY(barY0 + 2);
         input.setWidth(sendX - 8 - textX + 4);
-        if (input.getValue().isEmpty()) {
+        var heard = heardLines();
+        if (!heard.isEmpty()) {
+            // Said, not typed: the latest lines, as many as the message has room for.
+            int shown = Math.clamp((input.getHeight() - 8) / 9, 1, heard.size());
+            for (int i = 0; i < shown; i++) graphics.text(input.font(), heard.get(heard.size() - shown + i), textX, barY0 + 6 + i * 9, MUTED, false);
+        } else if (input.getValue().isEmpty()) {
             int x = textX;
             String typeKey = this.typeKey.get();
             if (typeKey != null && !focused()) x += badgeAnyway(graphics, typeKey, x, barY0 + 5) + 4;
             var chat = input.font();
             graphics.text(chat, chat.plainSubstrByWidth(prompt, sendX - 8 - x), x, barY0 + 6, DIM, false);
         }
-        if (focused() || !input.getValue().isEmpty()) input./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics/*? if <26.4 {*//*, mouseX, mouseY, partial*//*?}*/);
+        // Without its caret while heard words fill it, so they don't read as typed.
+        if (heard.isEmpty() && (focused() || !input.getValue().isEmpty())) input./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics/*? if <26.4 {*//*, mouseX, mouseY, partial*//*?}*/);
         hits.add(new Hit(textX - 2, barY0, sendX - 4, barY1, this::close, null));
         if (!send.isEmpty()) {
             if (sendReady) {
@@ -602,11 +630,7 @@ final class Composer {
         }
 
         int identityX1 = x1 - 3;
-        if (cornerShown()) {
-            int cornerX = x1 - 3 - chipWidth(corner);
-            chip(graphics, corner, cornerX, identityY, mouseX, mouseY);
-            identityX1 = cornerX - 10;
-        }
+        if (!cornerPlaced.getAsBoolean()) identityX1 = corner(graphics, identityX1, cornerY(), mouseX, mouseY);
         if (inline) identityLine(graphics, x0 + TEXT, identityY, identityX1, mouseX, mouseY);
 
         int y = chipsY - extra;
@@ -891,7 +915,8 @@ final class Composer {
 
     private static int extraHeight(List<List<Control>> rows) { return Math.max(0, rows.size() - 1) * (ROW + 3); }
 
-    private int chip(GuiGraphicsExtractor graphics, Control control, int x, int y, int mouseX, int mouseY) {
+    /** Draws a control and takes its clicks. A host may place one of its own elsewhere, once this composer is drawn. */
+    int chip(GuiGraphicsExtractor graphics, Control control, int x, int y, int mouseX, int mouseY) {
         int width = chipWidth(control), x1 = x + width;
         boolean usable = usable(control);
         if (usable) {
@@ -926,9 +951,14 @@ final class Composer {
         return detail(control) && !inline ? hits.stream().filter(hit -> hit.control() == control).findFirst() : java.util.Optional.empty();
     }
 
+    /** Where a list that rises ends: over the identity line, or over a control the host placed higher. */
+    private int riseFrom(Control control) {
+        return hits.stream().filter(hit -> hit.control() == control).mapToInt(Hit::y0).reduce(identityY, Math::min) - 2;
+    }
+
     private int visibleRows(Control control) {
         var row = dropsFrom(control);
-        int bottom = row.isPresent() ? screenBottom : Math.max(60, identityY - 2), top = row.map(hit -> hit.y1() + 1).orElse(8);
+        int bottom = row.isPresent() ? screenBottom : Math.max(60, riseFrom(control)), top = row.map(hit -> hit.y1() + 1).orElse(8);
         if (searchable(control)) bottom -= ROW;
         if (control.footerAction != null) bottom -= ROW;
         return Math.max(3, (bottom - top - 8) / ROW);
@@ -952,7 +982,7 @@ final class Composer {
         int height = rows * ROW + 6 + (header ? ROW : 0) + (footer ? ROW : 0);
         var anchor = hits.stream().filter(hit -> hit.control() == control).findFirst();
         int x0 = Math.clamp(anchor.map(Hit::x0).orElse(minX), minX, maxX - width);
-        int y0 = drop.map(hit -> Math.min(hit.y1() + 1, screenBottom - height)).orElse(identityY - 2 - height);
+        int y0 = drop.map(hit -> Math.min(hit.y1() + 1, screenBottom - height)).orElse(riseFrom(control) - height);
         int x1 = x0 + width, y1 = y0 + height;
         hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
         graphics.pose().pushMatrix();

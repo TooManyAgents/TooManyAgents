@@ -24,7 +24,7 @@ import toomanyagents.ui.Players;
  */
 public final class ModSettings {
     /** The settings screen's tabs these settings appear on. */
-    public enum Section { INTERFACE, SCREENS, AGENTS, PROJECT_AGENTS, WORLD_AGENTS }
+    public enum Section { VOICE, INTERFACE, SCREENS, AGENTS, PROJECT_AGENTS, WORLD_AGENTS }
 
     /** A choice's value; one that can't be chosen gives its reason. */
     public record Option(String id, String label, boolean enabled, String reason) {
@@ -49,6 +49,8 @@ public final class ModSettings {
                           Function<JsonElement, CompletableFuture<?>> set) {
         /** Changes it; a world's gamerule changes on its server thread, so this completes once it has. */
         public CompletableFuture<?> change(JsonElement next) { return set.apply(next); }
+        Setting onlyIf(boolean applies) { return new Setting(key, section, label, description, kind, value, defaultValue, locked, playerOnly, applies, set); }
+        Setting forPlayer() { return new Setting(key, section, label, description, kind, value, defaultValue, locked, true, applies, set); }
         Setting locked(String why) { return new Setting(key, section, label, description, kind, value, defaultValue, why, playerOnly, applies, set); }
     }
 
@@ -64,6 +66,7 @@ public final class ModSettings {
         chat(all);
         display(all);
         screens(all);
+        voice(all);
         mobsAndNames(all, providers);
         projectAgents(all);
         worldAgents(all);
@@ -80,10 +83,6 @@ public final class ModSettings {
             TooManyAgentsClientSettings::showAgentCommunication, TooManyAgentsClientSettings::setShowAgentCommunication));
         all.add(toggle("headsInChat", Section.INTERFACE, "Show agent heads in chat", "",
             TooManyAgentsClientSettings::headsInChat, TooManyAgentsClientSettings::setHeadsInChat));
-        all.add(choice("readAloud", Section.INTERFACE, "Narrate replies",
-            "Agent replies are read aloud with the system narrator voice.",
-            List.of(new Option("off", "Off"), new Option("spoken", "When you spoke"), new Option("nearby", "Always nearby")), false,
-            TooManyAgentsClientSettings::readAloud, TooManyAgentsClientSettings::setReadAloud));
         all.add(toggle("modernChatFont", Section.INTERFACE, "Smooth chat font",
             "A smooth sans-serif font in the chat interface, for easier reading.",
             TooManyAgentsClientSettings::modernChatFont, TooManyAgentsClientSettings::setModernChatFont));
@@ -184,6 +183,38 @@ public final class ModSettings {
                 }));
     }
 
+    /**
+     * Talking with agents. What they sound like and how much they tell you is Mouthpiece's to set, in BB. Only the player
+     * decides what their microphone hears, when, and who hears it.
+     */
+    private static void voice(List<Setting> all) {
+        // Without Mouthpiece and other players, nothing hears or plays a voice.
+        boolean used = Calls.used();
+        var microphones = new ArrayList<>(List.of(new Option("", "System default")));
+        var connected = toomanyagents.audio.Microphones.names();
+        connected.forEach(name -> microphones.add(new Option(name, name)));
+        String chosen = TooManyAgentsClientSettings.get().microphone();
+        if (!chosen.isEmpty() && !connected.contains(chosen)) microphones.add(new Option(chosen, chosen + " (not connected)"));
+        all.add(choice("microphone", Section.VOICE, "Microphone", "",
+            microphones, true, TooManyAgentsClientSettings::microphone, TooManyAgentsClientSettings::setMicrophone));
+        all.add(choice("pushToTalk", Section.VOICE, "Microphone mode",
+            "",
+            List.of(new Option("open", "Open"), new Option("push", "Push to talk")), true,
+            settings -> settings.pushToTalk() ? "push" : "open", (settings, mode) -> settings.setPushToTalk(mode.equals("push"))).onlyIf(used));
+        all.add(number("quietestVoice", Section.VOICE, "Microphone sensitivity",
+            "",
+            new Range(TooManyAgentsClientSettings.ANY_VOICE, TooManyAgentsClientSettings.LOUD_VOICE, 2, decibels -> decibels == TooManyAgentsClientSettings.ANY_VOICE ? "Auto" : decibels + " dB"),
+            TooManyAgentsClientSettings::quietestVoice, TooManyAgentsClientSettings::setQuietestVoice).forPlayer().onlyIf(used && !TooManyAgentsClientSettings.get().pushToTalk()));
+        var players = toggle("playerVoices", Section.VOICE, "Talk with players (multiplayer)",
+            "Voice chat with nearby players. They can also hear agents you are in voice mode with (if given access), but agents don't hear other players.",
+            TooManyAgentsClientSettings::playerVoices, TooManyAgentsClientSettings::setPlayerVoices).forPlayer();
+        all.add(Nearby.replaced() ? players.locked("Simple Voice Chat is installed, so players talk with that instead.") : players);
+        all.add(number("callVolume", Section.VOICE, "Voice volume", "Affects players and agents.",
+            new Range(0, 200, 10, percent -> percent + "%"), TooManyAgentsClientSettings::callVolume, TooManyAgentsClientSettings::setCallVolume).onlyIf(used));
+        all.add(toggle("voices3d", Section.VOICE, "3D audio", "",
+            TooManyAgentsClientSettings::voices3d, TooManyAgentsClientSettings::setVoices3d).onlyIf(used));
+    }
+
     private static void mobsAndNames(List<Setting> all, Map<String, String> providers) {
         all.add(toggle("mobsByProvider", Section.AGENTS, "Choose mobs by provider",
             "A list of mobs per provider instead of one list.",
@@ -207,7 +238,7 @@ public final class ModSettings {
         if (level != null) {
             var levels = Arrays.stream(Listen.values()).map(l -> new Option(l.id, l.label)).toList();
             all.add(new Setting("otherPlayers", Section.AGENTS, "Other players' access to your agents (multiplayer)",
-                "None means other players can't talk to your agents or see their chat messages. Mentions lets them @mention or speak to your agents which starts turns but is prefixed with \"<Player> says:\"",
+                "None means other players can't talk to your agents or see their chat messages. Mentions lets them @mention or dictate to your agents which starts turns but is prefixed with \"<Player> says:\"",
                 new Choice(levels),
                 new JsonPrimitive(level), new JsonPrimitive(Listen.DEFAULT.id), "", !DevelopmentClient.enabled(), true,
                 v -> { access.setOtherPlayers(v.getAsString()); return done(); }));
@@ -215,6 +246,10 @@ public final class ModSettings {
         var server = Minecraft.getInstance().getSingleplayerServer();
         var rules = JsonState.obj(TooManyAgentsClient.worldInfo(), "rules");
         if (server == null && (!Players.guest() || rules.isEmpty())) return;
+        all.add(rule(Section.VOICE, AgentRules.VOICE_DISTANCE, "Voice distance",
+            "Affects players and agents. Voice mode pauses when too far away from agents. Infinite plays voices at full volume from anywhere.",
+            new Range(12, AgentRules.VOICE_EVERYWHERE, 12, blocks -> blocks == AgentRules.VOICE_EVERYWHERE ? "Infinite" : blocks + " blocks"),
+            server, rules, server == null ? Players.setByHost() + " for everyone in this world." : "").forPlayer().onlyIf(Calls.used()));
         String locked = server == null ? byHost() : "";
         var world = Section.WORLD_AGENTS;
         all.add(rule(world, AgentRules.WORKING_DISTANCE, "Working distance", "How far around agents the world stays loaded so they can see and act. Sort of like their render distance.",

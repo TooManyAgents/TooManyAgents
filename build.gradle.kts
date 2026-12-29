@@ -111,6 +111,16 @@ dependencies {
     jarJar(implementation("com.flowpowered:flow-math") {}) {
         version { strictly("[1.0.3,1.1)"); prefer("1.0.3") }
     }
+    // WebRTC's audio processing, for echo cancellation. Only its Java half: the native library for the
+    // player's platform is downloaded with Mouthpiece, the first time they talk out loud, or from settings,
+    // pinned in src/main/resources/too_many_agents/echo.json, which must name this release.
+    jarJar(implementation("dev.onvoid.webrtc:webrtc-java") {}) {
+        version { strictly("[1.0.2]"); prefer("1.0.2") }
+    }
+    // Opus in Java, which compresses the players' voices.
+    jarJar(implementation("io.github.jaredmdobson:concentus") {}) {
+        version { strictly("[1.0.2]"); prefer("1.0.2") }
+    }
     // Embedded Chromium for screens. Minecraft already ships the commons/gson libraries jcefmaven wants.
     jcef("me.friwi:jcefmaven:152.0.6")
     jcef(jcefApi)

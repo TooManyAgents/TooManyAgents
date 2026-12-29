@@ -26,6 +26,7 @@ import net.neoforged.neoforge.client.event.RenderHudLayerEvent;
 import net.neoforged.neoforge.client.gui.VanillaHudLayers;
 import net.neoforged.neoforge.common.NeoForge;
 import toomanyagents.ui.Keys;
+import toomanyagents.ui.Tips;
 
 /**
  * Whatever you hold, the crosshair is the mouse of the screen it points at: hover, click, drag and scroll go to the
@@ -352,11 +353,11 @@ public final class ScreenInput {
             pressed = view;
             pressedPen = true;
             pressedButtons.add(button);
-            if (button == InputConstants.MOUSE_BUTTON_RIGHT) ScreenTips.learn(ScreenTips.Tip.ERASE);
+            if (button == InputConstants.MOUSE_BUTTON_RIGHT) Tips.learn(Tips.Tip.ERASE);
             ScreenDrawing.press(view, button == InputConstants.MOUSE_BUTTON_RIGHT, aim.x, aim.y);
             return;
         }
-        if (part == null) ScreenTips.learn(ScreenTips.Tip.USE);
+        if (part == null) Tips.learn(Tips.Tip.USE);
         if (part == null && view.picker != null) {
             if (button != InputConstants.MOUSE_BUTTON_LEFT || !pressedButtons.isEmpty()) { consumedButtons.add(button); return; }
             if (typing != null && typing != view) stopTyping(false);
@@ -436,7 +437,7 @@ public final class ScreenInput {
     }
 
     private static void open(ScreenView view) {
-        ScreenTips.learn(ScreenTips.Tip.OPEN);
+        Tips.learn(Tips.Tip.OPEN);
         stopTyping(false);
         opened = typing = view;
         field = null;
@@ -586,7 +587,7 @@ public final class ScreenInput {
     /** Called from the keyboard handler before Minecraft sees a key. True when the key went to a screen. */
     public static boolean keyPress(int key, int scancode, int action, int mods) {
         if (key == InputConstants.KEY_ESCAPE && action == InputConstants.PRESS && typing != null && opened == null && Minecraft.getInstance().gui.screen() == null)
-            ScreenTips.learn(ScreenTips.Tip.STOP_TYPING);
+            Tips.learn(Tips.Tip.STOP_TYPING);
         var pointedView = pointedKeys.get(key);
         if (pointedView != null) {
             if (action == InputConstants.RELEASE) pointedKeys.remove(key);
@@ -826,7 +827,7 @@ public final class ScreenInput {
     private static void hint() {
         if (Minecraft.getInstance().gui.screen() != null) return;
         if (typing != null) {
-            ScreenTips.show(ScreenTips.Tip.STOP_TYPING);
+            Tips.show(Tips.Tip.STOP_TYPING);
             return;
         }
         if (aim == null) return;
@@ -834,9 +835,9 @@ public final class ScreenInput {
         if (part != null) {
             String text = ScreenBezel.hint(aim.view, part);
             if (text != null) HudHint.add(HudHint.INTERACTION, text);
-        } else if (ScreenDrawing.on(aim.view)) ScreenTips.show(ScreenTips.Tip.ERASE);
+        } else if (ScreenDrawing.on(aim.view)) Tips.show(Tips.Tip.ERASE);
         else if (aim.view.awake() && aim.view.onPage(aim.x, aim.y))
-            ScreenTips.show(ScreenTips.Tip.BREAK, ScreenTips.Tip.OPEN, ScreenTips.Tip.USE);
+            Tips.show(Tips.Tip.BREAK, Tips.Tip.OPEN, Tips.Tip.USE);
     }
 
     // Shortcuts and AWT event details.

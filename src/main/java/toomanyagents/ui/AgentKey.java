@@ -106,6 +106,12 @@ public final class AgentKey {
         return alt ? net.minecraft.client.input.InputQuirks.ON_OSX ? KeyBadge.OPTION : "Alt" : instance.key.getTranslatedKeyMessage().getString();
     }
 
+    /** The agent key's name for a sentence, where a Mac's symbol is too small to read. */
+    public static String word() {
+        String name = keyName();
+        return name.equals(KeyBadge.OPTION) ? "Option" : name;
+    }
+
     private boolean key(long window, int code, int scanCode, int action) {
         var client = Minecraft.getInstance();
         if (window != client.getWindow().handle() || !playing()) return false;

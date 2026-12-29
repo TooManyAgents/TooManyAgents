@@ -359,7 +359,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return shown;
     }
     // What agents are to be told once BB is connected, by agent id: {text} with news, and {settings: {mode, reflex, swim}} with the
-    // game mode it now plays with, if that changed, and its reflexes, if they changed or with the mode.
+    // game mode it now plays with, if that changed, and its reflexes, if they changed or with the mode. {wake} has it act on
+    // the news now.
     private final Map<String,JsonObject> notices=new HashMap<>();
 
     /** Tells an agent what it must act on now, as a pack of its that failed: into its running turn, or starting one. */
@@ -992,8 +993,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         });
     }); }
     /** Your @mention in chat. A lost body comes back first, as when you open the agent's chat; the message goes either way. */
-    CompletableFuture<Void> sendMention(String id,String message) {
-        return checkBody(id).exceptionally(failure -> null).thenCompose(done -> send(id,object("text",message,"delivery","steer-if-active")));
+    CompletableFuture<Void> sendMention(String id,String message) { return sendMention(id,message,""); }
+    /** With a note for the agent that you don't see, or an empty one. */
+    CompletableFuture<Void> sendMention(String id,String message,String note) {
+        return checkBody(id).exceptionally(failure -> null).thenCompose(done -> send(id,object("text",message,"note",note,"delivery","steer-if-active")));
     }
     // "mine>theirs" agent ids to when this player's agent last messaged another, which may answer it. Guarded by this.
     private final Map<String,Long> asked=new HashMap<>();
@@ -1084,9 +1087,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             +(left>0 ? ", apart from "+left+" changed again since" : "")+".");
     }
     @Override public synchronized CompletableFuture<Void> interrupt(String id) { return guarded(() -> {
-        var agent=require(id);
+        require(id);
         closeScopes(id,"interrupted");
-        return agent.threadId.isBlank()?CompletableFuture.completedFuture(null):agentRpc("agent.stop",id,new JsonObject()).thenApply(done -> null);
+        // The plugin knows of a conversation that has only just started before this does.
+        return agentRpc("agent.stop",id,new JsonObject()).thenApply(done -> null);
     }); }
     @Override public synchronized CompletableFuture<Void> agentOptions(String id, JsonObject sessionOptions) { return guarded(() -> {
         require(id);

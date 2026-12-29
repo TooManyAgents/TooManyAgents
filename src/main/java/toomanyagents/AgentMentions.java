@@ -504,11 +504,34 @@ final class AgentMentions {
         if (to.size() < agentIds.size()) error(agentIds.size() - to.size() == 1 ? "One of the agents you spoke to is no longer in this world."
             : "Some of the agents you spoke to are no longer in this world.");
         deliver(current, to, body);
+        chat(mentions(to) + plain(body));
+    }
+
+    /**
+     * What you said to an agent out loud, in chat as its mention: for everyone, or only for you when you don't talk with
+     * players. The agent has it already.
+     */
+    void said(String agentId, String body) {
+        String mention = mention(agentId);
+        if (mention == null) return;
+        if (TooManyAgentsClientSettings.get().playerVoices()) chat(mention + " " + plain(body));
+        else echo(mention, JsonState.text(service.get().snapshot(agentId), "projectColor"), plain(body));
+    }
+
+    /** Says it in public chat, where the agents it mentions aren't sent it again. */
+    private void chat(String line) {
         var player = Minecraft.getInstance().player;
         if (player == null) return;
         speaking = true;
-        try { player.connection.sendChat(StringUtil.trimChatMessage(mentions(to) + plain(body))); }
+        try { player.connection.sendChat(StringUtil.trimChatMessage(line)); }
         finally { speaking = false; }
+    }
+
+    /** How this agent is mentioned in chat, or null when it isn't in this world. */
+    String mention(String agentId) {
+        var current = service.get();
+        if (current == null) return null;
+        return candidates(current).stream().filter(c -> c.id().equals(agentId)).map(c -> c.token).findFirst().orElse(null);
     }
 
     private static String mentions(List<Candidate> to) {

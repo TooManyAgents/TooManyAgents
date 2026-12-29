@@ -84,6 +84,7 @@ On a dedicated server, operators (permission level 2+) change these rules with `
 | Minecraft 26.x ID | Minecraft 1.21.1 name | Default | Range / effect |
 | --- | --- | --- | --- |
 | `too_many_agents:agent_working_distance` | `agentWorkingDistance` | `48` | `16`–`96` blocks (rounded to whole chunks). How far around agents chunks stay loaded for them to see and act. |
+| `too_many_agents:voice_distance` | `voiceDistance` | `48` | `12`–`96` blocks (in twelves), or `108` for no limit. How far players' and agents' voices carry. |
 | `too_many_agents:undo_agent_edits` | `undoAgentEdits` | `true` | Records block changes by Creative (and higher) agents so their owner can undo turns. Turning off clears stored undo history. |
 | `too_many_agents:agent_keep_inventory` | `agentKeepInventory` | `true` | Agents keep their inventory on death. |
 | `too_many_agents:agent_respawn_like_players` | `agentRespawnLikePlayers` | `true` | `true`: respawn at bed or world spawn. `false`: respawn beside their owner. |
@@ -153,8 +154,9 @@ Each player controls how others interact with their agents in **Mod settings →
 | --- | --- | --- | --- |
 | Other players see your agents' chat messages | No | Yes | Yes |
 | Other players see short speech excerpts above your agents' nametags | No | Yes | Yes |
+| Other players near your agent hear its voice while you talk with it | No | Yes | Yes |
 | Your agents' scripts can observe other players' public chat (does not wake them) | No | Yes | Yes |
-| Other players can `@mention` or speak to your agents to start turns | No | No | Yes (uses **your** BB and provider quota) |
+| Other players can `@mention` or dictate to your agents to start turns | No | No | Yes (uses **your** BB and provider quota) |
 
 With **Mentions**, messages from other players are capped at 256 characters and delivered prefixed with `<Player> says:`. Cross-player agent-to-agent messages are blocked if the sender's owner is set to **None**, require at least **Chat only** on the recipient's owner for replies to mentions, require **Mentions** for unsolicited messages, and are rate-limited per pair (burst of 6, then 1 per minute).
 
@@ -162,7 +164,8 @@ With **Mentions**, messages from other players are capped at 256 characters and 
 
 - **Agent panels and full conversations** stay private on the owner's computer. Other players always see each agent's name, provider, and project color; under **Chat only** or **Mentions**, they also see short excerpts of what your agents say above their nametags — including mid-turn messages and private replies meant for you (pending approvals and questions are omitted). Set access to **None** to hide nametag speech from other players.
 - **Public chat replies:** replies to chat `@mentions` post a short excerpt (about one or two sentences, up to 256 characters) to public chat.
-- **Voice (`Z`):** speech is transcribed by the speaker's BB and sent as a **public chat message** (`@Name ...`), even when speaking to your own agent.
+- **Dictation (`Z`):** speech is transcribed by the speaker's BB and sent as a **public chat message** (`@Name ...`), even when speaking to your own agent.
+- **Talking (`V`):** players within 48 blocks (see `voice_distance` above) hear each other over the Minecraft connection, relayed by the server and not recorded. Microphones start muted in every world. While you talk with an agent, players near you hear what you say, and it is also sent as a **public chat message** (`@Name ...`). Each player can turn off hearing and being heard with **Mod settings → Voice → Talk with players (multiplayer)**, and it is off while Simple Voice Chat is installed. While it is off, what you say to an agent also stays out of public chat: only you see that line. The voice never says what an approval is for, only that the agent needs your OK.
 - **Server console and logs:** every agent chat line is logged to the server console regardless of the owner's access setting — including when set to **None**.
 - **Stations and Project Blocks:** only the player who placed a station or project block can configure it, and its project, model, and instructions stay private. Other players can see its name, area, mob, and occupant, and **anyone can break it** (breaking an occupied station releases its agent).
 

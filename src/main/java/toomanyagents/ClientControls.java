@@ -59,6 +59,7 @@ import org.lwjgl.sdl.SDLVideo;
 public final class ClientControls {
     private final Supplier<AgentService> service;
     private final AgentMentions mentions;
+    private Calls calls;
     private final toomanyagents.ui.InventoryAgents inventoryAgents;
     private final toomanyagents.ui.SurveyMode survey;
     private final KeyMapping chatKey = new KeyMapping("Open chat interface", KeyConflictContext.IN_GAME,
@@ -133,7 +134,9 @@ public final class ClientControls {
         toomanyagents.ui.BowModel.register(modBus);
         var avatars = new toomanyagents.ui.AgentAvatars(modBus, () -> service.get());
         new toomanyagents.ui.AgentLocator(modBus, () -> service.get(), avatars, nameTags);
-        new Voice(modBus, service, mentions, new AgentReplies(service));
+        calls = new Calls(modBus, service, mentions);
+        new AgentReplies(service, calls);
+        new Dictation(modBus, service, mentions, calls);
         new toomanyagents.ui.AgentKey(modBus, () -> service.get(), avatars, id -> openChatOnTick = id);
         new toomanyagents.ui.BowCasting(modBus, () -> service.get(), this::managed);
         toomanyagents.ui.SpawnGhost.register();
@@ -558,7 +561,7 @@ public final class ClientControls {
                         boolean on = request.has("on") ? request.get("on").getAsBoolean() : !survey.on();
                         survey.setOn(on);
                     }
-                    case "dev_drag", "dev_chat", "dev_pause", "dev_resume", "dev_leave", "dev_gui_scale", "dev_window_size", "dev_focus", "dev_key", "dev_input_state", "dev_inventory_click", "dev_look", "dev_press", "dev_drop", "dev_command", "dev_aim", "dev_mouse", "dev_mouse_move", "dev_scroll", "dev_char", "dev_quit", "dev_hide_gui", "dev_render_distance", "dev_voice_clip", "dev_record" -> {
+                    case "dev_drag", "dev_chat", "dev_pause", "dev_resume", "dev_leave", "dev_gui_scale", "dev_window_size", "dev_focus", "dev_key", "dev_input_state", "dev_inventory_click", "dev_look", "dev_press", "dev_drop", "dev_command", "dev_aim", "dev_mouse", "dev_mouse_move", "dev_scroll", "dev_char", "dev_quit", "dev_hide_gui", "dev_render_distance", "dev_record", "dev_call", "dev_call_state", "dev_call_clip", "dev_call_audio" -> {
                         var server = client.getSingleplayerServer();
                         // A test client that joined another's world goes by the name its host reports.
                         String developmentWorld = server == null ? JsonState.text(TooManyAgentsClient.worldInfo(), "name") : server.getWorldPath(LevelResource.ROOT)
@@ -708,8 +711,16 @@ public final class ClientControls {
                             result.complete(toomanyagents.screens.ScreenDiagnostics.develop(action, request));
                             return;
                         }
-                        // Push to talk hears this WAV instead of the microphone; no path restores the microphone.
-                        else if (action.equals("dev_voice_clip")) Voice.testClip = request.has("path") ? java.nio.file.Path.of(request.get("path").getAsString()) : null;
+                        // Talking: start or stop with an agent, read how things stand, or play a WAV in as the microphone (no path
+                        // restores the microphone).
+                        else if (action.equals("dev_call")) calls.devToggle(agentId);
+                        else if (action.equals("dev_call_state")) { result.complete(calls.devState()); return; }
+                        else if (action.equals("dev_call_clip")) toomanyagents.audio.VoiceAudio.get().testClip(request.has("path") ? java.nio.file.Path.of(request.get("path").getAsString()) : null);
+                        // The sound alone, without a call: silent plays voices into memory instead of the speakers, mic sets
+                        // the Microphone setting, master the game's master volume, run turns the microphone and speakers on or
+                        // off, play is a WAV for a voice distance blocks ahead of you (3) at volume, access what macOS seems to say of the microphone (0 never asked,
+                        // 2 denied, 3 allowed, -1 as it is), and download fetches the echo cancellation library.
+                        else if (action.equals("dev_call_audio")) calls.devAudio(request);
                         else if (action.equals("dev_look")) client.player.lookAt(net.minecraft.commands.arguments.EntityAnchorArgument.Anchor.EYES, Vec3.atBottomCenterOf(blockPos(request).above()));
                         else if (action.equals("dev_press")) {
                             // Drives the attack/use key mappings the way a mouse button does, for survey click checks.

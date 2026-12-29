@@ -771,6 +771,11 @@ public final class InventoryAgents {
         return right != null && right.contains(x, y) ? right : null;
     }
 
+    /** Whether the sidebar or a chat is open here, over the screen's own. */
+    static boolean covers(double x, double y) {
+        return instance != null && instance.parent != null && instance.parent == Minecraft.getInstance().gui.screen() && instance.at(x, y) != null;
+    }
+
     private void click(ScreenEvent.MouseButtonPressed.Pre event) {
         if (!prepare(event.getScreen())) return;
         Pane pane = at(event.getMouseX(), event.getMouseY());

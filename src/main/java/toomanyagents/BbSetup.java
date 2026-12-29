@@ -43,6 +43,8 @@ public final class BbSetup {
     }
     /** How long a failed start or installation rests before it is tried again unasked. */
     private static final long RETRY_MS = 60_000;
+    /** How long BB may take to change a plugin. It does one at a time, so another game's download can be ahead. */
+    private static final int PLUGIN_SECONDS = 180;
     private final Path plugins = BbServer.HOME.resolve("plugins");
     // tools/dev pins its game to the plugin instance it installed for that game.
     private final String developmentClient = System.getProperty("too_many_agents.devClient", "");
@@ -58,7 +60,7 @@ public final class BbSetup {
     private volatile View view = new View("Starting BB…", "", false, true, Action.NONE, Phase.STARTING, -1);
     private Action action = Action.NONE;
     private volatile String instanceId = "";
-    private BbServer.Running bb;
+    private volatile BbServer.Running bb;
     private long retryAt;
     /** An installation that failed may have half happened, so only the player starts another. */
     private boolean installFailed;
@@ -90,6 +92,11 @@ public final class BbSetup {
         if (installing || connection == null) throw new IllegalStateException(view.busy()
             ? "BB isn't ready yet. Try again in a moment." : "Minecraft isn't connected to BB yet. Open Mod settings.");
         return connection;
+    }
+    /** The BB this game is connected to. */
+    BbServer.Running running() {
+        connection();
+        return bb;
     }
     public synchronized boolean isCurrent(String instanceId) { return !installing && connection != null && connection.instanceId().equals(instanceId); }
     /** The player asks for setup now. */
@@ -295,6 +302,7 @@ public final class BbSetup {
         retryAt = 0;
         installFailed = false;
         publish("Connected to BB", true, false);
+        MouthpiecePlugin.update();
     }
 
     /** Puts this mod's bundled plugin into BB and waits until BB runs it. The caller holds the plugin lock. */
@@ -321,9 +329,9 @@ public final class BbSetup {
                 BbServer.unzip(directory, bundle);
             }
             Path root = directory.toRealPath();
-            BbServer.cli(bb, "plugin", "install", "path:" + directory, "--yes");
+            BbServer.cli(PLUGIN_SECONDS, bb, "plugin", "install", "path:" + directory, "--yes");
             // A path move keeps a disabled plugin disabled.
-            BbServer.cli(bb, "plugin", "enable", "tma");
+            BbServer.cli(PLUGIN_SECONDS, bb, "plugin", "enable", "tma");
             for (int attempt = 0; attempt < 60; attempt++) {
                 Thread.sleep(500);
                 var verified = pluginStatus();

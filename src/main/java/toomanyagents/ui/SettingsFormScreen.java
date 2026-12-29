@@ -221,7 +221,7 @@ public abstract class SettingsFormScreen extends Screen {
             search.setX(panelX + panelWidth - 8 - searchWidth + 2); search.setY(panelY + 6); search.setWidth(searchWidth - 4);
             addRenderableWidget(search);
         } else search = null;
-        addRenderableWidget(Button.builder(Component.literal(doneLabel()), b -> done()).bounds(width / 2 - 100, height - 27, 200, 20).build());
+        addRenderableWidget(Button.builder(Component.literal(doneLabel()), b -> done()).bounds(width / 2 - 95, height - 27, 190, 20).build());
         lay(searching() ? results() : sections.get(tab).lines());
         layout();
     }
@@ -411,6 +411,11 @@ public abstract class SettingsFormScreen extends Screen {
 
     /** A slider over min to max in steps, labeled by shown. Dragging sets the value once let go; arrow keys set it at once. */
     protected Controls slider(int value, int min, int max, int step, IntFunction<String> shown, IntConsumer set, boolean enabled) {
+        return slider(value, min, max, step, shown, set, enabled, null);
+    }
+
+    /** The same with a meter behind its handle and label, or null. */
+    protected Controls slider(int value, int min, int max, int step, IntFunction<String> shown, IntConsumer set, boolean enabled, MicrophoneMeter meter) {
         int steps = (max - min) / step;
         return (x, width, y) -> place(new AbstractSliderButton(x, 0, width, 20, Component.empty(), (value - min) / (double) (max - min)) {
             private boolean dragging;
@@ -418,6 +423,14 @@ public abstract class SettingsFormScreen extends Screen {
             private int current() { return min + (int) Math.round(this.value * steps) * step; }
             @Override protected void updateMessage() { setMessage(Component.literal(shown.apply(current()))); }
             @Override protected void applyValue() { if (!dragging) set.accept(current()); }
+            @Override public void /*? if >=26.1 {*/extractWidgetRenderState/*?} else {*//*renderWidget*//*?}*/(GuiGraphicsExtractor g/*? if <26.4 {*//*, int mouseX, int mouseY, float delta*//*?}*/) {
+                super./*? if >=26.1 {*/extractWidgetRenderState/*?} else {*//*renderWidget*//*?}*/(g/*? if <26.4 {*//*, mouseX, mouseY, delta*//*?}*/);
+                if (meter == null) return;
+                // The meter covers the slider's own handle and label, so they are drawn again on top.
+                meter.draw(g, getX(), getY(), getWidth(), getHeight());
+                Draw.sprite(g, getHandleSprite(), getX() + (int) (this.value * (getWidth() - 8)), getY(), 8, getHeight(), 0xFFFFFFFF);
+                g.text(font, getMessage(), getX() + (getWidth() - font.width(getMessage())) / 2, getY() + 6, 0xFFFFFFFF);
+            }
             //? if >=1.21.9 {
             @Override public void onClick(MouseButtonEvent event, boolean doubleClick) { dragging = true; super.onClick(event, doubleClick); }
             @Override public void onRelease(MouseButtonEvent event) {
@@ -704,7 +717,9 @@ public abstract class SettingsFormScreen extends Screen {
         closeDropdown(); anchor = button; choices = List.copyOf(options); choose = change;
         choiceIndex = 0;
         for (int i = 0; i < choices.size(); i++) if (choices.get(i).id().equals(selected)) choiceIndex = i;
-        popupWidth = button.getWidth(); popupX = button.getX();
+        // As wide as its longest name, growing left from under the button.
+        popupWidth = Math.clamp(choices.stream().mapToInt(o -> font.width(o.label()) + 16).max().orElse(0), button.getWidth(), Math.max(button.getWidth(), button.getX() + button.getWidth() - 8));
+        popupX = button.getX() + button.getWidth() - popupWidth;
         popupRows = Math.min(Math.max(1, Math.min(7, (height - 40) / 22)), choices.size());
         int h = popupRows * 22 + 4;
         popupY = Math.clamp(button.getY() + 22, 8, Math.max(8, height - h - 8));

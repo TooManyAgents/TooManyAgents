@@ -164,7 +164,7 @@ public final class AgentAvatars {
                 graphics.fill(EDGE + CELL + 1, y - 1, EDGE + CELL + 2, y + CELL + 1, 0xFFFFFFFF);
             }
             if (AgentNameTags.hears(face.id)) voice(graphics, EDGE + CELL + 5, y + CELL / 2, AgentNameTags.voice(), now);
-            else if (!face.id.equals(located)) mark(graphics, face.wanting, face.unread, EDGE + CELL + 4, y + CELL / 2);
+            else if (!face.id.equals(located)) mark(graphics, face.wanting, VoiceSlots.with(face.id), face.unread, EDGE + CELL + 4, y + CELL / 2);
             int number = numberedIds.indexOf(face.id) + 1;
             if (numbered && number > 0 && number <= 9) KeyBadge.drawCorner(graphics, String.valueOf(number), EDGE + CELL - 1, y + CELL - 1);
             y += ROW;
@@ -173,7 +173,7 @@ public final class AgentAvatars {
         graphics.pose().popMatrix();
     }
 
-    /** Your voice beside the face of the agent hearing it, as under the crosshair; while transcribing, a light running along a flat line. */
+    /** Your voice beside the face of the agent hearing it, as on its nametag; while transcribing, a light running along a flat line. */
     private static void voice(GuiGraphicsExtractor graphics, int x, int middle, float[] levels, long now) {
         int bars = 11, running = (int) (now / 80 % bars);
         for (int i = 0; i < bars; i++) {
@@ -183,9 +183,10 @@ public final class AgentAvatars {
         }
     }
 
-    /** The sidebar row's mark beside a face: "?" when it wants you, a dot when it has something unread. */
-    static void mark(GuiGraphicsExtractor graphics, boolean wanting, boolean unread, int x, int middle) {
+    /** The sidebar row's mark beside a face: "?" when it wants you, a sound wave when you're talking with it, a dot when it has something unread. */
+    static void mark(GuiGraphicsExtractor graphics, boolean wanting, boolean talking, boolean unread, int x, int middle) {
         if (wanting) graphics.text(Minecraft.getInstance().font, "?", x, middle - 4, 0xFFFFFFFF, true);
+        else if (talking) Draw.pattern(graphics, VoiceSlots.TALK, x, middle - 5, 1, 0xFFFFFFFF);
         else if (unread) {
             // Shadowed as the font shadows white text.
             dot(graphics, x + 1, middle - 1, 0xFF3F3F3F);

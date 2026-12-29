@@ -307,7 +307,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
             int y = drawnY.get(row.id());
             if (row == hovered || y < TOP - 2 || y + CELL > listBottom()) continue;
             if (row.id().equals(AgentLocator.target())) Draw.pattern(g, LOCATE, EDGE + CELL + 3, y + 5, 7 / 9F, WHITE);
-            else AgentAvatars.mark(g, AgentOrder.blocked(row.agent()), !AgentOrder.busy(row.agent()) && AgentModels.unread(row.agent()), EDGE + CELL + 4, y + CELL / 2);
+            else AgentAvatars.mark(g, AgentOrder.blocked(row.agent()), VoiceSlots.with(row.id()), !AgentOrder.busy(row.agent()) && AgentModels.unread(row.agent()), EDGE + CELL + 4, y + CELL / 2);
         }
         if (hovered != null && e <= 0) slideOut(g, layout.rows(), hovered, drawnY.get(hovered.id()), keys, mouseX, mouseY, now);
         else if (hovered != null && within(mouseX, mouseY, EDGE, drawnY.get(hovered.id()), EDGE + CELL, drawnY.get(hovered.id()) + CELL)) tag(g, hovered, drawnY.get(hovered.id()));
@@ -463,9 +463,11 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
         String provider = text(agent, "providerId");
         float type = type();
         int iconW = ProviderIcon.textureFor(provider) == null ? 0 : Math.round((ProviderIcon.SIZE + 3) * type);
+        // A sound wave after it on the agent you're talking with.
+        int talkW = VoiceSlots.with(row.id()) ? Math.round((VoiceSlots.TALK_WIDTH + 4) * type) : 0;
         // The name and task title center as one block on the face.
         float top = y + (CELL - 15 * type - 2) / 2;
-        String name = fitted(g, text(agent, "name"), text(agent, "name"), actionsX - 4 - iconW - x, x, top, alpha(WHITE, alpha), type, true, mouseX, mouseY);
+        String name = fitted(g, text(agent, "name"), text(agent, "name"), actionsX - 4 - iconW - talkW - x, x, top, alpha(WHITE, alpha), type, true, mouseX, mouseY);
         if (iconW > 0 && alpha > 0.5F) {
             // At the name's scale, as the chat draws it beside its text.
             g.pose().pushMatrix();
@@ -474,6 +476,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
             ProviderIcon.render(g, provider, 0, 0);
             g.pose().popMatrix();
         }
+        if (talkW > 0) Draw.pattern(g, VoiceSlots.TALK, x + width(name) + iconW + 4 * type, top - type, type, alpha(WHITE, alpha));
 
         // In the project's color, as the agent's nametag shows it.
         int project = 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor"));
@@ -503,6 +506,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
         for (var each : rows) {
             var agent = each.agent();
             int icon = ProviderIcon.textureFor(text(agent, "providerId")) == null ? 0 : Math.round((ProviderIcon.SIZE + 3) * type());
+            if (VoiceSlots.with(each.id())) icon += Math.round((VoiceSlots.TALK_WIDTH + 4) * type());
             need = Math.max(need, EDGE + CELL + 5 + Math.min(each.depth(), 3) * 6 + Math.max(width(text(agent, "name")) + icon + ACTIONS, width(AgentUiAccess.task(agent))) + 8);
         }
         popped = row.id();

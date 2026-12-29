@@ -26,14 +26,17 @@ import toomanyagents.ModSettings;
 import toomanyagents.StarterAgents;
 import toomanyagents.TooManyAgentsClient;
 import toomanyagents.TooManyAgentsClientSettings;
+import toomanyagents.audio.MicrophoneAccess;
 
 /** The mod's BB connection and links, your preferences and keys, and this world's rules for agents, by tab. Each change saves at once. */
 public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
-    private static final String OVERVIEW = "Overview", INTERFACE = "Interface", SCREENS = "Screens", PROJECT_AGENTS = "Project agents", NAME = "Too Many Agents";
+    private static final String GENERAL = "General", VOICE = "Voice", INTERFACE = "Interface", SCREENS = "Screens", PROJECT_AGENTS = "Project agents", NAME = "Too Many Agents";
+    // Mouthpiece's settings in BB.
+    private static final String MOUTHPIECE = "/settings/plugins/mouthpiece";
     // Tabs other screens open the settings on.
     static final String AGENTS = "Agents", WORLD_AGENTS = "World agents";
     // The tab last looked at, for the next time these open.
-    private static String lastTab = OVERVIEW;
+    private static String lastTab = GENERAL;
     // Null outside a world.
     private final AgentUiAccess access;
     private final TooManyAgentsClientSettings settings = TooManyAgentsClientSettings.get();
@@ -47,6 +50,18 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private long clearArmedAt;
     /** While the folder dialog for downloads is open. */
     private boolean choosingDownloads;
+    // Whether calls can be made, as Mouthpiece last said, and why it couldn't be asked.
+    private toomanyagents.Mouthpiece.Status talk;
+    private String talkProblem = "";
+    private toomanyagents.MouthpiecePlugin.State mouthpiecePlugin;
+    /** When Mouthpiece was last asked. */
+    private long talkAskedAt;
+    private String microphoneProblem = "";
+    private toomanyagents.audio.EchoLibrary.State echo;
+    private int echoPercent;
+    private final MicrophoneMeter meter = new MicrophoneMeter();
+    // The microphone is on for its meter, wherever that shows.
+    private boolean testing, metered;
     private KeyMapping listening;
     // The default names' editor while it is open.
     private MultiLineEditBox names;
@@ -63,7 +78,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         super(Component.literal("Too Many Agents settings"), back);
         this.access = access;
         // Setting up comes first until BB is connected.
-        showTab(bb.ready() ? lastTab : OVERVIEW);
+        showTab(bb.ready() ? lastTab : GENERAL);
     }
 
     /** Opens on this tab, unless BB still needs setting up. */
@@ -81,6 +96,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     @Override protected int preferredWidth() { return 360; }
 
     @Override protected void build() {
+        metered = false;
         if (catalog == null && access != null) {
             catalog = new JsonObject();
             access.catalog().thenAccept(result -> minecraft.execute(() -> { catalog = result; rebuildForm(); }));
@@ -91,13 +107,16 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         }
         var all = ModSettings.list(access, providers());
 
-        tab(OVERVIEW, new ItemStack(Items.COMPASS));
+        tab(GENERAL, new ItemStack(Items.COMPASS));
         row("Too Many Agents " + BbSetup.version(), "", button("Updates…", this::updates, true));
         bbConnection();
         keyBinds();
 
+        tab(VOICE, new ItemStack(Items.GOAT_HORN));
+        voice(all);
+
         tab(INTERFACE, new ItemStack(Items.PAINTING));
-        if (steer != null) row("Messages to a working agent", "Whether messages to agents reach them immediately or wait for the turn to be over. Speech and @mentions always steer.",
+        if (steer != null) row("Messages to a working agent", "Whether messages to agents reach them immediately or wait for the turn to be over. Dictated messages and @mentions always steer.",
             dropdown(steer ? "steer" : "queue", List.of(new Choice("steer", "Steer"), new Choice("queue", "Queue")), v -> {
                 steer = v.equals("steer");
                 access.setSteerOnEnter(steer);
@@ -133,6 +152,99 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         }
 
         if (feedback.isBlank()) feedback = settings.error();
+    }
+
+    /** Whether you can talk with agents, how your microphone and voices behave, and dictation. Agents' voices are Mouthpiece's to set. */
+    private void voice(List<ModSettings.Setting> all) {
+        microphoneProblem = MicrophoneAccess.problem();
+        boolean denied = microphoneProblem.startsWith(MicrophoneAccess.BLOCKED);
+        if (!microphoneProblem.isEmpty()) status(denied ? MicrophoneAccess.BLOCKED : microphoneProblem, denied ? microphoneProblem : "", 0xFF5555, null);
+        if (!bb.address().isBlank()) talk();
+        keyBind(MUTE);
+        // Then whether you talk with players: with neither them nor agents, most of the rest is of no use and hides.
+        var players = all.stream().filter(s -> s.key().equals("playerVoices")).toList();
+        settings(players, ModSettings.Section.VOICE);
+        settings(all.stream().filter(s -> !players.contains(s)).toList(), ModSettings.Section.VOICE);
+        if (toomanyagents.Calls.used()) echoLibrary();
+
+        heading("Dictation");
+        keyBind(DICTATE);
+        if (!bb.address().isBlank()) row("Dictation settings", "Dictation uses the voice service chosen in BB (Codex by default).", openInBb("/settings/ai-services"));
+    }
+
+    private void talk() {
+        if (talk == null) {
+            if (talkProblem.isBlank()) status("Checking if you can talk with agents", "", 0xFFFF55, null);
+            else status("Can't talk with agents", talkProblem, 0xFF5555, null);
+        } else if (talk.missing() || toomanyagents.MouthpiecePlugin.state() == toomanyagents.MouthpiecePlugin.State.INSTALLING) getMouthpiece();
+        else if (!talk.available()) status("Can't talk with agents", talk.problem(), 0xFF5555, openInBb(MOUTHPIECE));
+        else {
+            status("Voice mode installed", "Talk to agents (any provider) in game with a speech model on top.", 0x55FF55, value("Hold " + toomanyagents.Calls.talkKeys() + " on agent"));
+            row("BB Plugin settings", "Change providers, give custom instructions to the speech model, etc.", openInBb(MOUTHPIECE));
+        }
+    }
+
+    /** Mouthpiece isn't in BB. The row follows its installation. */
+    private void getMouthpiece() {
+        mouthpiecePlugin = toomanyagents.MouthpiecePlugin.state();
+        Runnable install = () -> { toomanyagents.MouthpiecePlugin.install(); rebuildForm(); };
+        switch (mouthpiecePlugin) {
+            case IDLE -> status("Voice mode", "Talk to agents (any provider) in game with a speech model on top. Requires an additional bb plugin and uses Codex voice mode if you have a plan but can be used with other models through paid APIs", 0x555555,
+                button("Get BB plugin", install, true));
+            case INSTALLING -> status("Getting the BB plugin", "This takes up to a few minutes. You can close this and play.", 0xFFFF55, null);
+            case FAILED -> status("Could not get the BB plugin", toomanyagents.MouthpiecePlugin.failure(), 0xFF5555, button("Try again", install, true));
+        }
+    }
+
+    private void askMouthpiece() {
+        talkAskedAt = System.currentTimeMillis();
+        toomanyagents.Mouthpiece.status().whenComplete((status, failure) -> minecraft.execute(() -> {
+            String problem = failure == null ? "" : Errors.sentence(failure);
+            if (java.util.Objects.equals(status, talk) && problem.equals(talkProblem)) return;
+            talk = status;
+            talkProblem = problem;
+            rebuildForm();
+        }));
+    }
+
+    private Controls openInBb(String page) { return button("Open in BB…", () -> openBb(page), true); }
+    private static void openBb(String page) { com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(BbSetup.get().view().address() + page)); }
+    /** Mouthpiece's settings, in BB. */
+    static void openMouthpiece() { openBb(MOUTHPIECE); }
+
+    /** A button that turns the microphone on, beside the slider that shows how loud it is. */
+    private Controls tested(Controls slider) {
+        return (x, width, y) -> {
+            var test = new LabelButton(x, 0, 20, 20, Component.literal("Test microphone"), b -> testing = !testing) {
+                @Override public void renderString(net.minecraft.client.gui.GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, int color) {
+                    Draw.pattern(g, VoiceSlots.SMALL_MIC, getX() + 6.5F, getY() + 5.5F, 1, testing ? 0xFFFFFFFF : 0xFF3F3F3F);
+                }
+            };
+            place(test, y);
+            metered = true;
+            slider.place(x + 22, width - 22, y);
+        };
+    }
+
+    /** Whether the microphone should be on for its meter. */
+    public boolean testingMicrophone() { return testing && metered; }
+
+    /** Echo cancellation is a library downloaded the first time the player talks, or from here. */
+    private void echoLibrary() {
+        echo = toomanyagents.audio.EchoLibrary.state();
+        echoPercent = toomanyagents.audio.EchoLibrary.percent();
+        String about = toomanyagents.audio.EchoLibrary.megabytes() + " MB download, fetched when you first use voice mode.";
+        Runnable download = () -> { toomanyagents.audio.EchoLibrary.download(); rebuildForm(); };
+        switch (echo) {
+            case UNSUPPORTED -> status("No echo cancellation", toomanyagents.audio.EchoLibrary.CANT_RUN, 0xFFB347, null);
+            case MISSING -> row("Echo cancellation", about, button("Download", download, true));
+            case DOWNLOADING -> status("Downloading echo cancellation " + echoPercent + "%", about, 0xFFFF55, null);
+            case FAILED -> status("Echo cancellation didn't download", toomanyagents.audio.EchoLibrary.failure(), 0xFF5555, button("Try again", download, true));
+            case READY -> {
+                String problem = toomanyagents.audio.VoiceAudio.get().echoProblem();
+                if (!problem.isBlank()) status("Echo cancellation isn't working", problem, 0xFFB347, null);
+            }
+        }
     }
 
     /** One provider's summoning bow slots at a time, each a model and reasoning, in the order the bow charges through them. */
@@ -250,8 +362,11 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             case ModSettings.Toggle t -> checkbox(s.value().getAsBoolean(), v -> set.accept(new JsonPrimitive(v)), enabled);
             case ModSettings.Choice c -> dropdown(s.value().getAsString(),
                 c.options().stream().map(o -> new Choice(o.id(), o.label(), o.enabled(), o.reason())).toList(), v -> set.accept(new JsonPrimitive(v)), enabled);
-            case ModSettings.Range r when (r.max() - r.min()) / r.step() <= 32 ->
-                slider(s.value().getAsInt(), r.min(), r.max(), r.step(), r.shown(), v -> set.accept(new JsonPrimitive(v)), enabled);
+            case ModSettings.Range r when (r.max() - r.min()) / r.step() <= 32 -> {
+                boolean metered = s.key().equals("quietestVoice");
+                var slider = slider(s.value().getAsInt(), r.min(), r.max(), r.step(), r.shown(), v -> set.accept(new JsonPrimitive(v)), enabled, metered ? meter : null);
+                yield metered ? tested(slider) : slider;
+            }
             case ModSettings.Range r -> stepper(s.value().getAsInt(), r.min(), r.max(), r.step(), v -> change(s, current, new JsonPrimitive(v), false), enabled);
             case ModSettings.Mobs m -> mobsDropdown(strings(s.value()), mobs(), chosen -> change(s, current, array(chosen), false), enabled);
             case ModSettings.Names n -> button(names != null ? "Close" : "Edit " + s.value().getAsJsonArray().size() + " names…",
@@ -331,31 +446,37 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
     private static final List<Link> LINKS = List.of(new Link("Website", java.net.URI.create("https://toomanyagents.net")),
         new Link(AboutPopup.STAR, "Star on GitHub", toomanyagents.TooManyAgents.github("")),
         new Link(AboutPopup.HEART, "Support on Ko-fi", toomanyagents.TooManyAgents.SUPPORT));
-    private static final List<String> KEYS = List.of("Agent key", "Open chat interface", "Talk to agent");
+    private static final List<String> KEYS = List.of("Agent key", "Open chat interface");
+    // On the Voice tab, beside what they go with.
+    private static final String DICTATE = "Talk to agent", MUTE = "Mute or speak";
 
-    /** The mod's keys, those in KEYS first and in its order, then where speech is set up. */
+    /** The mod's keys but for the Voice tab's, those in KEYS first and in its order. */
     private void keyBinds() {
-        var keys = java.util.Arrays.stream(minecraft.options.keyMappings).filter(key -> key.getCategory().equals(Keys.CATEGORY))
+        var keys = java.util.Arrays.stream(minecraft.options.keyMappings).filter(key -> key.getCategory().equals(Keys.CATEGORY) && !List.of(DICTATE, MUTE).contains(key.getName()))
             .sorted(java.util.Comparator.comparingInt(key -> KEYS.contains(key.getName()) ? KEYS.indexOf(key.getName()) : KEYS.size())).toList();
-        for (var key : keys) {
-            Component shown = key == listening
-                ? Component.literal("> ").append(key.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.UNDERLINE)).append(" <").withStyle(ChatFormatting.YELLOW)
-                : key.getTranslatedKeyMessage();
-            row(Component.translatable(key.getName()).getString(), switch (key.getName()) {
-                    case "Agent key" -> "Modifier key for agent and chat interface shortcuts. Hold and right click to spawn an agent, left click to archive one.";
-                    case "Talk to agent" -> "Press or hold to speak to an agent that you are looking at or nearby. Uses the voice service chosen in BB.";
-                    default -> "";
-                },
-                (x, width, y) -> place(Button.builder(shown, b -> { listening = key; rebuildForm(); }).bounds(x, 0, width, 20).build(), y),
-                new Reset(key::isDefault, key.getDefaultKey().getDisplayName().getString(), () -> {
-                    key.setToDefault();
-                    minecraft.options.save();
-                    KeyMapping.resetMapping();
-                    rebuildForm();
-                }));
-        }
-        if (!bb.address().isBlank())
-            row("Speech settings", "", button("Open in BB…", () -> com.mojang.blaze3d.Blaze3D.openUri(java.net.URI.create(bb.address() + "/settings/ai-services")), true));
+        for (var key : keys) keyBind(key);
+    }
+
+    private void keyBind(String name) {
+        for (var key : minecraft.options.keyMappings) if (key.getName().equals(name)) keyBind(key);
+    }
+
+    private void keyBind(KeyMapping key) {
+        Component shown = key == listening
+            ? Component.literal("> ").append(key.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.UNDERLINE)).append(" <").withStyle(ChatFormatting.YELLOW)
+            : key.getTranslatedKeyMessage();
+        row(Component.translatable(key.getName()).getString(), switch (key.getName()) {
+                case "Agent key" -> "Modifier key for agent and chat interface shortcuts. Hold and right click to spawn an agent, left click to archive one.";
+                case DICTATE -> "Hold to use speech-to-text with an agent you are looking at. Hold and look at multiple to address them all.";
+                default -> "";
+            },
+            (x, width, y) -> place(Button.builder(shown, b -> { listening = key; rebuildForm(); }).bounds(x, 0, width, 20).build(), y),
+            new Reset(key::isDefault, key.getDefaultKey().getDisplayName().getString(), () -> {
+                key.setToDefault();
+                minecraft.options.save();
+                KeyMapping.resetMapping();
+                rebuildForm();
+            }));
     }
 
     //? if >=1.21.9 {
@@ -481,7 +602,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         }, !choosingDownloads), new Reset(client::downloadsFolderIsDefault, "Downloads", () -> { client.setDownloadsFolder(""); rebuildForm(); }));
     }
 
-    @Override protected String tabHeading(String tab) { return tab.equals(OVERVIEW) ? NAME : tab; }
+    @Override protected String tabHeading(String tab) { return tab.equals(GENERAL) ? NAME : tab; }
     @Override protected List<Link> links() { return LINKS; }
     @Override protected String titleNote(String title) { return title.equals(NAME) ? BbSetup.version() : ""; }
 
@@ -489,6 +610,19 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         super.tick();
         // The browser row follows its download.
         if (browser != null && !toomanyagents.screens.Screens.browser().equals(browser)) rebuildForm();
+        // Mouthpiece can be installed, and what it needs fixed, outside the game, so it is asked again every few seconds.
+        if (!bb.address().isBlank() && System.currentTimeMillis() - talkAskedAt > 5000) askMouthpiece();
+        if (mouthpiecePlugin != null && toomanyagents.MouthpiecePlugin.state() != mouthpiecePlugin) {
+            // Asked afresh, since what it last said is from before.
+            mouthpiecePlugin = null;
+            talk = null;
+            talkProblem = "";
+            askMouthpiece();
+            rebuildForm();
+        }
+        if (!MicrophoneAccess.problem().equals(microphoneProblem)) rebuildForm();
+        // The echo cancellation row follows its download.
+        if (echo != null && (toomanyagents.audio.EchoLibrary.state() != echo || toomanyagents.audio.EchoLibrary.percent() != echoPercent)) rebuildForm();
         // Clear asks for its second click only for a few seconds.
         if (clearArmedAt != 0 && System.currentTimeMillis() - clearArmedAt >= 3000) { clearArmedAt = 0; rebuildForm(); }
         var latest = setup.view();

@@ -41,6 +41,10 @@ public final class Downloads {
 
     /** How long a download may wait to connect, and then for each next byte, before it fails and can be tried again. */
     private static final int CONNECT_MS = 20_000, READ_MS = 30_000;
+    /** Where Maven Central's files are: Google's mirror of it, then Maven Central itself. */
+    private static final String[] MAVEN = {"https://maven-central.storage-download.googleapis.com/maven2/", "https://repo.maven.apache.org/maven2/"};
+    /** How long to wait before asking them all again, each time. */
+    private static final int[] AGAIN_MS = {2_000, 10_000};
 
     private Downloads() {}
 
@@ -98,6 +102,27 @@ public final class Downloads {
         }
     }
 
+    /** Why a source didn't give a download, as the player reads it. Another try or another source may do better. */
+    public static final class Unavailable extends IOException {
+        Unavailable(String message) { super(message); }
+    }
+
+    /** Downloads a file of Maven Central's, by its path there, from whichever source has it whole, asking each a few times. */
+    public static void fetchMaven(String path, Path target, long size, String sha256, Progress progress) throws IOException, InterruptedException {
+        for (int round = 0; ; round++) {
+            Unavailable last = null;
+            for (var source : MAVEN) {
+                try { fetch(URI.create(source + path), target, size, sha256, progress); return; }
+                catch (Unavailable failure) {
+                    System.getLogger(Downloads.class.getName()).log(System.Logger.Level.WARNING, "Could not download " + source + path, failure);
+                    last = failure;
+                }
+            }
+            if (round == AGAIN_MS.length) throw last;
+            Thread.sleep(AGAIN_MS[round]);
+        }
+    }
+
     /** Downloads url into target, which only takes its name once the bytes match the pinned size and SHA-256. */
     public static void fetch(URI url, Path target, long size, String sha256, Progress progress) throws IOException, InterruptedException {
         Files.createDirectories(target.getParent());
@@ -121,7 +146,7 @@ public final class Downloads {
         }
         if (status != 200) {
             connection.disconnect();
-            throw new IOException(url.getHost() + " couldn't provide the download (HTTP " + status + "). Try again later.");
+            throw new Unavailable(url.getHost() + " couldn't provide the download (HTTP " + status + "). Try again later.");
         }
         try (var input = connection.getInputStream(); var output = Files.newOutputStream(pending, StandardOpenOption.CREATE_NEW)) {
             long total = size > 0 ? size : connection.getContentLengthLong();
@@ -138,7 +163,7 @@ public final class Downloads {
                 output.write(buffer, 0, read);
                 digest.update(buffer, 0, read);
                 done += read;
-                if (size > 0 && done > size) throw new IOException("The download from " + url.getHost() + " arrived damaged. Try again.");
+                if (size > 0 && done > size) throw new Unavailable("The download from " + url.getHost() + " arrived damaged. Try again.");
                 if (done - reported >= 1 << 20) { progress.bytes(done, total); reported = done; }
             }
         } catch (IOException | InterruptedException | RuntimeException failure) {
@@ -148,7 +173,7 @@ public final class Downloads {
         String found = HexFormat.of().formatHex(digest.digest());
         if (size > 0 && done != size || !found.equalsIgnoreCase(sha256)) {
             discard(pending);
-            throw new IOException("The download from " + url.getHost() + " arrived damaged. Try again.");
+            throw new Unavailable("The download from " + url.getHost() + " arrived damaged. Try again.");
         }
         Files.move(pending, target, StandardCopyOption.REPLACE_EXISTING);
     }
@@ -157,8 +182,8 @@ public final class Downloads {
      * A network failure as the player reads it. The original stays attached as suppressed, so logs keep it while the
      * player's message, which a cause would replace, comes first.
      */
-    private static IOException network(IOException failure, String message) {
-        var friendly = new IOException(message);
+    private static Unavailable network(IOException failure, String message) {
+        var friendly = new Unavailable(message);
         friendly.addSuppressed(failure);
         return friendly;
     }

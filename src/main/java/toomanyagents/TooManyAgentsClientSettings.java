@@ -51,9 +51,22 @@ public final class TooManyAgentsClientSettings {
     private String downloadsFolder = "";
     // The pen's color for drawing on screens, as #rrggbb; one no longer offered means the first.
     private String penColor = "";
-    // How agents' replies, questions and approvals reach you. Read aloud is "off", "spoken" (answers to your voice, and nearby questions) or "nearby".
+    // How agents' replies, questions and approvals reach you.
     private boolean speechBubbles = true, repliesInChat = true, headsInChat = true;
-    private String readAloud = "off";
+    // Talking out loud. The microphone is open until its key mutes it, or hears you only while you hold that key.
+    private volatile boolean pushToTalk;
+    // The chosen microphone's name, or empty for the system's default.
+    private volatile String microphone = "";
+    /** For the quietest voice: any. The least and the most it can be set to, in decibels. */
+    public static final int ANY_VOICE = -60, LOUD_VOICE = -20;
+    // An open microphone passes on voices from this loud.
+    private volatile int quietestVoice = ANY_VOICE;
+    // Voices' own volume in percent, under Minecraft's voice volume.
+    private int callVolume = 100;
+    // Whether you talk with the players near you, and whether voices come from where they are and fade with distance.
+    private boolean playerVoices = true, voices3d = true;
+    // Agent id to the voice you chose for it.
+    private JsonObject agentVoices = new JsonObject();
     // Whether you answered the request to support the mod, so it isn't made again.
     private boolean supportAnswered;
     // Project agents stand while working, follow you when they want you, and wander when idle.
@@ -117,7 +130,13 @@ public final class TooManyAgentsClientSettings {
             if (json.has("speechBubbles")) speechBubbles = json.get("speechBubbles").getAsBoolean();
             if (json.has("repliesInChat")) repliesInChat = json.get("repliesInChat").getAsBoolean();
             if (json.has("headsInChat")) headsInChat = json.get("headsInChat").getAsBoolean();
-            if (json.has("readAloud")) readAloud = json.get("readAloud").getAsString();
+            if (json.has("microphone")) microphone = json.get("microphone").getAsString();
+            if (json.has("pushToTalk")) pushToTalk = json.get("pushToTalk").getAsBoolean();
+            if (json.has("quietestVoice")) quietestVoice = Math.clamp(json.get("quietestVoice").getAsInt(), ANY_VOICE, LOUD_VOICE);
+            if (json.has("voices3d")) voices3d = json.get("voices3d").getAsBoolean();
+            if (json.has("playerVoices")) playerVoices = json.get("playerVoices").getAsBoolean();
+            if (json.has("callVolume")) callVolume = Math.clamp(json.get("callVolume").getAsInt(), 0, 200);
+            if (json.get("agentVoices") instanceof JsonObject saved) agentVoices = saved;
             if (json.has("supportAnswered")) supportAnswered = json.get("supportAnswered").getAsBoolean();
             if (json.get("behaviors") instanceof JsonObject saved) {
                 // Only states whose behavior names its type.
@@ -220,8 +239,27 @@ public final class TooManyAgentsClientSettings {
     public void setRepliesInChat(boolean shown) { repliesInChat = shown; save(); }
     public boolean headsInChat() { return headsInChat; }
     public void setHeadsInChat(boolean shown) { headsInChat = shown; save(); }
-    public String readAloud() { return readAloud; }
-    public void setReadAloud(String mode) { readAloud = mode; save(); }
+    public boolean pushToTalk() { return pushToTalk; }
+    /** How loud a voice must be for an open microphone to pass it on, in decibels, or ANY_VOICE. */
+    public int quietestVoice() { return quietestVoice; }
+    public void setQuietestVoice(int decibels) { quietestVoice = Math.clamp(decibels, ANY_VOICE, LOUD_VOICE); save(); }
+    /** The chosen microphone's name, or empty for the system's default. */
+    public String microphone() { return microphone; }
+    public void setMicrophone(String name) { microphone = name; save(); }
+    public void setPushToTalk(boolean on) { pushToTalk = on; save(); }
+    public int callVolume() { return callVolume; }
+    /** Whether you talk with players. Off while another mod does that, whatever you chose. */
+    public boolean playerVoices() { return playerVoices && !Nearby.replaced(); }
+    public void setPlayerVoices(boolean on) { playerVoices = on; save(); }
+    public boolean voices3d() { return voices3d; }
+    public void setVoices3d(boolean on) { voices3d = on; save(); }
+    public void setCallVolume(int percent) { callVolume = Math.clamp(percent, 0, 200); save(); }
+    /** The voice you chose for this agent, or empty for one in the game's language. */
+    public synchronized String agentVoice(String agentId) { return agentVoices.get(agentId) instanceof JsonPrimitive voice && voice.isString() ? voice.getAsString() : ""; }
+    public synchronized void setAgentVoice(String agentId, String voice) {
+        if (voice.isBlank()) agentVoices.remove(agentId); else agentVoices.addProperty(agentId, voice);
+        save();
+    }
     public boolean supportAnswered() { return supportAnswered; }
     public void answerSupport() { supportAnswered = true; save(); }
     /** When you last did something in a project, or 0; projects sort by it. */
@@ -349,7 +387,13 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("speechBubbles", speechBubbles);
             json.addProperty("repliesInChat", repliesInChat);
             json.addProperty("headsInChat", headsInChat);
-            json.addProperty("readAloud", readAloud);
+            json.addProperty("pushToTalk", pushToTalk);
+            json.addProperty("microphone", microphone);
+            json.addProperty("quietestVoice", quietestVoice);
+            json.addProperty("voices3d", voices3d);
+            json.addProperty("callVolume", callVolume);
+            json.addProperty("playerVoices", playerVoices);
+            json.add("agentVoices", agentVoices);
             json.addProperty("supportAnswered", supportAnswered);
             json.add("behaviors", behaviors);
             json.add("projectsUsed", projectsUsed);

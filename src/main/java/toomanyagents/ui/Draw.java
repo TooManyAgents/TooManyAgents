@@ -74,6 +74,14 @@ public final class Draw {
         *///?}
     }
 
+    /** The w by h region at u, v of a GUI sprite that is whole at spriteW by spriteH. */
+    static void region(GuiGraphicsExtractor g, Identifier sprite, int spriteW, int spriteH, int u, int v, int x, int y, int w, int h) {
+        //? if >=1.21.6 {
+        g.blitSprite(/*? if >=26.4 {*/GuiPipeline.TEXTURED/*?} else {*//*RenderPipelines.GUI_TEXTURED*//*?}*/, sprite, spriteW, spriteH, u, v, x, y, w, h);
+        //?} else
+        //g.blitSprite(sprite, spriteW, spriteH, u, v, x, y, w, h);
+    }
+
     /** The uw by vh region at u, v of a textureW by textureH texture, drawn w by h at x, y and tinted by argb, -1 for none. */
     public static void blit(GuiGraphicsExtractor g, Identifier texture, int x, int y, int w, int h,
                             float u, float v, int uw, int vh, int textureW, int textureH, int argb) {

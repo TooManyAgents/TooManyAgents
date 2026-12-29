@@ -9,8 +9,8 @@ Give the shortest steps from where the player is now, using the labels they'll s
 
 Both kinds of agents have visible mob bodies. **This world** gives a world agent the tools to play Minecraft. A coding project or **No project** gives a project agent a body that can move and use screens but can't mine or build. Changing the mob doesn't switch roles.
 
-- For controls, spawning, chat, agent behavior, game modes, wards, undo or packs, read [Playing with agents](references/playing.md).
-- For projects, stations, screens, voice and chat privacy in multiplayer, or dedicated servers, read [Workspaces and multiplayer](references/workspaces.md).
+- For controls, spawning, chat, voice, who hears a microphone, agent behavior, game modes, wards, undo or packs, read [Playing with agents](references/playing.md).
+- For projects, stations, screens, chat privacy in multiplayer, or dedicated servers, read [Workspaces and multiplayer](references/workspaces.md).
 - For setup, missing providers, stalled agents, archive, backups or a moved world, read [Connections and saves](references/recovery.md).
 
 ## Check the current game
@@ -25,7 +25,7 @@ From your own agent thread, `bb tma` identifies your world and capabilities. Use
 | Is a feature enabled? | `bb tma settings` for keys, then `bb tma settings show <key>` for the value and restrictions |
 | Which screens can I use? | `screen_list` for accessible screens and station assignments |
 
-If the world is closed or BB is disconnected, give the player the UI checks instead. Shortcuts here are defaults. **Mod settings → Overview** shows current bindings.
+If the world is closed or BB is disconnected, give the player the UI checks instead. Shortcuts here are defaults. **Mod settings → General** and **Voice** show current bindings.
 
 A help request alone doesn't authorize changing settings, spending a turn on a new agent, opening private content, or replacing files. In shared chat, keep the reply public-safe. Never ask for tokens, connection files or full logs. Never repeat an action with an unknown outcome without first checking what happened.
 

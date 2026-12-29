@@ -74,6 +74,52 @@ public final class AgentInteractions {
         return answer;
     }
 
+    /** Whether what the player says aloud can answer this: it asks one thing, and isn't an approval. */
+    public static boolean answeredAloud(JsonObject interaction) { return !kind(interaction).equals("approval") && questions(interaction).size() == 1; }
+
+    /**
+     * Answers a pending question with what the player said aloud, when their words do: they plainly choose one of its
+     * options, or say anything else, such as "anything but oak", and it takes an answer as written. A question back isn't
+     * an answer. Null when they don't answer it.
+     */
+    public static CompletableFuture<Void> answerSpoken(AgentUiAccess access, String agentId, JsonObject interaction, String spoken) {
+        if (!answeredAloud(interaction)) return null;
+        var question = questions(interaction).get(0).getAsJsonObject();
+        String said = words(spoken), rest = said, picked = null;
+        // The options they named. One whose words are part of another they named, as "oak" is of "dark oak", isn't one.
+        var labels = new java.util.ArrayList<String>();
+        for (var each : AgentModels.array(question, "options")) {
+            String label = words(AgentModels.text(each.getAsJsonObject(), "label"));
+            if (!label.isEmpty() && (" " + said + " ").contains(" " + label + " ")) labels.add(label);
+        }
+        int named = 0;
+        for (var each : AgentModels.array(question, "options")) {
+            String label = words(AgentModels.text(each.getAsJsonObject(), "label"));
+            if (!labels.contains(label) || labels.stream().anyMatch(other -> !other.equals(label) && (" " + other + " ").contains(" " + label + " "))) continue;
+            picked = AgentModels.text(each.getAsJsonObject(), "value");
+            rest = (" " + said + " ").replace(" " + label + " ", " ").strip();
+            named++;
+        }
+        boolean asks = spoken.strip().endsWith("?"), chose = named == 1 && !asks && CHOOSING.matcher(rest).matches();
+        asks |= !chose && QUESTION.matcher(rest).matches();
+        var entry = new JsonObject();
+        var selected = new JsonArray();
+        if (chose) selected.add(picked);
+        else if (!asks && AgentModels.flag(question, "allowFreeText")) entry.addProperty("freeText", spoken.strip());
+        else return null;
+        entry.add("selected", selected);
+        var answers = new JsonObject();
+        answers.add(AgentModels.text(question, "id"), entry);
+        return respond(access, agentId, interaction, questionAnswer(interaction, answers));
+    }
+
+    private static String words(String text) { return text.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]+", " ").strip(); }
+
+    // As words() leaves them: all a choice may have besides the option's own words, as in "let's go with oak", and a question's first word.
+    private static final java.util.regex.Pattern CHOOSING = java.util.regex.Pattern.compile(
+        "((yes|yeah|yep|ok|okay|sure|um|uh|please|thanks|i|we|you|let s|d|ll|want|would|like|prefer|go|do|use|pick|choose|take|make|with|for|to|it|that|the|a|an|one|option|just|then)( |$))*");
+    private static final java.util.regex.Pattern QUESTION = java.util.regex.Pattern.compile("(what|which|why|how|is|are|does|do|can|should)( .*)?");
+
     /** Sends a resolution, or submits Codex's form. */
     static CompletableFuture<Void> respond(AgentUiAccess access, String agentId, JsonObject interaction, JsonObject answer) {
         String id = AgentModels.text(interaction, "id");

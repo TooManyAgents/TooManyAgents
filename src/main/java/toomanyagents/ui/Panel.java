@@ -9,9 +9,9 @@ final class Panel {
     /** A creative-inventory tab, along a panel's left edge: hovering shows its title, which also heads the panel. */
     record Tab(String title, ItemStack icon) {}
     static final int INK = 0xFF404040;
-    /** How far tabs reach left of their panel, and the room each takes down it. */
-    static final int TAB_REACH = 28, TAB_STEP = 27;
-    private static final int TAB_WIDTH = 32, TAB_HEIGHT = 26, TAB_TOP = 4;
+    /** How far tabs reach left of their panel, and the room each takes down it: seven fit the smallest screen. */
+    static final int TAB_REACH = 28, TAB_STEP = 25;
+    private static final int TAB_WIDTH = 32, TAB_HEIGHT = 24, TAB_TOP = 4;
     private static final int BLACK = 0xFF000000, WHITE = 0xFFFFFFFF, SHADOW = 0xFF555555, STONE = 0xFFC6C6C6, DARK = 0xFF8B8B8B, DEEP = 0xFF373737;
     /** The creative scroller's size, its least length here. */
     static final int SCROLLER_WIDTH = 12, SCROLLER_HEIGHT = 15;
@@ -31,7 +31,7 @@ final class Panel {
     }
 
     /**
-     * The creative inventory's top tab turned to face left: drawn in the top tab's own coordinates, along and across, then
+     * The creative inventory's top tab turned to face left, 2 pixels narrower: drawn in the top tab's own coordinates, along and across, then
      * swapped. An unselected tab sits 2 pixels further in and is darker.
      */
     private static void tab(GuiGraphicsExtractor g, Tab tab, boolean selected, int x, int y) {
@@ -40,19 +40,19 @@ final class Panel {
         var rect = new Object() {
             void fill(int a0, int b0, int a1, int b1, int color) { g.fill(x + b0, y + a0, x + b1, y + a1, color); }
         };
-        rect.fill(2, s, 23, s + 1, BLACK);
-        rect.fill(1, s + 1, 2, s + 2, BLACK); rect.fill(2, s + 1, 23, s + 2, WHITE); rect.fill(23, s + 1, 24, s + 2, BLACK);
-        rect.fill(0, s + 2, 1, s + 3, BLACK); rect.fill(1, s + 2, 23, s + 3, WHITE); rect.fill(23, s + 2, 24, s + 3, fill); rect.fill(24, s + 2, 25, s + 3, BLACK);
+        rect.fill(2, s, 21, s + 1, BLACK);
+        rect.fill(1, s + 1, 2, s + 2, BLACK); rect.fill(2, s + 1, 21, s + 2, WHITE); rect.fill(21, s + 1, 22, s + 2, BLACK);
+        rect.fill(0, s + 2, 1, s + 3, BLACK); rect.fill(1, s + 2, 21, s + 3, WHITE); rect.fill(21, s + 2, 22, s + 3, fill); rect.fill(22, s + 2, 23, s + 3, BLACK);
         rect.fill(0, s + 3, 1, end, BLACK); rect.fill(1, s + 3, 3, end, WHITE); rect.fill(3, s + 3, 4, s + 4, WHITE);
-        rect.fill(3, s + 4, 23, end, fill); rect.fill(4, s + 3, 23, s + 4, fill);
-        rect.fill(23, s + 3, 25, end, SHADOW); rect.fill(25, s + 3, 26, end, BLACK);
+        rect.fill(3, s + 4, 21, end, fill); rect.fill(4, s + 3, 21, s + 4, fill);
+        rect.fill(21, s + 3, 23, end, SHADOW); rect.fill(23, s + 3, 24, end, BLACK);
         if (selected) {
             // Where it meets the panel, its edges turn into the panel's own highlight.
-            rect.fill(0, 29, 3, 30, WHITE); rect.fill(3, 29, 23, 30, fill); rect.fill(23, 29, 25, 30, SHADOW); rect.fill(25, 29, 26, 30, WHITE);
-            rect.fill(0, 30, 3, 31, WHITE); rect.fill(3, 30, 23, 31, fill); rect.fill(23, 30, 24, 31, SHADOW); rect.fill(24, 30, 26, 31, WHITE);
-            rect.fill(0, 31, 26, 32, fill);
+            rect.fill(0, 29, 3, 30, WHITE); rect.fill(3, 29, 21, 30, fill); rect.fill(21, 29, 23, 30, SHADOW); rect.fill(23, 29, 24, 30, WHITE);
+            rect.fill(0, 30, 3, 31, WHITE); rect.fill(3, 30, 21, 31, fill); rect.fill(21, 30, 22, 31, SHADOW); rect.fill(22, 30, 24, 31, WHITE);
+            rect.fill(0, 31, 24, 32, fill);
         }
-        g.item(tab.icon(), x + 9 + s / 2, y + 5);
+        g.item(tab.icon(), x + 9 + s / 2, y + 4);
     }
 
     /** Rounded black outline, white highlight, dark shadow. */

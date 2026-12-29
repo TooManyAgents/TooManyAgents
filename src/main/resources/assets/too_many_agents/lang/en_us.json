@@ -21,6 +21,7 @@
   "gamerule.too_many_agents.agent_respawn_like_players": "Agents respawn at their bed or world spawn",
   "gamerule.too_many_agents.agent_respawn_like_players.description": "Off: agents respawn next to the player.",
   "gamerule.too_many_agents.hostiles_hunt_agents": "Hostile mobs hunt agents",
-  "Talk to agent": "Speak to agent",
+  "Talk to agent": "Dictate to agent",
+  "Mute or speak": "Voice key (mute/push-to-talk)",
   "key.category.too_many_agents.keys": "Too Many Agents"
 }

@@ -229,6 +229,12 @@ public final class AgentChatScreen extends PlainInputScreen {
     private ChatQueue queue;
     private int queueHeight, requestsHeight;
     private ChatRequests requests;
+    // What to click in the row for talking, where it was last drawn.
+    private final List<VoiceSlots.Button> talkButtons = new ArrayList<>();
+    private Composer.Control voice;
+    // The row asks whether to talk with this agent, and in which voice.
+    private boolean asking;
+    private String callLaidOut = "";
     private List<String> draftImages = new ArrayList<>();
     private boolean importingImages;
     private long loadedSequence = -1, nextTranscriptPoll;
@@ -765,7 +771,7 @@ public final class AgentChatScreen extends PlainInputScreen {
     private Screen returnScreen() { return docked() ? dockParent : this; }
 
     /** True while Esc belongs to the chat: a list, the name being edited, another field, or the side chat, which gives the keyboard back. */
-    public boolean consumesEscape() { return sideTyping() || controls != null && (controls.busy() || mentions().open()) || queue().focused() || requests().focused(); }
+    public boolean consumesEscape() { return sideTyping() || asking || controls != null && (controls.busy() || mentions().open()) || queue().focused() || requests().focused(); }
     public JsonObject composerDiagnostics() {
         if (controls == null) return new JsonObject();
         var result = controls.diagnostics();
@@ -894,7 +900,7 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     boolean sending() { return sending; }
-    @Override public void removed() { chatImages.close(); queue().close(); if (sideChat != null) sideChat.removed(); }
+    @Override public void removed() { asking = false; chatImages.close(); queue().close(); if (sideChat != null) sideChat.removed(); }
     public static JsonObject imageResources() { return ChatImages.resources(); }
 
     @Override public void extractBackground(GuiGraphicsExtractor graphics/*? if <26.4 {*//*, int mouseX, int mouseY, float partialTick*//*?}*/) {
@@ -912,6 +918,8 @@ public final class AgentChatScreen extends PlainInputScreen {
             var general = AgentModels.object(config, "generalSettings");
             steerOnEnter = general.has("steerActiveThreadOnEnter") && general.get("steerActiveThreadOnEnter").getAsBoolean();
         }));
+        // Mouthpiece may have been installed or removed since.
+        if (side == null) toomanyagents.Mouthpiece.status();
         fit();
         if (side == null) transcriptTop = 24;
         transcriptBottom = height - 61;
@@ -1042,6 +1050,22 @@ public final class AgentChatScreen extends PlainInputScreen {
             .mark(Composer.Mark.MOB, this::mob).label(() -> Composer.mobLabel(mob()))
             .options(() -> mobs.stream().map(id -> new Composer.Option(id, Composer.mobLabel(id), 0, false, id.equals(mob()))).toList(), this::setMob)
             .footer(MobPicker.EDIT_LIST, () -> showSettings(TooManyAgentsSettingsScreen.AGENTS));
+        // The voice it talks with, in the row over the message: one of the voices agents are given unless you choose.
+        var clientSettings = toomanyagents.TooManyAgentsClientSettings.get();
+        voice = new Composer.Control("Voice").label(() -> toomanyagents.Mouthpiece.voiceName(agentId)).color(Composer.SOFT)
+            .shown(() -> !toomanyagents.Mouthpiece.voiceName(agentId).isEmpty())
+            .tip(() -> "How it sounds when it talks with you")
+            .options(() -> {
+                String chosen = clientSettings.agentVoice(agentId);
+                var options = new ArrayList<Composer.Option>();
+                var voices = toomanyagents.Mouthpiece.voices(chosen);
+                // Also while the chosen voice is missing from Mouthpiece's list.
+                options.add(new Composer.Option("", "Automatic", 0, false, voices.stream().noneMatch(each -> each.id().equals(chosen))));
+                for (var each : voices)
+                    options.add(new Composer.Option(each.id(), each.label(), 0, false, each.id().equals(chosen)));
+                return options;
+            }, id -> clientSettings.setAgentVoice(agentId, id))
+            .footer("Edit voices…", TooManyAgentsSettingsScreen::openMouthpiece);
         var result = new Composer(composer, List.of(provider, model, reasoning, fast, agentOptions, approvals), List.of(project, worktree, ownFolder, keepGoing), face,
             this::agentName, this::rename, this::behaviors, this::behaviorsChanged);
         result.name.locked(this::actionWorking).tip(busy);
@@ -1053,6 +1077,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         result.detailsShown(() -> !composerOnly());
         result.onSend(this::send);
         result.stop(stop);
+        result.heard(() -> { var call = call(); return call != null && call.agentId().equals(agentId) ? call.heard() : ""; });
         // The first click arms these, as archiving does in the sidebar.
         result.archive(new Composer.Control("Archive")
             .label(() -> archiving ? "Archiving…" : armed(archiveArmedAt) ? "Click again to archive" : "Archive")
@@ -1065,6 +1090,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             .shown(() -> !draft() && worldAgent() && (undoable() > 0 || undoing)).locked(() -> undoing || working() || !availableHere())
             .action(() -> { if (confirmable(undoArmedAt)) undo(); else if (!armed(undoArmedAt)) undoArmedAt = System.currentTimeMillis(); }));
         result.corner(openChat());
+        result.cornerPlaced(this::talkBesideCorner);
         return identityInline() ? result.inline() : result;
     }
 
@@ -1551,6 +1577,11 @@ public final class AgentChatScreen extends PlainInputScreen {
         requestEarlier();
         rebuildTranscript();
         if (feedbackUntil > 0 && System.currentTimeMillis() > feedbackUntil) note("");
+        // A call starting or ending, or words heard on it, change what sits above and in the composer.
+        var call = call();
+        if (asking && (talkingHere() || !canTalk())) asking = false;
+        String callLayout = callHeight() + "\n" + (call == null ? "" : call.agentId() + "\n" + controls.heardLines().size());
+        if (!callLayout.equals(callLaidOut)) { callLaidOut = callLayout; refit(); }
         // No room lasts until there is, as a ghost then shows, or another mob is chosen. Room is looked for once a second, as the ghost does.
         if (noRoomFor != null && (!noRoomFor.equals(mob()) || minecraft.level != null && minecraft.level.getGameTime() % 20 == 0 && SpawnGhost.room(creationSettings))) note("");
         // The support card is off for now: this line opens it.
@@ -2652,8 +2683,9 @@ public final class AgentChatScreen extends PlainInputScreen {
         attachmentControls.clear();
         int attachmentHeight = images().isEmpty() ? 0 : THUMBNAIL + 4;
         // The message grows upward to a third of the chat, leaving the transcript at least a few lines.
-        composer.setHeight(Math.clamp(composer.getInnerHeight() + 8, 17, Math.max(17, Math.min(height / 3, height - 200))));
-        int chipsY = composerTop() - attachmentHeight;
+        int inner = Math.max(composer.getInnerHeight(), 9 * controls.heardLines().size());
+        composer.setHeight(Math.clamp(inner + 8, 17, Math.max(17, Math.min(height / 3, height - 200))));
+        int chipsY = composerTop() - callHeight() - attachmentHeight;
         queueHeight = queue().layout(font, AgentModels.queuedMessages(state), AgentModels.failedTurn(state), state.has("canSteer") && state.get("canSteer").getAsBoolean(),
             contentWidth - 8, Math.max(0, height - 240));
         requestsHeight = requests().layout(font, AgentModels.interactions(state), contentWidth - 8);
@@ -2666,6 +2698,58 @@ public final class AgentChatScreen extends PlainInputScreen {
             imageAttachment(path, chipX, chipsY);
             chipX += THUMBNAIL + 4;
         }
+    }
+
+    /**
+     * Whom you talk with, whichever agent that is: how to stop shows wherever you can't use the key. A side chat leaves
+     * it to its host.
+     */
+    private VoiceSlots.Call call() { return side == null ? VoiceSlots.call() : null; }
+
+    /** The row above the composer for talking. It is there before you talk too, so nothing moves when you start. */
+    private int callHeight() { return call() == null && !canTalk() || talkBesideCorner() ? 0 : VoiceSlots.ROW; }
+
+    /** Over the world, that row is the one Open chat is on. */
+    private boolean talkBesideCorner() { return composerOnly() && !identityInline(); }
+
+    private boolean talkingHere() { var call = call(); return call != null && call.agentId().equals(agentId); }
+
+    /** Whether this agent is one to talk with: its body is out in this world. */
+    private boolean canTalk() {
+        return toomanyagents.Mouthpiece.available() && side == null && preview == null && !draft() && activeAgent() && AgentModels.text(state, "bodyState").equals("present")
+            && AgentModels.flag(state, "currentWorld");
+    }
+
+    /** Asks first, so you can choose the voice. */
+    private void askToTalk() {
+        asking = true;
+        // Mouthpiece is asked whether it can, and for its voices.
+        toomanyagents.Mouthpiece.status();
+    }
+
+    private void renderTalk(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        boolean corner = talkBesideCorner();
+        int y = corner ? controls.cornerY() : composerTop() - callHeight(), right = left + contentWidth;
+        var call = call();
+        if (asking) {
+            String problem = toomanyagents.Calls.problem(agentId);
+            VoiceSlots.ask(graphics, talkButtons, nameOr("your agent"), problem, () -> toomanyagents.Calls.talk(agentId), () -> asking = false,
+                controls, voice, corner, left, right, y, mouseX, mouseY);
+            return;
+        }
+        // Its button is where Start and Stop go. While you talk with another agent, that one is stopped first.
+        if (canTalk() && (call == null || call.hangUp() == null)) {
+            if (VoiceSlots.talk(graphics, talkButtons, right - 3, y, mouseX, mouseY, this::askToTalk) && !controls.covers(mouseX, mouseY))
+                renderTooltip(graphics, List.of(Component.literal("Talk with " + nameOr("your agent")).getVisualOrderText()), mouseX, mouseY);
+            right -= VoiceSlots.TALK_WIDTH + 10;
+        }
+        if (call == null) {
+            if (corner) controls.corner(graphics, right - 3, y, mouseX, mouseY);
+            return;
+        }
+        boolean here = talkingHere(), away = !here && call.hangUp() != null;
+        VoiceSlots.chat(graphics, talkButtons, call, controls, here ? voice : null, away,
+            away && !composerOnly() ? () -> InventoryAgents.openAgent(call.agentId()) : null, corner, left, right, y, mouseX, mouseY);
     }
 
     /** The support card belongs to the full chat, never a side chat, preview or the composer over the world. */
@@ -2937,6 +3021,7 @@ public final class AgentChatScreen extends PlainInputScreen {
     *///?}
 
     private void renderChat(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        talkButtons.clear();
         if (composerOnly()) {
             super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics/*? if <26.4 {*//*, mouseX, mouseY, partialTick*//*?}*/);
             // Backed as dark as vanilla chat, so the identity and settings read over a bright world.
@@ -2945,7 +3030,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             Draw.scale(graphics, 1 / scale);
             // Wide enough for the key badges that hang left of the message.
             int pad = 4 + Composer.gutter();
-            int x0 = Math.round((left - pad) * scale), y0 = Math.round((composerTop() - 4) * scale);
+            int x0 = Math.round((left - pad) * scale), y0 = Math.round((composerTop() - callHeight() - 4) * scale);
             int x1 = Math.round((left + contentWidth + pad) * scale), y1 = (int) (height * scale) - 1;
             graphics.fill(x0, y0, x1, y1, minecraft.options.getBackgroundColor(0.5F));
             graphics.pose().popMatrix();
@@ -3034,6 +3119,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         String message = composerFeedback();
         boolean error = feedback.isBlank() ? !message.isBlank() : feedbackError;
         controls.render(graphics, left, left + contentWidth, height - 2, prompt, send, canSend(), message, error, mouseX, mouseY, partialTick);
+        renderTalk(graphics, mouseX, mouseY);
     }
 
     /** The composer's open list and the mentions menu, over everything else. */
@@ -3111,6 +3197,8 @@ public final class AgentChatScreen extends PlainInputScreen {
             if (Composer.within((int) mouseX, (int) mouseY, close[0], close[1], close[2], close[3])) { side.close().run(); return true; }
         }
         if (button == InputConstants.MOUSE_BUTTON_LEFT && supportHeight() > 0 && !controls.covers(mouseX, mouseY) && supportCard.click(mouseX, mouseY)) { clearSelection(); return true; }
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && !controls.covers(mouseX, mouseY))
+            for (var hit : talkButtons) if (hit.contains(mouseX, mouseY)) { clearSelection(); hit.action().run(); return true; }
         if (button == InputConstants.MOUSE_BUTTON_LEFT && !composerOnly()) for (var hit : actionHits) if (hit.contains(mouseX, mouseY)) { clearSelection(); hit.action().run(); return true; }
         if (composerFocused() && mentions().mouseClicked(mouseX, mouseY, composer)) return true;
         if (!controls.covers(mouseX, mouseY) && requests().mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
@@ -3267,7 +3355,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         if (!controls.busy() && mentions().keyPressed(key, composer)) return true;
         if (controls.keyPressed(key, scanCode, modifiers, this::send)) return true;
         if (key == InputConstants.KEY_ESCAPE) {
-            if (side == null) onClose();
+            if (asking) asking = false;
+            else if (side == null) onClose();
             return true;
         }
         return false;

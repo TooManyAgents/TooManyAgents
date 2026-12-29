@@ -105,7 +105,7 @@ public final class AgentChatLines {
             if (line.interaction.isEmpty()) {
                 if (AgentModels.unread(agent)) {
                     if (line.more) continue;
-                    if (showing && (open || mc.gui/*? if >=26.2 {*/.hud/*?}*/.getGuiTicks() - line.message.addedTime() < SHOWN_TICKS)) line.seenMs += EVERY_TICKS * 50;
+                    if (showing && (open || guiTicks() - line.message.addedTime() < SHOWN_TICKS)) line.seenMs += EVERY_TICKS * 50;
                     if (line.seenMs < READ_MS) continue;
                     access.markRead(line.who.id(), 0);
                 }
@@ -228,16 +228,101 @@ public final class AgentChatLines {
         return chat.allMessages.getFirst();
     }
 
+    /** Your own line as chat writes it: your name, then the agents it is to and your words. */
+    public static Component yours(List<? extends Component> to, Component words) {
+        var said = Component.empty();
+        for (var each : to) said.append(each).append(" ");
+        return Component.translatable("chat.type.text", Minecraft.getInstance().player.getDisplayName(), said.append(words));
+    }
+
+    /**
+     * The player's own line as they talk with an agent or dictate: it fills in where it stands, last in chat whatever
+     * else is said meanwhile, and doesn't fade until it is said for real. Null takes it away.
+     */
+    public static void filling(Component content) {
+        if (content == null && filling == null) return;
+        var chat = Minecraft.getInstance().gui.hud.getChat();
+        int at = filling == null ? -1 : chat.allMessages.indexOf(filling), now = guiTicks();
+        if (content == null) {
+            if (at >= 0) {
+                var before = place(chat, at);
+                chat.allMessages.remove(at);
+                refresh(chat, before, -1);
+            }
+            filling = null;
+        } else if (at < 0) {
+            //? if >=26.1 {
+            chat.addMessage(content, null, GuiMessageSource.SYSTEM_CLIENT, null);
+            //?} else
+            //chat.addMessage(content, null, null);
+            filling = chat.allMessages.getFirst();
+            filledAt = now;
+        } else if (now - filledAt >= REFILL_TICKS && (at > 0 || !filling.content().equals(content) || now - filling.addedTime() >= SHOWN_TICKS / 2)) {
+            // Laying chat out again takes a while, so it's done every few ticks at most.
+            var before = place(chat, at);
+            chat.allMessages.remove(at);
+            filling = rewritten(filling, now, content);
+            chat.allMessages.addFirst(filling);
+            filledAt = now;
+            refresh(chat, before, 0);
+        }
+    }
+    private static GuiMessage filling;
+    private static int filledAt;
+    private static final int REFILL_TICKS = 3;
+
+    private static int guiTicks() { return Minecraft.getInstance().gui/*? if >=26.2 {*/.hud/*?}*/.getGuiTicks(); }
+
+    /** A chat line with other content, as if added at this tick. */
+    private static GuiMessage rewritten(GuiMessage message, int addedTime, Component content) {
+        //? if >=26.1 {
+        return new GuiMessage(addedTime, content, null, message.source(), message.tag());
+        //?} else
+        //return new GuiMessage(addedTime, content, null, message.tag());
+    }
+
+    /** Where a message's lines are in chat as it is laid out: how many lines are newer than its own, and how many it takes. */
+    private record Place(int newer, int lines) {
+        /** How many of its lines are below what a chat scrolled up this far shows. */
+        int below(int scrolled) { return newer < scrolled ? lines : 0; }
+    }
+
+    /** The place of the message this far from the newest. */
+    private static Place place(net.minecraft.client.gui.components.ChatComponent chat, int index) {
+        int message = -1, newer = 0, lines = 0;
+        // Newest line first, and a message's last line, which comes first here, is marked as its end.
+        for (var line : chat.trimmedMessages) {
+            if (line.endOfEntry()) message++;
+            if (message < index) newer++;
+            else if (message == index) lines++;
+            else break;
+        }
+        return new Place(newer, lines);
+    }
+
+    /**
+     * Lays chat out again after a message changed, moved or left: before is where it was, after how far from the newest
+     * it is now, below zero when it left. An open chat that is scrolled up stays where it was, which is by as many lines
+     * as there now are below what it shows. Chat keeps a hundred lines, so their number alone doesn't tell.
+     */
+    private static void refresh(net.minecraft.client.gui.components.ChatComponent chat, Place before, int after) {
+        int scrolled = chat.chatScrollbarPos;
+        // Chat scrolls a line for every line it adds while scrolled up, so it lays out unscrolled and scrolls back after.
+        chat.chatScrollbarPos = 0;
+        chat.refreshTrimmedMessages();
+        if (scrolled == 0) return;
+        chat.chatScrollbarPos = Math.max(0, scrolled + (after < 0 ? 0 : place(chat, after).below(scrolled)) - before.below(scrolled));
+        chat.scrollChat(0);
+    }
+
     /** Changes a line where it stands, keeping its bar and its age. */
     private static void replace(Waiting line, Component content) {
         var chat = Minecraft.getInstance().gui.hud.getChat();
         for (int i = 0; i < chat.allMessages.size(); i++) {
             if (chat.allMessages.get(i) != line.message) continue;
-            //? if >=26.1 {
-            chat.allMessages.set(i, new GuiMessage(line.message.addedTime(), content, null, line.message.source(), line.message.tag()));
-            //?} else
-            //chat.allMessages.set(i, new GuiMessage(line.message.addedTime(), content, null, line.message.tag()));
-            chat.refreshTrimmedMessages();
+            var before = place(chat, i);
+            chat.allMessages.set(i, rewritten(line.message, line.message.addedTime(), content));
+            refresh(chat, before, i);
             return;
         }
     }
