@@ -250,6 +250,7 @@ public final class ClientControls {
     private void tick(ClientTickEvent.Post event) {
         var client = Minecraft.getInstance();
         DevelopmentClient.tick(service.get(), inventoryAgents);
+        DevelopmentWindow.pace(recording != null);
         if (heldButton != null && --heldTicks <= 0) { KeyMapping.set(heldButton, false); heldButton = null; }
         if (openChatOnTick != null || answerOnTick != null) {
             // A button on an agent's line in chat answers in its composer, over the world; anything else opens the chat in full.

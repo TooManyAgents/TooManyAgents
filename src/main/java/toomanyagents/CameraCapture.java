@@ -664,7 +664,7 @@ final class CameraCapture {
                 var cube = cube(pack, gallery, atlas, converted);
                 if (cube != null) cubes.put(converted, cube);
             }
-            LOG.info("Camera resources loaded: {} textures, {} plain cubes", atlas.length, cubes.size());
+            LOG.debug("Camera resources loaded: {} textures, {} plain cubes", atlas.length, cubes.size());
             return new Resources(pack, data, settings, atlas, ThreadLocal.withInitial(() -> new BlockStateModelRenderer(pack, gallery, settings)), cubes::get);
         } catch (Exception | LinkageError failure) {
             // Off is the operator's choice, said once as the server starts.

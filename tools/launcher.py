@@ -51,8 +51,9 @@ ID = re.compile(r'[a-z0-9]+(-[a-z0-9]+)*')
 HEARTBEAT = 5
 READY_TIMEOUT = 600
 EXIT_TIMEOUT = 90
+# Short view distances too: a test world is looked at up close, and the chunks around it are most of what it costs to run.
 QUIET_OPTIONS = ['onboardAccessibility:false', 'narrator:0', 'soundCategory_master:0.0',
-                 'tutorialStep:none', 'pauseOnLostFocus:false']
+                 'tutorialStep:none', 'pauseOnLostFocus:false', 'renderDistance:6', 'simulationDistance:5']
 TARGET_RECORD = 'too-many-agents/development-target'
 HOME_RECORD = 'too-many-agents/development-home'
 

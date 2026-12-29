@@ -81,6 +81,19 @@ final class DevelopmentWindow {
         } catch (Exception failure) { LogUtils.getLogger().warn("Could not restore the development window", failure); }
     }
 
+    // Most of an idle game's cost is drawing frames, and a test client in the background has nobody watching them.
+    private static final int BACKGROUND_FPS = 30;
+
+    /** Each tick: a test client's window draws at most BACKGROUND_FPS while it isn't the one in front, unless it is being recorded. */
+    static void pace(boolean recording) {
+        //? if >=26.3 {
+        if (!DevelopmentWorld.ENABLED) return;
+        var client = Minecraft.getInstance();
+        int limit = client.options.framerateLimit().get();
+        client.getFramerateLimitTracker().setFramerateLimit(recording || focused() ? limit : Math.min(limit, BACKGROUND_FPS));
+        //?}
+    }
+
     //? if >=26.3 {
     /** Whether the window has the desktop's focus, whatever the game believes. */
     static boolean focused() {

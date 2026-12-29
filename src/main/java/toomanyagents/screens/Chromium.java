@@ -451,9 +451,9 @@ final class Chromium {
     private static void fetchBuild(Path folder, Path dir, String platform, String release, com.google.gson.JsonObject pin, String label) throws Exception {
         toomanyagents.Downloads.clearAbandoned(folder);
         Path jar = folder.resolve(platform + ".jar");
-        var url = PINS.get("url").getAsString().replace("{platform}", platform).replace("{release}", release);
+        String path = PINS.get("path").getAsString().replace("{platform}", platform).replace("{release}", release);
         try {
-            toomanyagents.Downloads.fetch(java.net.URI.create(url), jar, pin.get("size").getAsLong(), pin.get("sha256").getAsString(),
+            toomanyagents.Downloads.fetchMaven(path, jar, pin.get("size").getAsLong(), pin.get("sha256").getAsString(),
                 (bytes, total) -> step(toomanyagents.Downloads.Step.of(toomanyagents.Downloads.Stage.DOWNLOADING, label, bytes, total)));
             step(new toomanyagents.Downloads.Step(toomanyagents.Downloads.Stage.UNPACKING, -1, "Unpacking browser"));
             Path pending = java.nio.file.Files.createTempDirectory(folder, "extract-");
@@ -517,7 +517,7 @@ final class Chromium {
         if (org.lwjgl.system.macosx.DynamicLinkLoader.dlopen(framework, 0x105) == 0)
             throw new IllegalStateException("Could not load Chromium's framework: " + org.lwjgl.system.macosx.DynamicLinkLoader.dlerror());
         preloaded = true;
-        LOG.info("Loaded Chromium's libraries in {} ms", (System.nanoTime() - started) / 1_000_000);
+        LOG.debug("Loaded Chromium's libraries in {} ms", (System.nanoTime() - started) / 1_000_000);
     }
 
     /** Read once from the install itself, as jcefmaven decides whether to download, and nothing once it has installed. */
@@ -1003,7 +1003,7 @@ final class Chromium {
         app.dispose();
         // Chromium's shutdown finishes on the main thread, so keep its run loop turning until it does.
         while (CefApp.getState() != CefApp.CefAppState.TERMINATED && System.nanoTime() < deadline) pump();
-        LOG.info("Chromium stopped: {}", CefApp.getState());
+        LOG.debug("Chromium stopped: {}", CefApp.getState());
     }
 
     private static void pump() {
