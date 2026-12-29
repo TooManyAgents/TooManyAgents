@@ -69,7 +69,7 @@ public final class BlockLabels {
     private static final class LabelState extends BlockEntityRenderState {
         @Nullable Vec3 at;
         String name = "";
-        int rgb;
+        int rgb, light;
     }
     //?}
 
@@ -83,8 +83,9 @@ public final class BlockLabels {
             BlockEntityRenderer.super.extractRenderState(block, state, partialTick, camera, breaking);
             var shown = text.apply(block);
             state.name = shown.name();
-            state.rgb = ProjectColor.rgb(shown.color());
+            state.rgb = ProjectColor.nameRgb(shown.color());
             state.at = shows(block.getBlockPos(), shown) ? place(block.getBlockPos(), camera) : null;
+            if (state.at != null) state.light = NametagShade.light(BlockPos.containing(state.at));
         }
 
         @Override public void submit(LabelState state, PoseStack pose, SubmitNodeCollector collector, CameraRenderState camera) {
@@ -101,8 +102,8 @@ public final class BlockLabels {
                 pose.translate(0, 0, back + 0.01F);
                 collector.submitTextBackground(pose, left - 1, -5, -left + 1, 4, backdrop, Font.DisplayMode.NORMAL, LIGHT);
                 pose.popPose();
-                collector.submitText(pose, left, -4, FormattedCharSequence.forward(state.name, Style.EMPTY), false, Font.DisplayMode.NORMAL,
-                    LIGHT, 0xFF000000 | state.rgb, 0, 0);
+                NametagShade.draw(0xFF000000 | state.rgb, state.light, (shade, lit) -> collector.submitText(pose, left, -4,
+                    FormattedCharSequence.forward(state.name, Style.EMPTY), false, Font.DisplayMode.NORMAL, lit, shade, 0, 0));
                 pose.popPose();
             });
         }
@@ -123,7 +124,8 @@ public final class BlockLabels {
         var font = mc.font;
         String name = text.name();
         pose.pushPose();
-        float scale = face(pose, place(pos, mc.gameRenderer.getMainCamera().getPosition()), eye(), pos, font.width(name),
+        var at = place(pos, mc.gameRenderer.getMainCamera().getPosition());
+        float scale = face(pose, at, eye(), pos, font.width(name),
             mc.getEntityRenderDispatcher().cameraOrientation());
         // The backdrop sits a few millimetres behind the text. Font's own sits so close that, at this scale, it
         // flickers through the text and dims it.
@@ -135,8 +137,8 @@ public final class BlockLabels {
         out.addVertex(matrix, left - 1, 4, back).setColor(backdrop).setLight(LIGHT);
         out.addVertex(matrix, -left + 1, 4, back).setColor(backdrop).setLight(LIGHT);
         out.addVertex(matrix, -left + 1, -5, back).setColor(backdrop).setLight(LIGHT);
-        font.drawInBatch(name, left, -4, 0xFF000000 | ProjectColor.rgb(text.color()), false, matrix, buffers,
-            Font.DisplayMode.NORMAL, 0, LIGHT);
+        NametagShade.draw(0xFF000000 | ProjectColor.nameRgb(text.color()), NametagShade.light(BlockPos.containing(at)), (shade, lit) ->
+            font.drawInBatch(name, left, -4, shade, false, matrix, buffers, Font.DisplayMode.NORMAL, 0, lit));
         pose.popPose();
     }
     *///?}

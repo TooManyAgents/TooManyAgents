@@ -99,11 +99,11 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
             //emit.accept(pose.last(), out.getBuffer(type));
         }
 
-        void text(PoseStack pose, String text, float x, float y, int color) {
+        void text(PoseStack pose, String text, float x, float y, int color, int light) {
             //? if >=26.3 {
-            out.submitText(pose, x, y, FormattedCharSequence.forward(text, Style.EMPTY), false, Font.DisplayMode.NORMAL, LIGHT, color, 0, 0);
+            out.submitText(pose, x, y, FormattedCharSequence.forward(text, Style.EMPTY), false, Font.DisplayMode.NORMAL, light, color, 0, 0);
             //?} else
-            //Minecraft.getInstance().font.drawInBatch(text, x, y, color, false, pose.last().pose(), out, Font.DisplayMode.NORMAL, 0, LIGHT);
+            //Minecraft.getInstance().font.drawInBatch(text, x, y, color, false, pose.last().pose(), out, Font.DisplayMode.NORMAL, 0, light);
         }
     }
 
@@ -164,7 +164,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
         page(pose, canvas, view);
         swatches(canvas, pose, view);
         address(pose, canvas, view);
-        label(pose, canvas, view);
+        label(pose, canvas, view, light);
         pose.popPose();
     }
 
@@ -329,7 +329,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
      * The screen's name on the wall, like a nametag in its project's color, while you look at the screen or always if
      * you choose. Click it to rename the screen.
      */
-    private static void label(PoseStack pose, Canvas canvas, ScreenView view) {
+    private static void label(PoseStack pose, Canvas canvas, ScreenView view, int light) {
         String editing = ScreenInput.fieldText(view, ScreenView.Part.NAME);
         var mc = Minecraft.getInstance();
         boolean looking = ScreenInput.aimed(view) || mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult hit && hit.getEntity() == view.screen;
@@ -343,7 +343,8 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
         rect(canvas, pose, view.labelLeft, view.labelTop, view.labelRight, view.labelBottom, z, LABEL);
         double end = x + Minecraft.getInstance().font.width(view.labelText) * pixel;
         if (editing != null && ScreenInput.fieldSelected() && !editing.isEmpty()) rect(canvas, pose, x, y - pixel, end, y + 8 * pixel, z - 0.001, SELECTION);
-        fieldText(pose, canvas, view.labelText, x, y, z - 0.002, pixel, 0xFF000000 | ProjectColor.rgb(view.screen.color()));
+        toomanyagents.ui.NametagShade.draw(0xFF000000 | ProjectColor.nameRgb(view.screen.color()), light, (shade, lit) ->
+            fieldText(pose, canvas, view.labelText, x, y, z - 0.002, pixel, shade, lit));
         if (editing != null && Util.getMillis() / 500 % 2 == 0) rect(canvas, pose, end, y - pixel, end + pixel, y + 8 * pixel, z - 0.003, TEXT);
     }
 
@@ -380,10 +381,14 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
     }
 
     private static void fieldText(PoseStack pose, Canvas canvas, String text, double x, double y, double z, double pixel, int color) {
+        fieldText(pose, canvas, text, x, y, z, pixel, color, LIGHT);
+    }
+
+    private static void fieldText(PoseStack pose, Canvas canvas, String text, double x, double y, double z, double pixel, int color, int light) {
         pose.pushPose();
         pose.translate(x, y, z);
         pose.scale((float) pixel, (float) pixel, (float) pixel);
-        canvas.text(pose, text, 0, 0, color);
+        canvas.text(pose, text, 0, 0, color, light);
         pose.popPose();
     }
 
@@ -438,7 +443,7 @@ final class ScreenRenderer extends EntityRenderer<ScreenEntity, ScreenRenderer.S
         pose.translate(x, y, z);
         pose.scale(scale, scale, scale);
         float left = centred ? -font.width(text) / 2f : 0;
-        canvas.text(pose, text, left, 1, color);
+        canvas.text(pose, text, left, 1, color, LIGHT);
         pose.popPose();
     }
 

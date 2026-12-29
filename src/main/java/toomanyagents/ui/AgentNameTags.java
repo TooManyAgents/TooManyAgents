@@ -374,7 +374,7 @@ public final class AgentNameTags {
             var icon = new Matrix4f(small).translate(0, 1, 0);
             var rows = InventoryAgentSidebar.ARCHIVE;
             for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++)
-                if (rows[row].charAt(col) == '#') out.quad(icon, col, row, col + 1, row + 1, 0, ARCHIVE_RED);
+                if (rows[row].charAt(col) == '#') out.mark(icon, col, row, col + 1, row + 1, ARCHIVE_RED);
         } else if (shown.sounding()) waveform(shown.levels(), small, out, 1, 4);
         else if (layout.mark() == Mark.ASKS) out.text("?", x, top + 1, WHITE, 1, matrix);
         else if (layout.mark() == Mark.NONE) { if (layout.provider() != null) out.icon(small, layout.provider()); }
@@ -384,13 +384,13 @@ public final class AgentNameTags {
             int rgb = layout.color();
             long now = System.currentTimeMillis();
             switch (layout.mark()) {
-                case WORKING -> AgentAvatars.workingMark(now, (px, py, alpha) -> out.quad(mark, px, py, px + 1, py + 1, 0, alpha << 24 | rgb));
+                case WORKING -> AgentAvatars.workingMark(now, (px, py, alpha) -> out.mark(mark, px, py, px + 1, py + 1, alpha << 24 | rgb));
                 case UNREAD -> {
                     // The strip's dot, four pixels square with its corners cut, in the middle of the square.
-                    out.quad(mark, 2.5F, 1.5F, 4.5F, 5.5F, 0, WHITE);
-                    out.quad(mark, 1.5F, 2.5F, 5.5F, 4.5F, 0, WHITE);
+                    out.mark(mark, 2.5F, 1.5F, 4.5F, 5.5F, WHITE);
+                    out.mark(mark, 1.5F, 2.5F, 5.5F, 4.5F, WHITE);
                 }
-                case SCRIPTED -> AgentAvatars.scriptMark(now, (px, py, alpha) -> out.quad(mark, px, py, px + 1, py + 1, 0, alpha << 24 | rgb));
+                case SCRIPTED -> AgentAvatars.scriptMark(now, (px, py, alpha) -> out.mark(mark, px, py, px + 1, py + 1, alpha << 24 | rgb));
                 default -> {}
             }
         }
@@ -448,35 +448,48 @@ public final class AgentNameTags {
         for (int i = 0; i < BARS; i++) {
             int height = voice == null ? 1 : 1 + Math.round(voice[voice.length - BARS + i] * 6);
             int color = voice != null || i == running ? 0xFFFFFFFF : 0x66FFFFFF;
-            out.quad(matrix, x + i * 2, middle - height / 2F, x + i * 2 + 1, middle - height / 2F + height, 0, color);
+            out.mark(matrix, x + i * 2, middle - height / 2F, x + i * 2 + 1, middle - height / 2F + height, color);
         }
     }
 
-    /** Where a tag's plates, text and icon go, lit by light, and showing dimly through walls when seeThrough. */
+    /** Where a tag's plates, text, marks and icon go, shaded by light as the game's nametags, and showing dimly through walls when seeThrough. */
     //? if >=26.3 {
     private record Out(OrderedSubmitNodeCollector collector, int light, boolean seeThrough) {
         private static final PoseStack AT = new PoseStack();
 
-        /** A plate or pixel z units in front of the tag, its frame's corners x0, y0 to x1, y1. */
+        /** A plate z units in front of the tag, its frame's corners x0, y0 to x1, y1. */
         void quad(Matrix4f matrix, float x0, float y0, float x1, float y1, float z, int color) {
             var pose = at(matrix);
             // A text background sits a hundredth of a unit behind where it is placed.
             pose.translate(0, 0, z + 0.01F);
-            SurveyMode.Overlay.layered(collector, pose, seeThrough ? Font.DisplayMode.SEE_THROUGH : Font.DisplayMode.NORMAL, light,
-                new TextFeatureRenderer.Content.StandaloneBackground(x0, y0, x1, y1, color));
+            fill(pose, x0, y0, x1, y1, seeThrough ? Font.DisplayMode.SEE_THROUGH : Font.DisplayMode.NORMAL, color, light);
+        }
+
+        /** A pixel or bar of a mark, level with the text. */
+        void mark(Matrix4f matrix, float x0, float y0, float x1, float y1, int color) {
+            var pose = at(matrix);
+            pose.translate(0, 0, 0.01F);
+            if (seeThrough) fill(pose, x0, y0, x1, y1, Font.DisplayMode.SEE_THROUGH, NametagShade.throughWalls(color), light);
+            NametagShade.draw(color, light, (shade, lit) -> fill(pose, x0, y0, x1, y1, Font.DisplayMode.NORMAL, shade, lit));
+        }
+
+        private void fill(PoseStack pose, float x0, float y0, float x1, float y1, Font.DisplayMode mode, int color, int light) {
+            SurveyMode.Overlay.layered(collector, pose, mode, light, new TextFeatureRenderer.Content.StandaloneBackground(x0, y0, x1, y1, color));
         }
 
         void text(String text, float x, float y, int color, float scale, Matrix4f matrix) {
             var pose = at(new Matrix4f(matrix).translate(x, y, 0).scale(scale, scale, 1));
             var line = FormattedCharSequence.forward(text, Style.EMPTY);
             if (seeThrough) SurveyMode.Overlay.layered(collector, pose, Font.DisplayMode.SEE_THROUGH, light,
-                new TextFeatureRenderer.Content.Text(0, 0, line, false, (color & 0xFFFFFF) | 0x20000000, 0, 0));
-            SurveyMode.Overlay.layered(collector, pose, Font.DisplayMode.NORMAL, light, new TextFeatureRenderer.Content.Text(0, 0, line, false, color, 0, 0));
+                new TextFeatureRenderer.Content.Text(0, 0, line, false, NametagShade.throughWalls(color), 0, 0));
+            NametagShade.draw(color, light, (shade, lit) ->
+                SurveyMode.Overlay.layered(collector, pose, Font.DisplayMode.NORMAL, lit, new TextFeatureRenderer.Content.Text(0, 0, line, false, shade, 0, 0)));
         }
 
         /** A provider's 9px icon with its top left at the frame's origin. */
         void icon(Matrix4f matrix, Identifier texture) {
-            collector.submitCustomGeometry(at(matrix), RenderTypes.text(texture), (pose, buffer) -> iconQuad(pose.pose(), buffer, light));
+            collector.submitCustomGeometry(at(matrix), RenderTypes.text(texture), (pose, buffer) ->
+                NametagShade.draw(-1, light, (shade, lit) -> iconQuad(pose.pose(), buffer, shade, lit)));
         }
 
         // Submitting copies the pose, so one stack serves every submission.
@@ -487,8 +500,18 @@ public final class AgentNameTags {
     }
     //?} else {
     /*private record Out(MultiBufferSource buffers, int light, boolean seeThrough) {
-        // A plate or pixel at depth z in the tag, its frame's corners x0, y0 to x1, y1.
+        // A plate at depth z in the tag, its frame's corners x0, y0 to x1, y1.
         void quad(Matrix4f matrix, float x0, float y0, float x1, float y1, float z, int color) {
+            fill(matrix, x0, y0, x1, y1, z, seeThrough, color, light);
+        }
+
+        // A pixel or bar of a mark, level with the text.
+        void mark(Matrix4f matrix, float x0, float y0, float x1, float y1, int color) {
+            if (seeThrough) fill(matrix, x0, y0, x1, y1, 0, true, NametagShade.throughWalls(color), light);
+            NametagShade.draw(color, light, (shade, lit) -> fill(matrix, x0, y0, x1, y1, 0, false, shade, lit));
+        }
+
+        private void fill(Matrix4f matrix, float x0, float y0, float x1, float y1, float z, boolean seeThrough, int color, int light) {
             // Asked for at each use, since text drawn straight to the game's buffers, as in a GUI, ends the plate's batch.
             var out = buffers.getBuffer(seeThrough ? RenderType.textBackgroundSeeThrough() : RenderType.textBackground());
             out.addVertex(matrix, x0, y1, z).setColor(color).setLight(light);
@@ -500,20 +523,20 @@ public final class AgentNameTags {
         void text(String text, float x, float y, int color, float scale, Matrix4f matrix) {
             var font = Minecraft.getInstance().font;
             var textMatrix = new Matrix4f(matrix).translate(x, y, 0).scale(scale, scale, 1);
-            if (seeThrough) font.drawInBatch(text, 0, 0, (color & 0xFFFFFF) | 0x20000000, false, textMatrix, buffers, Font.DisplayMode.SEE_THROUGH, 0, light);
-            font.drawInBatch(text, 0, 0, color, false, textMatrix, buffers, Font.DisplayMode.NORMAL, 0, light);
+            if (seeThrough) font.drawInBatch(text, 0, 0, NametagShade.throughWalls(color), false, textMatrix, buffers, Font.DisplayMode.SEE_THROUGH, 0, light);
+            NametagShade.draw(color, light, (shade, lit) -> font.drawInBatch(text, 0, 0, shade, false, textMatrix, buffers, Font.DisplayMode.NORMAL, 0, lit));
         }
 
         void icon(Matrix4f matrix, Identifier texture) {
-            iconQuad(matrix, buffers.getBuffer(RenderType.text(texture)), light);
+            NametagShade.draw(-1, light, (shade, lit) -> iconQuad(matrix, buffers.getBuffer(RenderType.text(texture)), shade, lit));
         }
     }
     *///?}
 
-    private static void iconQuad(Matrix4f matrix, VertexConsumer out, int light) {
-        out.addVertex(matrix, 0, 9, 0).setColor(-1).setUv(0, 1).setLight(light);
-        out.addVertex(matrix, 9, 9, 0).setColor(-1).setUv(1, 1).setLight(light);
-        out.addVertex(matrix, 9, 0, 0).setColor(-1).setUv(1, 0).setLight(light);
-        out.addVertex(matrix, 0, 0, 0).setColor(-1).setUv(0, 0).setLight(light);
+    private static void iconQuad(Matrix4f matrix, VertexConsumer out, int color, int light) {
+        out.addVertex(matrix, 0, 9, 0).setColor(color).setUv(0, 1).setLight(light);
+        out.addVertex(matrix, 9, 9, 0).setColor(color).setUv(1, 1).setLight(light);
+        out.addVertex(matrix, 9, 0, 0).setColor(color).setUv(1, 0).setLight(light);
+        out.addVertex(matrix, 0, 0, 0).setColor(color).setUv(0, 0).setLight(light);
     }
 }

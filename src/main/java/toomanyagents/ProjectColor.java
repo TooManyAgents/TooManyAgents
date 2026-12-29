@@ -18,8 +18,9 @@ public final class ProjectColor {
     public static int rgb(String name) {
         return lerp(0.3F, 0xFF000000 | worldRgb(name), 0xFFFFFFFF) & 0xFFFFFF;
     }
-    /** A project's color for an agent's name over its head: lightened further while it is too dark to read on the tag. */
+    /** A project's color for a name in the world: lightened further while it is too dark to read on the tag, and white without a project. */
     public static int nameRgb(String name) {
+        if (dye(name) == null) return 0xFFFFFF;
         int color = 0xFF000000 | rgb(name);
         for (int i = 0; i < 4 && luminance(color) < 0.6F; i++) color = lerp(0.2F, color, 0xFFFFFFFF);
         return color & 0xFFFFFF;
