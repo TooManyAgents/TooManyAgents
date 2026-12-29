@@ -582,9 +582,9 @@ public final class InventoryAgents {
         chat = drafts.computeIfAbsent(key, unused -> {
             String draftWorld = world;
             long ghost = SpawnGhost.placement();
-            // A placed ghost's composer spawns through the ghost, so its voice can't spawn it too.
+            // A placed ghost's composer spawns through the ghost, so nothing else you say to it spawns it too.
             Function<JsonObject, java.util.concurrent.CompletableFuture<String>> spawn = key.startsWith(PLACED)
-                ? creation -> SpawnGhost.spawnFromComposer(ghost, () -> draftAccess.spawn(creation)) : draftAccess::spawn;
+                ? creation -> SpawnGhost.spawn(ghost, () -> draftAccess.spawn(creation)) : draftAccess::spawn;
             return new AgentChatScreen(draftAccess, settings, spawn, id -> {
                 if (!Objects.equals(world, draftWorld)) return;
                 var created = drafts.remove(key);

@@ -12,7 +12,7 @@
 
 ## Agent appears but does nothing
 
-- A spawn ghost is waiting for its first message. Right-click it and send a task.
+- A spawn ghost is waiting for its first message. Right-click it and send a task, or mention it in chat.
 - Open the chat for a pending approval, question, queued message, provider error or usage limit. A held first turn may be waiting for concurrency. Check `bb concurrency-limit status` before proposing a change. Don't spawn duplicates.
 - If a body can chat but can't build, check **This world**, game mode, materials and wards in [Playing with agents](playing.md). If disconnected, check the original world, player, BB and conversation. Reconnecting doesn't recreate deleted threads.
 - For a missing agent, check **Mod settings → Agents → Restore archived agents**. Archiving stores the body and frees its station. What the agent was carrying drops on the ground where it stood. The world limits how many archived bodies it keeps. If the old body was forgotten, restoring gives it a fresh body. Don't delete a conversation to fix a connection.

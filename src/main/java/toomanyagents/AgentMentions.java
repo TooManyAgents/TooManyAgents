@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import net.minecraft.ChatFormatting;
@@ -28,10 +29,12 @@ import net.neoforged.neoforge.client.event.ScreenEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import toomanyagents.ui.AgentNameTags.Other;
 import toomanyagents.ui.Keys;
+import toomanyagents.ui.SpawnGhost;
 
 /**
  * Mentions: "@Hazel come here" typed in vanilla chat, or spoken. The line is ordinary chat, seen by everyone, and the
- * agent it names takes it as said to it. "@Hazel @Ivy come here" goes to both, each told who else heard it.
+ * agent it names takes it as said to it. "@Hazel @Ivy come here" goes to both, each told who else heard it. The ghost
+ * waiting for its first message can be named too, which spawns it.
  */
 final class AgentMentions {
     // The world refuses longer messages to another player's agent.
@@ -55,8 +58,8 @@ final class AgentMentions {
     private List<Candidate> built;
     private AgentService builtFor;
 
-    /** owner: whose agent it is by name, this player's for their own. other: set for another player's agent. */
-    private record Candidate(JsonObject agent, String name, String token, String owner, Other other) {
+    /** owner: whose agent it is by name, this player's for their own. other: set for another player's agent. ghost: it hasn't spawned yet. */
+    private record Candidate(JsonObject agent, String name, String token, String owner, Other other, boolean ghost) {
         String id() { return agent.get("id").getAsString(); }
     }
     /** qualifier: what follows # in a mention, an owner's name or the start of an id. */
@@ -114,12 +117,18 @@ final class AgentMentions {
         var player = Minecraft.getInstance().player;
         String me = player == null ? "" : player.getScoreboardName();
         List<Candidate> all = new ArrayList<>();
-        for (var value : service.worldAgents()) all.add(new Candidate(value.getAsJsonObject(), name(value.getAsJsonObject()), "", me, null));
+        for (var value : service.worldAgents()) all.add(new Candidate(value.getAsJsonObject(), name(value.getAsJsonObject()), "", me, null, false));
+        // Its nametag stays up while it spawns, until its agent is listed above.
+        var ghost = SpawnGhost.tag() == null ? null : SpawnGhost.waiting();
+        if (ghost != null && all.stream().noneMatch(c -> c.id().equals(JsonState.text(ghost, "newAgentId")))) {
+            var agent = JsonState.object("id", JsonState.text(ghost, "newAgentId"), "name", JsonState.text(ghost, "name"), "projectColor", SpawnGhost.color(ghost));
+            all.add(new Candidate(agent, name(agent), "", me, null, true));
+        }
         // Other players' agents, by body; their owners decide whether they answer you.
         service.others().forEach((body, tag) -> {
             var agent = JsonState.object("id", body.toString(), "name", tag.name(), "projectColor", tag.projectColor());
             var other = Other.of(tag);
-            all.add(new Candidate(agent, name(agent), "", other.ownerName(), other));
+            all.add(new Candidate(agent, name(agent), "", other.ownerName(), other, false));
         });
         all.sort(Comparator.comparing(c -> c.name.toLowerCase(Locale.ROOT)));
         List<Candidate> result = new ArrayList<>();
@@ -131,7 +140,7 @@ final class AgentMentions {
             boolean plain = candidate.other == null && same.stream().filter(c -> c.other == null).count() == 1;
             if (same.size() > 1 && !plain) token += "#" + (!candidate.owner.isBlank()
                 && same.stream().filter(c -> c.owner.equalsIgnoreCase(candidate.owner)).count() == 1 ? candidate.owner : idPrefix(candidate.id(), all));
-            result.add(new Candidate(candidate.agent, candidate.name, token, candidate.owner, candidate.other));
+            result.add(new Candidate(candidate.agent, candidate.name, token, candidate.owner, candidate.other, candidate.ghost));
         }
         return result;
     }
@@ -469,9 +478,10 @@ final class AgentMentions {
         return (to.other == null ? "Your player said this to you" : "To you") + " and also to " + names + ", who will answer separately: " + body;
     }
 
-    /** Why another player's agent won't take this, or null; your own always do. */
+    /** Why this agent won't take this, or null; your own do once they have spawned. */
     private static String problem(Candidate candidate, List<Candidate> all, String body) {
         var other = candidate.other;
+        if (candidate.ghost && SpawnGhost.standing() == null) return candidate.name + " is still spawning. Try again in a moment.";
         if (other == null) return null;
         if (!other.takesMessages()) return refusal(other, candidate.name);
         // Saying who else it went to takes some of the room.
@@ -543,8 +553,10 @@ final class AgentMentions {
         var client = Minecraft.getInstance();
         for (var candidate : to) {
             String text = given(candidate, to, body);
-            if (candidate.other == null) AgentReplies.mentioned(candidate.id());
-            var sent = candidate.other == null ? current.sendMention(candidate.id(), text).thenApply(done -> true) : current.tell(candidate.id(), plain(text));
+            var here = candidate.ghost ? SpawnGhost.wake(SpawnGhost.placement()) : CompletableFuture.completedFuture(candidate.id());
+            // Only a mention it got is answered in chat, for everyone.
+            var sent = candidate.other != null ? current.tell(candidate.id(), plain(text))
+                : here.thenCompose(id -> current.sendMention(id, text).thenApply(done -> { AgentReplies.mentioned(id); return true; }));
             sent.whenComplete((taken, failure) -> client.execute(() -> {
                 if (failure != null) error(candidate.name + " didn't get it: " + toomanyagents.ui.Errors.sentence(failure));
                 else if (!taken) error(refused(current, candidate));

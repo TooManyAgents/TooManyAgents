@@ -1,5 +1,6 @@
 package toomanyagents;
 
+import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
@@ -56,7 +57,10 @@ final class Dictation {
     private Recording recording;
     // Who hears this recording, and whose recording is being transcribed: agents and their bodies. The ghost waiting to be
     // spawned listens alone: a null agent and the placement that names it.
-    record Listener(String agent, UUID body, long placement) {}
+    record Listener(String agent, UUID body, long placement) {
+        /** The agent, or the ghost's draft, as its face and name are shown; null once the ghost is gone. */
+        JsonObject shown(AgentService agents) { return agent == null ? SpawnGhost.waiting() : agents.snapshot(agent); }
+    }
     private List<Listener> targets = List.of(), transcribing = List.of();
     private CompletableFuture<?> delivered = CompletableFuture.completedFuture(null);
     // Recent voice levels, oldest at head, for the waveform.
@@ -187,7 +191,7 @@ final class Dictation {
         var agents = service.get();
         var others = new ArrayList<VoiceSlots.Someone>();
         for (var listener : recording != null ? targets : transcribing) {
-            var agent = listener.agent == null ? SpawnGhost.waiting() : agents == null ? null : agents.snapshot(listener.agent);
+            var agent = agents == null ? null : listener.shown(agents);
             if (agent != null) others.add(VoiceSlots.Someone.listener(agent, recording == null));
         }
         String problem = blocked ? "Look at an agent" : recording != null ? audio.micProblem() : "";
@@ -227,18 +231,14 @@ final class Dictation {
     }
 
     /** Your first words to the waiting ghost spawn it, as sending them from its composer would. */
-    private void spawn(AgentService agents, long ghost, String text) {
-        var draft = SpawnGhost.claimForVoice(ghost);
-        // Punched, walked away from, replaced or sent from its composer while you were being transcribed.
-        if (draft == null) return;
-        var request = draft.deepCopy();
-        request.addProperty("initialTask", text);
+    private static void spawn(AgentService agents, long ghost, String text) {
+        var draft = SpawnGhost.waiting();
+        var spawned = SpawnGhost.wake(ghost);
+        // Punched, walked away from, replaced or spawned some other way while you were being transcribed.
+        if (spawned == null) return;
         AgentMentions.echo("@" + JsonState.text(draft, "name"), SpawnGhost.color(draft), text);
-        agents.spawn(request).whenComplete((id, failure) -> Minecraft.getInstance().execute(() -> {
-            if (failure != null) {
-                SpawnGhost.failed(ghost);
-                AgentMentions.error("Could not create agent: " + toomanyagents.ui.Errors.sentence(failure));
-            } else SpawnGhost.became(ghost, id);
+        spawned.thenCompose(id -> agents.sendMention(id, text)).whenComplete((done, failure) -> Minecraft.getInstance().execute(() -> {
+            if (failure != null) AgentMentions.error(JsonState.text(draft, "name") + " didn't get it: " + toomanyagents.ui.Errors.sentence(failure));
         }));
     }
 
@@ -249,25 +249,32 @@ final class Dictation {
         var look = player.getViewVector(1);
         var bodies = agents.bodies();
         // Up close the crosshair can be on a body, on its feet say, while its middle is outside the cone.
-        if (client.hitResult instanceof net.minecraft.world.phys.EntityHitResult hit && bodies.get(hit.getEntity().getUUID()) != null)
-            return new Listener(bodies.get(hit.getEntity().getUUID()), hit.getEntity().getUUID(), SpawnGhost.placement());
+        if (client.hitResult instanceof net.minecraft.world.phys.EntityHitResult hit) {
+            var touched = listener(bodies, hit.getEntity().getUUID());
+            if (touched != null) return touched;
+        }
         // Looking at its nametag is looking at the agent.
         var tag = AgentNameTags.aimed();
-        if (tag != null && bodies.get(tag) != null) return new Listener(bodies.get(tag), tag, SpawnGhost.placement());
+        var named = tag == null ? null : listener(bodies, tag);
+        if (named != null) return named;
         Listener looked = null;
         double bestAngle = CONE;
-        var ghost = SpawnGhost.standing();
         for (var entity : client.level.getEntities(player, player.getBoundingBox().inflate(EARSHOT))) {
-            // Every agent in bodies() is available: it lists only this world session's agents.
-            String id = entity == ghost ? null : bodies.get(entity.getUUID());
-            if (entity != ghost && id == null) continue;
-            if (entity.distanceToSqr(player) > EARSHOT * EARSHOT) continue;
+            var listener = listener(bodies, entity.getUUID());
+            if (listener == null || entity.distanceToSqr(player) > EARSHOT * EARSHOT) continue;
             double angle = entity.getBoundingBox().getCenter().subtract(eye).normalize().dot(look);
             if (angle <= bestAngle || !player.hasLineOfSight(entity)) continue;
             bestAngle = angle;
-            looked = new Listener(id, entity.getUUID(), SpawnGhost.placement());
+            looked = listener;
         }
         return looked;
+    }
+
+    /** The agent whose body this is, or the waiting ghost; null for any other. Every agent in bodies is available: it lists only this world session's. */
+    private static Listener listener(java.util.Map<UUID, String> bodies, UUID body) {
+        String id = bodies.get(body);
+        var ghost = SpawnGhost.standing();
+        return id == null && (ghost == null || !ghost.getUUID().equals(body)) ? null : new Listener(id, body, SpawnGhost.placement());
     }
 
     /** What the microphone hears while you hold the key, as 16-bit mono PCM at 16 kHz. */

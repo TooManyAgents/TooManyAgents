@@ -43,8 +43,8 @@ import toomanyagents.TooManyAgentsClientSettings;
 /**
  * Where a new agent will stand, marked by stars rising in its project's color. Holding the agent key marks the tile a
  * right-click would put the next agent on, as the server would choose it: near the block you look at, or at your station. A new agent placed in
- * the world, by that right-click, a summoning bow's cast or a station, waits there as a ghost for its first message: talk to it, or
- * right-click it to type in its composer. Punching it, placing another, or walking out of earshot lets it go, with its draft.
+ * the world, by that right-click, a summoning bow's cast or a station, waits there as a ghost for its first message: talk to it,
+ * mention it in chat, or right-click it to type in its composer. Punching it, placing another, or walking out of earshot lets it go, with its draft.
  * A ghost with no room to stand where you can see it is never placed, and its composer won't spawn it.
  * The ghost is a body only this client sees, so it has an agent's nametag and glow, and it stays until the real body replaces it.
  * A draft started from the agent sidebar instead has its body drawn beside the player while its composer shows.
@@ -261,7 +261,7 @@ public final class SpawnGhost {
     /** Which ghost waits now; it stays the same for as long as that ghost does. */
     public static long placement() { return placements; }
 
-    /** Takes the waiting ghost to spawn its agent, by voice or from its composer, once; false once it's gone or taken. */
+    /** Takes the waiting ghost to spawn its agent, once; false once it's gone or taken. */
     private static boolean claim(long placement) {
         if (placement != placements || waiting == null || becoming != null) return false;
         becoming = "";
@@ -269,11 +269,20 @@ public final class SpawnGhost {
         return true;
     }
 
-    /** This ghost's draft for spawning it by voice; from now it only waits for its real body. Null once it's gone or spawning. */
-    public static JsonObject claimForVoice(long placement) {
-        if (!claim(placement)) return null;
+    /**
+     * Spawns this ghost's agent without its composer, to hear what you say to it. It takes your first message only once
+     * it's here, so if that fails there is an agent to send it to again, and no ghost to spawn a second. Null once the ghost is gone or spawning.
+     */
+    public static CompletableFuture<String> wake(long placement) {
+        var access = InventoryAgents.access();
+        if (access == null || placement != placements || waiting == null || becoming != null) return null;
         var draft = InventoryAgents.placedSpawn();
-        return draft != null ? draft : waiting;
+        var request = (draft != null ? draft : waiting).deepCopy();
+        request.remove("initialTask");
+        return spawn(placement, () -> access.spawn(request)).thenApplyAsync(id -> {
+            became(placement, id);
+            return id;
+        }, Minecraft.getInstance());
     }
 
     /** The ghost is gone or already becoming its agent. */
@@ -281,8 +290,8 @@ public final class SpawnGhost {
         Taken() { super("This ghost is gone or already becoming its agent."); }
     }
 
-    /** Spawns this ghost's agent from its composer. If that fails the ghost waits again, so the composer can try once more. */
-    static CompletableFuture<String> spawnFromComposer(long placement, Supplier<CompletableFuture<String>> spawn) {
+    /** Spawns this ghost's agent. If that fails the ghost waits again, so you can try once more. */
+    static CompletableFuture<String> spawn(long placement, Supplier<CompletableFuture<String>> spawn) {
         if (!claim(placement)) return CompletableFuture.failedFuture(new Taken());
         return spawn.get().whenComplete((id, failure) -> {
             if (failure != null) Minecraft.getInstance().execute(() -> { if (placement == placements) becoming = null; });
@@ -290,19 +299,14 @@ public final class SpawnGhost {
     }
 
     /** This ghost became this agent; it goes once the agent's body is here. */
-    public static void became(long placement, String agentId) {
+    static void became(long placement, String agentId) {
         if (placement != placements || waiting == null) return;
         InventoryAgents.placedBecame(agentId);
         becoming = agentId;
         arrivalBy = System.currentTimeMillis() + ARRIVAL_MS;
     }
 
-    /** This ghost could not become its agent, so it goes. */
-    public static void failed(long placement) {
-        if (placement == placements) clear();
-    }
-
-    /** The waiting ghost's body, while you can talk to it; null once it's spawning, by voice or from its composer. */
+    /** The waiting ghost's body, while you can talk to it; null once it's spawning. */
     public static Entity standing() { return becoming == null ? standing : null; }
 
     /** The ghost's nametag, as an agent's would show, while its body stands. */

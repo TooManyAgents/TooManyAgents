@@ -38,15 +38,17 @@ import toomanyagents.ui.AgentKey;
 import toomanyagents.ui.AgentNameTags;
 import toomanyagents.ui.Errors;
 import toomanyagents.ui.HudHint;
+import toomanyagents.ui.SpawnGhost;
 import toomanyagents.ui.Tips;
 import toomanyagents.ui.UiSound;
 import toomanyagents.ui.VoiceSlots;
 
 /**
  * Talking out loud, with an agent and with the players near you. Holding the agent key and the microphone's key on an
- * agent starts talking with it, and holding them again anywhere stops. The agent then has a live voice, which you hear
- * from where its body stands and can talk over. The voice is the agent's mouth: what you say goes to the agent as you
- * say it, and the voice speaks what the agent writes back, nothing of its own. You talk with one agent at a time.
+ * agent, or on the ghost of a new one, which spawns, starts talking with it, and holding them again anywhere stops. The
+ * agent then has a live voice, which you hear from where its body stands and can talk over. The voice is the agent's
+ * mouth: what you say goes to the agent as you say it, and the voice speaks what the agent writes back, nothing of its
+ * own. You talk with one agent at a time.
  *
  * You have one microphone, and what it hears goes into the world: to the agent you talk with and to every player near
  * enough ({@link Nearby}). It is open until its key mutes it, or only while you hold the key, as the player set. It
@@ -100,6 +102,8 @@ public final class Calls {
     private static final class Line {
         final String agent;
         volatile UUID body;
+        // The draft of the ghost you started talking with, until it has spawned as the agent.
+        JsonObject ghost;
         // Null until Mouthpiece has said calls can be made, and while it starts again with another voice. The voice you had
         // chosen for the agent when it started, empty for none.
         Call call;
@@ -168,9 +172,9 @@ public final class Calls {
     private boolean holding;
     private long heldAt;
     private Dictation.Listener ringing;
-    // The hints showing now, and the agent the one to talk is for, looked at since then.
+    // The hints showing now, and the body the one to talk is for, looked at since then.
     private Map<Tips.Tip, String> hints = Map.of();
-    private String lookedAt = "";
+    private UUID lookedAt;
     private long lookedSince;
     // Words about what just happened, whether they say why you aren't heard, and until when they show.
     private String note = "";
@@ -268,12 +272,12 @@ public final class Calls {
         }
         if (holding) {
             var looked = ringing == null ? null : Dictation.target(client, agents);
-            boolean still = ringing == null ? current != null : looked != null && ringing.agent().equals(looked.agent());
+            boolean still = ringing == null ? current != null : looked != null && ringing.body().equals(looked.body());
             if (!down || !playing || !AgentKey.down() || !still) { holding = false; ringing = null; }
             else if (now - heldAt >= HOLD_MS) {
                 holding = false;
                 if (ringing == null) { hangUp(); Tips.learn(Tips.Tip.STOP_TALKING); }
-                else { start(agents, ringing.agent(), ringing.body()); Tips.learn(Tips.Tip.TALK); }
+                else { if (ringing.agent() == null) wake(ringing); else start(agents, ringing.agent(), ringing.body()); Tips.learn(Tips.Tip.TALK); }
                 ringing = null;
             }
         }
@@ -288,8 +292,8 @@ public final class Calls {
         if (Mouthpiece.last() == null || Mouthpiece.last().missing()) { Mouthpiece.status(); return; }
         if (current == null) {
             var looked = agents == null ? null : Dictation.target(client, agents);
-            if (looked == null || looked.agent() == null) { guide(); return; }
-            if (!near(agents, looked.agent())) { note(TOO_FAR); return; }
+            if (looked == null) { guide(); return; }
+            if (!Nearby.reaches(Nearby.distance(client.level.getEntities().get(looked.body()), client.player))) { note(TOO_FAR); return; }
             ringing = looked;
         }
         noteUntil = guideUntil = 0;
@@ -392,6 +396,7 @@ public final class Calls {
 
     /** The call, each tick: whether it goes on, where its voice comes from and what the agent has told it. */
     private void follow(Minecraft client, AgentService agents, Line line, long now) {
+        if (line.ghost != null) return;
         var agent = agents.snapshot(line.agent);
         String state = JsonState.text(agent, "bodyState");
         line.goneAt = state.equals("present") ? 0 : line.goneAt == 0 ? now : line.goneAt;
@@ -444,10 +449,10 @@ public final class Calls {
         var line = current;
         if (line == null) {
             var looked = holding || Tips.known(Tips.Tip.TALK) || !Mouthpiece.available() ? null : Dictation.target(client, agents);
-            var body = looked == null || looked.agent() == null ? null : client.level.getEntities().get(looked.body());
-            String agent = body == null || body.distanceTo(client.player) > HINT_NEAR ? "" : looked.agent();
-            if (!agent.equals(lookedAt)) { lookedAt = agent; lookedSince = now; }
-            if (!agent.isEmpty() && now - lookedSince > HINT_AFTER_MS) hints.put(Tips.Tip.TALK, "Hold " + talkKeys() + " to talk with " + name(agents.snapshot(agent)));
+            var body = looked == null ? null : client.level.getEntities().get(looked.body());
+            var at = body == null || body.distanceTo(client.player) > HINT_NEAR ? null : looked.body();
+            if (!java.util.Objects.equals(at, lookedAt)) { lookedAt = at; lookedSince = now; }
+            if (at != null && now - lookedSince > HINT_AFTER_MS) hints.put(Tips.Tip.TALK, "Hold " + talkKeys() + " to talk with " + name(looked.shown(agents)));
         } else if (line.live() && now - line.liveAt < HINT_FOR_MS) {
             hints.put(Tips.Tip.STOP_TALKING, "Hold " + talkKeys() + " to stop talking");
             if (pushToTalk()) hints.put(Tips.Tip.SPEAK, "Hold " + micKey() + " to speak");
@@ -468,7 +473,7 @@ public final class Calls {
         String words = "", name = "";
         boolean wrong = false, sounding = live && now - line.soundedAt < TALKING_MS, thinking = false;
         if (line != null || ringing != null) {
-            var agent = agents.snapshot(line == null ? ringing.agent() : line.agent);
+            var agent = line == null ? ringing.shown(agents) : shown(agents, line);
             name = name(agent);
             // The face starts dark, so there is always some of it to clear.
             float hold = holding ? Math.clamp((now - heldAt) / (float) HOLD_MS, 0.01F, 1) : 0;
@@ -501,7 +506,7 @@ public final class Calls {
             dictated = null;
         }
         VoiceSlots.show(dictated != null ? dictated : slots || !words.isEmpty() ? new VoiceSlots.Row(slots ? mic : null, yours, others, words, wrong, click, this::micButton) : null,
-            line != null ? new VoiceSlots.Call(line.agent, agents.snapshot(line.agent), name, live, line.call == null ? "" : line.call.heard(), mic, yours,
+            line != null ? new VoiceSlots.Call(line.agent, shown(agents, line), name, live, line.call == null ? "" : line.call.heard(), mic, yours,
                 sounding ? line.theirs[BARS - 1] : 0, words, wrong, click, this::micButton, this::hangUp)
             // With only players to hear you, the agent chat shows your microphone while you use it and a little after.
             : nearby.near() && now - micUsedAt < LINGER_MS ? new VoiceSlots.Call("", new JsonObject(), "", true, "", mic, yours, 0,
@@ -591,12 +596,40 @@ public final class Calls {
     private void start(AgentService agents, String agent, UUID body) {
         // A turn that failed before you started talking is old news.
         var line = new Line(agent, body, JsonState.text(agents.snapshot(agent), "status").equals("error"), muted);
+        open(line);
+        connect(line);
+    }
+
+    /** Starts talking with the waiting ghost, which spawns with nothing to do yet, once Mouthpiece has said calls can be made. */
+    private void wake(Dictation.Listener ghost) {
+        var draft = SpawnGhost.waiting();
+        var line = new Line(JsonState.text(draft, "newAgentId"), ghost.body(), false, muted);
+        line.ghost = draft;
+        open(line);
+        var game = Minecraft.getInstance();
+        Mouthpiece.status().thenComposeAsync(talk -> {
+            if (current != line) return CompletableFuture.completedFuture("");
+            if (!talk.available()) throw new IllegalStateException(talk.problem());
+            var spawned = SpawnGhost.wake(ghost.placement());
+            if (spawned == null) end(name(draft) + " is gone", null);
+            return spawned == null ? CompletableFuture.completedFuture("") : spawned;
+        }, game).whenCompleteAsync((id, failure) -> {
+            if (current != line) return;
+            if (failure != null) { end(null, Errors.sentence(failure)); return; }
+            line.ghost = null;
+            connect(line);
+        }, game);
+    }
+
+    /** The agent as its face and name are shown, which until it has spawned are its ghost's. */
+    private static JsonObject shown(AgentService agents, Line line) { return line.ghost != null ? line.ghost : agents.snapshot(line.agent); }
+
+    private void open(Line line) {
         current = line;
         muted = false;
         noteUntil = guideUntil = 0;
         UiSound.click(1.6F);
         EchoLibrary.download();
-        connect(line);
     }
 
     /** Starts the conversation's call, once Mouthpiece has said calls can be made. */
