@@ -294,11 +294,7 @@ export function registerTmaCli(
             project: text("BB project ID; defaults to the station's project, else the calling thread's."),
             provider: text("BB provider ID. Omitted choices come from the station, then BB's project defaults; without a station, BB takes a child's from its parent."),
             model: text("BB model ID."),
-            "reasoning-level": {
-              type: "enum",
-              values: ["none", "low", "medium", "high", "xhigh", "max", "ultra", "ultracode"],
-              description: "Provider reasoning level.",
-            },
+            "reasoning-level": text("Provider reasoning level, e.g. medium or high."),
             "service-tier": text("Provider service tier."),
             "permission-mode": {
               type: "enum",

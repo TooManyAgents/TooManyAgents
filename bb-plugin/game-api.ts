@@ -482,7 +482,7 @@ export function registerGameApi(
         const run = devTools?.get(string(data.tool, "tool"));
         if (!run) throw new ApiError("unknown_operation", `Unknown operation ${op}`);
         const thread = await bb.sdk.threads.get({ threadId: string(requireAgent().threadId, "threadId") });
-        return run(data.arguments ?? {}, { threadId: thread.id, projectId: thread.projectId, signal: new AbortController().signal });
+        return run(data.arguments ?? {}, { threadId: thread.id, projectId: thread.projectId, callId: "dev", signal: new AbortController().signal });
       }
       default:
         throw new ApiError("unknown_operation", `Unknown operation ${op}`);
