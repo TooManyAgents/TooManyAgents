@@ -403,11 +403,11 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         };
     }
 
-    /** Without a world there's no mob list, so the default mobs are offered. */
+    /** Without a world there's no mob list, so those that work well are offered. */
     private List<String> mobs() {
         var mobs = new java.util.TreeSet<String>();
         if (catalog != null) for (var mob : AgentModels.array(catalog, "allMobs")) mobs.add(mob.getAsString());
-        if (mobs.isEmpty()) mobs.addAll(StarterAgents.DEFAULT_MOBS);
+        if (mobs.isEmpty()) mobs.addAll(StarterAgents.GOOD_MOBS);
         return List.copyOf(mobs);
     }
 

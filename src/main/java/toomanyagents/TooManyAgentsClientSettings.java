@@ -74,7 +74,7 @@ public final class TooManyAgentsClientSettings {
     // Mobs a new agent is given one of when nothing else chooses one. A missing list keeps its starting choice.
     private boolean mobsByProvider;
     // Whether spawns may choose only from those mobs.
-    private boolean onlySelectedMobs = true;
+    private boolean onlySelectedMobs;
     // Whether a new world agent starts in Keep going mode, woken to carry on when its turn ends.
     private boolean keepGoing;
     // Whether your agents' characters flee, fight back and swim up by themselves. The server thread reads it, so it is volatile.

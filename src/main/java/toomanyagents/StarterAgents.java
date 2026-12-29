@@ -15,32 +15,34 @@ public final class StarterAgents {
         "Ludwig", "Lyle", "Margot", "Michael", "Naomi", "Nelson", "Norm", "Rick", "Salem", "Sophie",
         "Soren", "Spud", "Thom", "Turbo", "Wade", "Wallace", "Walter", "Wayne", "Yorke", "Zoey");
 
-    // Our own mobs, the plainest humanoids, and animals small enough for a door.
-    private static final List<String> MOBS = List.of(
+    /** Picked from by default. */
+    public static final List<String> DEFAULT_MOBS = List.of(
         "too_many_agents:claude", "too_many_agents:codex", "too_many_agents:clawd",
         "too_many_agents:clanker", "too_many_agents:clinker", "too_many_agents:wisp", "too_many_agents:elder_wisp",
-        "minecraft:villager", "minecraft:piglin", "minecraft:zombie", "minecraft:skeleton",
-        "minecraft:fox", "minecraft:wolf", "minecraft:cat", "minecraft:ocelot", "minecraft:pig", "minecraft:cow",
-        "minecraft:sheep", "minecraft:goat", "minecraft:llama", "minecraft:chicken", "minecraft:rabbit", "minecraft:frog",
-        "minecraft:armadillo", "minecraft:axolotl", "minecraft:allay", "minecraft:bee", "minecraft:parrot");
+        "minecraft:fox", "minecraft:cat", "minecraft:axolotl", "minecraft:allay");
 
-    // These work as well, listed after the starter mobs.
+    // These work as well, but aren't picked at random unless added.
     private static final List<String> MORE_MOBS = List.of(
+        "minecraft:villager", "minecraft:wolf", "minecraft:ocelot", "minecraft:pig", "minecraft:cow", "minecraft:sheep",
+        "minecraft:goat", "minecraft:llama", "minecraft:chicken", "minecraft:rabbit", "minecraft:frog",
+        "minecraft:armadillo", "minecraft:bee", "minecraft:parrot",
+        //? if >=1.21.9
+        "minecraft:copper_golem",
+        "minecraft:mooshroom", "minecraft:trader_llama", "minecraft:wandering_trader",
+        "minecraft:piglin", "minecraft:zombie", "minecraft:skeleton",
         "minecraft:husk", "minecraft:drowned", "minecraft:zombie_villager", "minecraft:stray", "minecraft:bogged",
         //? if >=1.21.11
         "minecraft:parched",
-        "minecraft:piglin_brute", "minecraft:zombified_piglin", "minecraft:wandering_trader", "minecraft:witch",
+        "minecraft:piglin_brute", "minecraft:zombified_piglin", "minecraft:witch",
         "minecraft:pillager", "minecraft:vindicator", "minecraft:evoker", "minecraft:illusioner", "minecraft:breeze",
-        //? if >=1.21.9
-        "minecraft:copper_golem",
-        "minecraft:mooshroom", "minecraft:trader_llama", "minecraft:creeper", "minecraft:cave_spider");
+        "minecraft:creeper", "minecraft:cave_spider");
 
-    /** Picked from by default: every mob that works well, the starter mobs first. */
-    public static final List<String> DEFAULT_MOBS = Stream.concat(MOBS.stream(), MORE_MOBS.stream()).toList();
+    /** Every mob that works well, the default ones first. */
+    public static final List<String> GOOD_MOBS = Stream.concat(DEFAULT_MOBS.stream(), MORE_MOBS.stream()).toList();
 
-    /** A mob's place in a list: the starter mobs, then the others that work well, then the quirky rest. */
+    /** A mob's place in a list: the default mobs, then the others that work well, then the quirky rest. */
     public static int rank(String mob) {
-        int at = DEFAULT_MOBS.indexOf(mob);
+        int at = GOOD_MOBS.indexOf(mob);
         return at >= 0 ? at : Integer.MAX_VALUE;
     }
 
@@ -58,29 +60,25 @@ public final class StarterAgents {
         return choices.get(ThreadLocalRandom.current().nextInt(choices.size()));
     }
 
-    public static String mob() { return MOBS.get(ThreadLocalRandom.current().nextInt(MOBS.size())); }
-
-    /** One of these mobs, or a friendly one when there are none. */
+    /** One of these mobs, or a default one when there are none. */
     public static String mob(List<String> choices) {
-        return choices.isEmpty() ? mob() : choices.get(ThreadLocalRandom.current().nextInt(choices.size()));
+        if (choices.isEmpty()) choices = DEFAULT_MOBS;
+        return choices.get(ThreadLocalRandom.current().nextInt(choices.size()));
     }
 
-    /** A provider's own mobs; one we don't know gets one friendly mob, the same each time. */
+    /** A provider's own mobs, or those of ours that belong to no provider. */
     public static List<String> mobs(String providerId) {
         if (providerId.startsWith("claude")) return List.of("too_many_agents:clawd", "too_many_agents:claude");
         if (providerId.startsWith("codex")) return List.of("too_many_agents:codex");
-        return List.of(switch (providerId) {
-            case "acp-cursor" -> "minecraft:parrot";
-            case "acp-grok" -> "minecraft:fox";
-            case "acp-hermes-agent" -> "minecraft:allay";
-            case "pi" -> "minecraft:pig";
-            case "acp-opencode" -> "minecraft:armadillo";
-            case "acp-omp" -> "minecraft:axolotl";
-            case "acp-muse-code" -> "minecraft:llama";
-            default -> {
-                var animals = MOBS.stream().filter(mob -> mob.startsWith("minecraft:")).toList();
-                yield animals.get(Math.floorMod(providerId.hashCode(), animals.size()));
-            }
-        });
+        return switch (providerId) {
+            case "acp-cursor" -> List.of("minecraft:parrot");
+            case "acp-grok" -> List.of("minecraft:fox");
+            case "acp-hermes-agent" -> List.of("minecraft:allay");
+            case "pi" -> List.of("minecraft:pig");
+            case "acp-opencode" -> List.of("minecraft:armadillo");
+            case "acp-omp" -> List.of("minecraft:axolotl");
+            case "acp-muse-code" -> List.of("minecraft:llama");
+            default -> List.of("too_many_agents:clanker", "too_many_agents:clinker", "too_many_agents:wisp", "too_many_agents:elder_wisp");
+        };
     }
 }
