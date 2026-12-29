@@ -5,6 +5,7 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.network.chat.Component;
 //? if >=1.21.9
@@ -25,16 +26,17 @@ public final class MobFaces {
     //private static final Identifier FONT = Identifier.fromNamespaceAndPath("too_many_agents", "faces");
     private static final String PREFIX = "too_many_agents:gui/mob_face/", PAD = "";
     private static final Map<String, String> GLYPHS = load();
+    private static final List<String> COATS = List.of("variant", "Variant", "Type", "RabbitType", "Color");
 
     private MobFaces() {}
 
     /**
      * The face as a glyph, to go before a speaker's name in chat; a plain square for a mob without one of its own.
-     * Variants, as Variants.of writes them, pick the face of a mob with one for each, or its first's.
+     * Variants, as Variants.of writes them, pick the face of a mob with one for each; one without its own gets the mob's.
      */
     public static MutableComponent glyph(String mob, String variants) {
         if (mob.isBlank()) return Component.empty();
-        String name = name(mob), glyph = GLYPHS.get(name + "/" + Nbt.string(Nbt.parse(variants), "variant"));
+        String name = name(mob), glyph = GLYPHS.get(name + "/" + coat(variants));
         if (glyph == null) glyph = GLYPHS.getOrDefault(name, GLYPHS.get("unknown"));
         // White and upright, whatever the name around it is.
         return Component.literal(glyph).withStyle(style -> style.withFont(FONT).withColor(0xFFFFFF).withItalic(false));
@@ -57,6 +59,19 @@ public final class MobFaces {
         var id = Identifier.tryParse(mob);
         if (id == null || !id.getNamespace().equals("minecraft") && !id.getNamespace().equals("too_many_agents")) return "";
         return id.getPath();
+    }
+
+    /** What the variant's face is named: its id, or its number for a mob that saves one, such as a rabbit or a sheep's wool. */
+    private static String coat(String variants) {
+        var saved = Nbt.parse(variants);
+        for (String tag : COATS) {
+            String id = Nbt.string(saved, tag);
+            if (!id.isEmpty()) return id.replace("minecraft:", "");
+            // A horse's markings are in the number too, above the coat's eight bits.
+            int number = Nbt.integer(saved, tag, -1);
+            if (number >= 0) return Integer.toString(number & 0xFF);
+        }
+        return "";
     }
 
     private static Map<String, String> load() {
