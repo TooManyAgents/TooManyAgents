@@ -69,7 +69,7 @@ import toomanyagents.PackChecks.Findings;
 import toomanyagents.PackChecks.PackFile;
 
 /**
- * Datapacks a Gamemaster agent installs into the open world, as ordinary folder packs in <world>/datapacks/<name>/,
+ * Datapacks an agent installs into the open world, as ordinary folder packs in <world>/datapacks/<name>/,
  * so /datapack and the world's own pack list work on them. A pack is checked whole and installed only if every file
  * passes; one the world could not reopen with is never installed. Server thread: a reload blocks it, as /reload does.
  */
@@ -111,11 +111,11 @@ final class Packs {
     private static final Map<Path, Upload> uploads = new ConcurrentHashMap<>();
 
     /**
-     * A script's "pack" operation, from the script whose body alive says it still holds. The mode check here is the
+     * A script's "pack" operation, from the script whose body alive says it still holds. The check here is the
      * only gate on changing the game.
      */
-    static JsonObject run(MinecraftServer server, BodySettings.Mode mode, String agent, JsonObject args, BooleanSupplier alive) {
-        if (!mode.game) throw error("gamemaster_required");
+    static JsonObject run(MinecraftServer server, boolean modder, String agent, JsonObject args, BooleanSupplier alive) {
+        if (!modder) throw error("modder_required");
         String action = JsonState.text(args, "action");
         // A part only writes into its own staging folder, so parts go on while another pack loads.
         if (action.equals("put")) {
@@ -706,7 +706,7 @@ final class Packs {
         //?} else
         //written.addProperty("pack_format", format);
         meta.add("pack", written);
-        meta.add(MARK, JsonState.object("note", "Installed by a Gamemaster agent in Too Many Agents.", "agent", agent));
+        meta.add(MARK, JsonState.object("note", "Installed by an agent in Too Many Agents.", "agent", agent));
         return meta.toString().getBytes(StandardCharsets.UTF_8);
     }
 

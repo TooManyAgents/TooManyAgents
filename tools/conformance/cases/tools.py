@@ -7,7 +7,7 @@ import struct
 import threading
 import time
 
-AREA = {'origin': [400, -60, 1000], 'mode': 'gamemaster', 'setup': []}
+AREA = {'origin': [400, -60, 1000], 'mode': 'creative_commands', 'setup': []}
 
 FOREVER = 'while (true) await bot.waitForTicks(5)'
 

@@ -1,6 +1,6 @@
 # Packs
 
-Gamemaster only. A pack changes the game itself for everyone in this world: recipes, loot, advancements, tags, functions, structures, world generation. Write its files in a folder in your working folder, then install it:
+Modder only: your instructions say if you are one. A pack changes the game itself for everyone in this world: recipes, loot, advancements, tags, functions, structures, world generation. Write its files in a folder in your working folder, then install it:
 
 ```js
 const result = await bot.pack.apply('packs/cheap_torches');   // the world's pack cheap_torches
@@ -8,6 +8,8 @@ if (!result.applied) return result.errors;                     // nothing change
 await bot.craft('torch');                                      // this script already sees the new recipes
 return result;
 ```
+
+A pack's functions and scripts can run commands whatever your game mode. Use them for what the pack is meant to do in the game, never to get around your game mode or a ward for yourself: Undo can't reverse what they do. To try a pack without Creative + commands, have `#minecraft:load` run its function as you apply. Outside Creative, craft with what you have, or tell your player what to try.
 
 Other running scripts, your idle script included, keep the old recipes until they start again.
 
@@ -30,7 +32,7 @@ The pack's name is its folder's (or `name`): 1-64 of `a-z 0-9 _ - .`, starting w
 - **Tags** add to the same tag from vanilla and other packs; `"replace": true` replaces them. One entry that doesn't resolve breaks the whole tag for everyone, vanilla's entries included, so write any entry you aren't sure of as `{ "id": "minecraft:x", "required": false }`. That includes anything your pack adds under `reopen`, until the world reopens.
 - **Adding drops** to a vanilla loot table: you can't read vanilla's files, so don't rewrite them. Add a table of your own with a loot modifier in `data/<namespace>/loot_modifiers/<name>.json` (plural: the folder is NeoForge's): `{ "type": "neoforge:add_table", "conditions": [{ "condition": "neoforge:loot_table_id", "loot_table_id": "minecraft:entities/zombie" }], "table": "<namespace>:<your table>" }`, on Minecraft 1.21.1 also listed in `data/neoforge/loot_modifiers/global_loot_modifiers.json` as `{ "replace": false, "entries": ["<namespace>:<name>"] }` (26.3 loads every file in that folder, and refuses that list).
 - **Removing a recipe** (or loot table, advancement): override its id with `{ "neoforge:conditions": [{ "type": "neoforge:false" }] }`.
-- **Functions** are checked only for syntax, so a missing name inside a command fails only when it runs: test with `await bot.command('function <namespace>:<name>')`. Functions in `#minecraft:load` run after every reload, `#minecraft:tick` every tick.
+- **Functions** are checked only for syntax, so a missing name inside a command fails only when it runs: with commands, test with `await bot.command('function <namespace>:<name>')`. Functions in `#minecraft:load` run after every reload, `#minecraft:tick` every tick.
 - **Structures** saved in this world with a structure block override a pack's with the same id: use your own namespace.
 - **A pack that stops the world opening** (a file changed after apply, a pack it needs turned off) is left out as the world opens: put back to its last version that opened, or turned off if none did. You are told, `list()` shows it under `launchErrors`, and the next apply warns once; fix it and apply again.
 - **Other agents' packs**: to change one, `pull` it into a folder, edit and apply that. `disable` turns a pack off without deleting it; `enable` turns it back on. Once the world reopens, what a disabled pack's `reopen` files added is gone for good: items lose its enchantments, its biomes become plains, and its dimensions close (anyone in one lands in the overworld at the same coordinates), except a dimension that names only what the game or other packs still have.

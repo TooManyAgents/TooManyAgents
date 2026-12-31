@@ -2,7 +2,7 @@
 // with a supply chest two blocks north.
 area({
   origin: [1200, -60, 1000],
-  mode: 'gamemaster',
+  mode: 'creative_commands',
   setup: ['fill ~-6 ~ ~-6 ~6 ~4 ~6 minecraft:air'],
 });
 

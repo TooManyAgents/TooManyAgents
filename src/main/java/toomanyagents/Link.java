@@ -407,12 +407,12 @@ public final class Link {
         return row;
     }
 
-    /** A guest's agent state, bounded, with only the behaviors and settings the world knows. */
+    /** A guest's agent state, bounded, with only the behaviors and settings the world knows. Only the host's agents can be modders. */
     static AgentState agentState(JsonObject row) {
         String behavior = JsonState.text(row, "behavior");
         return new AgentState(bounded(row, "projectId", 200), bounded(row, "activity", 64), JsonState.flag(row, "minecraftAccess"),
             row.get("finishedAt").getAsLong(), body(row.get("body")), bounded(row, "threadId", 200), JsonState.flag(row, "active"),
-            BodySettings.mode(JsonState.text(row, "mode")), BodySettings.WORLD_BEHAVIORS.contains(behavior) ? behavior : "stand",
+            BodySettings.mode(JsonState.text(row, "mode")), false, BodySettings.WORLD_BEHAVIORS.contains(behavior) ? behavior : "stand",
             BodySettings.REFLEXES.contains(JsonState.text(row, "reflex")) || JsonState.text(row, "reflex").equals(BodySettings.REFLEXES_OFF) ? JsonState.text(row, "reflex") : "flee",
             JsonState.text(row, "swim").equals("off") ? "off" : "on",
             Station.knownBehaviors(row.get("behaviors")));

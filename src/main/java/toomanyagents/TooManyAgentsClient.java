@@ -456,7 +456,7 @@ public final class TooManyAgentsClient {
         paused = mc.isPaused();
         TooManyAgents.paused = paused;
         TooManyAgents.game.expireQueued();
-        modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(), Compat.gamemaster(mc.player), mc.hasSingleplayerServer());
+        modeCap = mc.player == null || mc.gameMode == null ? null : BodySettings.cap(mc.gameMode.getPlayerMode(), mc.gameMode.getPreviousPlayerMode(), Compat.gamemaster(mc.player));
         if (agents != null) {
             agents.tick();
             agents.ownerCap(modeCap);

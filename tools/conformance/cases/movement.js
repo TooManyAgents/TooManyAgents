@@ -1,8 +1,8 @@
 // Movement: walking, looking, direct controls, vehicles, gliding, sleeping and fishing. The agent starts each case
-// at the origin on grass, in Gamemaster; it compares where moves end, never the way there.
+// at the origin on grass, in Creative + commands; it compares where moves end, never the way there.
 area({
   origin: [400, -60, 2000],
-  mode: 'gamemaster',
+  mode: 'creative_commands',
   setup: ['fill ~-12 ~ ~-12 ~12 ~8 ~12 minecraft:air', 'fill ~-12 ~-1 ~-12 ~12 ~-1 ~12 minecraft:grass_block'],
 });
 

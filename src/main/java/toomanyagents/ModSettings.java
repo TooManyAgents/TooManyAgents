@@ -148,14 +148,13 @@ public final class ModSettings {
         all.add(choice("worldBehavior", Section.WORLD_AGENTS, "Default behavior", "What they do when they aren't busy with something.",
             List.of(new Option("stand", "Stand"), new Option("wander", "Wander"), new Option("follow", "Follow me")), false,
             TooManyAgentsClientSettings::worldBehavior, TooManyAgentsClientSettings::setWorldBehavior));
-        // Modes above the player's own are greyed out; the saved one shows by its name even where it can't be chosen.
+        // Modes above the player's own are greyed out.
         var cap = TooManyAgentsClient.modeCap();
         var modes = new ArrayList<Option>();
         modes.add(new Option("world", "Match world"));
         for (var mode : BodySettings.Mode.values())
-            if (BodySettings.pickable(cap).contains(mode) || mode.id.equals(TooManyAgentsClientSettings.get().worldMode()))
-                modes.add(new Option(mode.id, mode.label, !mode.above(cap), mode.above(cap) ? BodySettings.aboveOwnMode(cap) : ""));
-        all.add(choice("worldMode", Section.WORLD_AGENTS, "Game mode", "Gamemasters can create and load resource and data packs.", modes, true,
+            modes.add(new Option(mode.id, mode.label, !mode.above(cap), mode.above(cap) ? BodySettings.aboveOwnMode(cap) : ""));
+        all.add(choice("worldMode", Section.WORLD_AGENTS, "Game mode", "", modes, true,
             TooManyAgentsClientSettings::worldMode, TooManyAgentsClientSettings::setWorldMode));
         all.add(setting("reflexes", Section.WORLD_AGENTS, "Agent reflexes",
             "Fills in some gaps models are bad at, like treading water and choosing whether it wants to automatically flee or fight when attacked. Turn off to make them rawdog it.",

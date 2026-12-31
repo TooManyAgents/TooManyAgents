@@ -1116,6 +1116,9 @@ public final class AgentChatScreen extends PlainInputScreen {
             this::agentName, this::rename, this::behaviors, this::behaviorsChanged);
         result.name.locked(this::actionWorking).tip(busy);
         result.mode.locked(this::actionWorking).tip(busy);
+        result.modder(new Composer.Control("Modder").label(() -> draft() || modder() ? "Modder" : "Not a modder")
+            .color(() -> modder() ? Composer.SOFT : Composer.DIM).tip(() -> MODDER_TIP)
+            .shown(this::modderShown).locked(() -> !identityEditable()).toggle(this::modder, this::toggleModder));
         result.focus(this::composerFocused);
         result.typeKey(() -> sideTyping() ? "S" : null);
         // Over the world there is no column to open, and nothing to edit there but a draft's inline identity.
@@ -1266,6 +1269,26 @@ public final class AgentChatScreen extends PlainInputScreen {
         if (draft()) { creationSettings.addProperty("keepGoing", on); return; }
         var changes = new JsonObject();
         changes.addProperty("keepGoing", on);
+        saveIdentity(changes);
+    }
+
+    private static final String MODDER_TIP = "Can add datapacks and KubeJS scripts (if installed) to change the game: new blocks, entities, world gen, etc. Not needed for resource packs. Be aware, mods can run commands even if the agent itself can't.";
+
+    /** Only the host's agents can be modders, as packs go into the world's own folder. */
+    private boolean modderShown() {
+        return worldAgent() && minecraft.hasSingleplayerServer() && activeAgent();
+    }
+
+    /** Whether this world agent is a modder; a new one never starts as one. */
+    private boolean modder() {
+        return AgentModels.flag(draft() ? creationSettings : AgentModels.object(state, "settings"), "modder");
+    }
+
+    private void toggleModder() {
+        boolean on = !modder();
+        if (draft()) { creationSettings.addProperty("modder", on); return; }
+        var changes = new JsonObject();
+        changes.addProperty("modder", on);
         saveIdentity(changes);
     }
 

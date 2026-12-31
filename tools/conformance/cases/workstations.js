@@ -2,7 +2,7 @@
 // inventory, takes what it needs from a supply chest two blocks north, and works a station block three blocks south.
 area({
   origin: [800, -60, 1000],
-  mode: 'gamemaster',
+  mode: 'creative_commands',
   setup: ['fill ~-6 ~ ~-6 ~6 ~4 ~6 minecraft:air', 'kill @e[type=villager,distance=..16]'],
 });
 

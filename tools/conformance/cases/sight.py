@@ -10,7 +10,7 @@ import time
 
 # A slot of its own per run, 128 blocks apart. The origin is on the flat world's grass, at the tunnel's mouth.
 SLOT = int(time.time() // 60) % 32
-AREA = {'origin': [3000 + 128 * SLOT, -60, 3000], 'mode': 'gamemaster',
+AREA = {'origin': [3000 + 128 * SLOT, -60, 3000], 'mode': 'creative_commands',
         'setup': ['difficulty peaceful', 'ride {agent} dismount']}
 
 
@@ -127,7 +127,7 @@ def place(t, x, y, z, yaw=-90):
 
 
 def build(t):
-    mode(t, 'gamemaster')
+    mode(t, 'creative_commands')
     t.command(f'kill @e[tag=sight,x={t.origin[0]},y={t.origin[1]},z={t.origin[2]},distance=..80]')
     for command in FIXTURE:
         t.command(command)
@@ -166,7 +166,7 @@ def creative(t):
     try:
         return look(t)
     finally:
-        mode(t, 'gamemaster')
+        mode(t, 'creative_commands')
         place(t, -40, 0, 0)
 
 

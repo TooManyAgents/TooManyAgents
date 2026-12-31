@@ -19,7 +19,7 @@ import {
 } from "./protocol.js";
 
 // The UI sends character choices alongside BB choices; keep that translation out of Java.
-const characterFields = new Set(["name", "mob", "mode", "behavior", "reflex", "swim", "behaviors", "idleScript", "keepGoing"]);
+const characterFields = new Set(["name", "mob", "mode", "behavior", "reflex", "swim", "behaviors", "idleScript", "keepGoing", "modder"]);
 
 /** BB's permission modes, least access first. */
 const PERMISSION_MODES = ["accept-edits", "auto", "full"] as const;
@@ -426,7 +426,7 @@ export function minecraftAgents(
       // Compared with what Java kept, which can differ from the request; a lost notice doesn't undo the change.
       // It reaches a working agent mid-turn: its body has already changed. The change is done without waiting for BB to deliver it.
       if (agent.minecraftAccess && !self)
-        void quietNotice(agent, changes(agent.settings, (await get(live, agent.agentId)).settings))
+        void quietNotice(agent, changes(agent.settings, (await get(live, agent.agentId)).settings, live.minecraft))
           .catch((error) => bb.log.warn(`Could not tell agent ${agent.agentId} about its changes: ${describe(error)}`));
     }
     if (Object.keys(patch).length) {

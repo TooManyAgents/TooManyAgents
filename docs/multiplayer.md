@@ -64,7 +64,7 @@ This file exists only on dedicated servers and has two settings:
 | Feature | Dedicated server | Open to LAN / tunnel host |
 | --- | --- | --- |
 | World rules | Changed with `/gamerule` only (read-only in Mod Settings UI) | Host changes them in Mod Settings (or `/gamerule` with cheats on); guests see them read-only |
-| Gamemaster mode (data packs & KubeJS) | Unavailable to everyone, including operators | Host only, with cheats enabled |
+| Modder agents (data packs & KubeJS) | Unavailable to everyone, including operators | Host only |
 | Agent camera | Off until `downloadMinecraftClient = true` | Uses the host's own game assets automatically |
 | Live screen relay | `relayLiveScreens` in `too_many_agents-server.toml` (default `OFF`) | Uses the host's **Enable screen sharing** and **Sharing quality** settings |
 | Moved / copied world prompt | Never prompted (`world.json` defines identity) | Prompts the host to choose Moved original or Separate copy |
@@ -108,14 +108,14 @@ A player's own Minecraft game mode and operator status cap what modes their worl
 - **Non-operators:** capped at their own game mode (`Adventure` → Adventure, `Survival` → Survival, `Creative` → Creative). Spectators keep the cap from their previous mode.
   - Because **Survival (invulnerable)** ranks above Survival, non-operator Survival players cannot select it.
 - **Operators (permission level 2+):** can select up to **Creative + commands**, regardless of their own game mode.
-- **Gamemaster:** available **only** to the host player in a singleplayer or LAN world with cheats enabled. Neither guests nor dedicated server operators can use Gamemaster mode.
+- **Modder:** a toggle beside the game mode, in any mode. Available **only** to the host player in a singleplayer or LAN world, with or without cheats. Neither guests nor dedicated server operators can make an agent a Modder.
 
 > **Warning for server operators:** A **Creative + commands** agent executes commands **as its owner, with the owner's full permission level**. There is no command blocklist — a level-4 operator's agent can run `/op`, `/ban`, `/stop`, and any other server command.
 
 ### Packs and KubeJS
 
 - **Resource packs:** any world agent (host or guest) can apply resource packs. They install only into that player's local `resourcepacks/` folder — other players and the server camera never see them.
-- **Data packs and KubeJS:** Gamemaster only (LAN/singleplayer host with cheats). Data packs write to `<world>/datapacks/` and reload for everyone in the world. KubeJS changes write to the host's `kubejs/` folder; custom blocks or items require matching scripts and assets on every client and a restart.
+- **Data packs and KubeJS:** Modder agents only (LAN/singleplayer host). Functions and KubeJS scripts in a pack can run commands whatever the agent's game mode, and Guardian Wards don't stop them. Data packs write to `<world>/datapacks/` and reload for everyone in the world. KubeJS changes write to the host's `kubejs/` folder; custom blocks or items require matching scripts and assets on every client and a restart.
 
 ### Guardian Wards
 

@@ -6,7 +6,7 @@ The events its script heard count as exercised with t.exercised."""
 import threading
 import time
 
-AREA = {'origin': [1400, -60, 2000], 'mode': 'gamemaster',
+AREA = {'origin': [1400, -60, 2000], 'mode': 'creative_commands',
         'setup': ['ride {agent} dismount', 'kill @e[tag=conf]', 'fill ~-4 ~ ~-4 ~6 ~4 ~4 minecraft:air', 'tp @p ~1.5 ~ ~ -90 30']}
 
 # Item components became SNBT in 1.21.5.

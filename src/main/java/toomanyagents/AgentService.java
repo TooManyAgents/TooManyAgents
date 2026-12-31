@@ -269,7 +269,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(agent.settings.has("behavior")) try { BodySettings.behavior(text(agent.settings,"behavior")); }
             catch(IllegalArgumentException obsolete) { agent.settings.remove("behavior"); }
         if(agent.settings.has("mode")) try { BodySettings.mode(text(agent.settings,"mode")); }
-            catch(IllegalArgumentException obsolete) { agent.settings.remove("mode"); }
+            catch(IllegalArgumentException obsolete) { agent.settings.addProperty("mode",BodySettings.Mode.SURVIVAL.id); }
         agent.projectId=text(row,"projectId"); agent.threadId=text(row,"threadId");
         agent.bodyState=BodyState.valueOf(text(row,"bodyState").toUpperCase(Locale.ROOT));
         // An agent whose mob no longer exists becomes a Claude. Minecraft drops the old body, so it is lost.
@@ -349,11 +349,13 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(!TooManyAgentsClientSettings.get().reflexes()) return BodySettings.REFLEXES_OFF;
         return text(agent.settings,"swim").equals("off") ? "off" : "on";
     }
-    /** An agent's settings as its player and BB see them: with the game mode it plays with now and the reflexes it has. */
+    /** An agent's settings as its player and BB see them: with the game mode it plays with now, the reflexes it has and whether it is a modder here. */
     private JsonObject shown(Agent agent) {
         if(!agent.settings.has("mode")) return agent.settings;
         var shown=agent.settings.deepCopy();
         shown.addProperty("mode",mode(agent,modeCap).id);
+        // One made a modder while hosting isn't one while the same world is joined.
+        if(game.get().joined()) shown.remove("modder");
         shown.addProperty("reflex",reflex(agent));
         shown.addProperty("swim",swim(agent));
         return shown;
@@ -568,7 +570,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             boolean active = connected && ownsConnection(agent) && (flag(agent.remote,"hasPendingInteraction")
                 || Set.of("active","pending","starting","stopping").contains(text(agent.remote,"status")));
             result.put(agent.id,new GameAccess.AgentState(agent.projectId,activity,minecraftAccess(agent),finishedAt(agent),
-                agent.body,agent.threadId,active,BodySettings.mode(agent.settings),
+                agent.body,agent.threadId,active,BodySettings.mode(agent.settings),flag(agent.settings,"modder"),
                 agent.settings.has("behavior") ? text(agent.settings,"behavior") : "stand",
                 reflex(agent),swim(agent),obj(agent.settings,"behaviors").deepCopy()));
         }
@@ -870,9 +872,10 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         var parent=stationId.isBlank() ? agentForThread(text(obj(request,"draft"),"parentThreadId")) : null;
         var settings=parent!=null ? BodySettings.copy(parent.settings) : new JsonObject();
         settings.remove("name");
-        // An idle script lives in its agent's own working folder, and Keep going mode is the player's choice, not the parent's.
+        // An idle script lives in its agent's own working folder, and Keep going mode and Modder are the player's choice, not the parent's.
         settings.remove("idleScript");
         settings.remove("keepGoing");
+        settings.remove("modder");
         // A stationed agent's own behaviors fill the states its station leaves unset.
         TooManyAgentsClientSettings.get().addSpawnDefaults(settings);
         for(var entry:BodySettings.copy(obj(request,"settings")).entrySet()) settings.add(entry.getKey(),entry.getValue());
@@ -883,10 +886,16 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         if(world) {
             var mode=BodySettings.mode(text(settings,"mode"));
             var cap=modeCap;
-            // A mode asked for above the player's cap is refused; a default or a parent's plays lowered to it, as theirs does.
-            if(mode.above(cap) && obj(request,"settings").has("mode")) return failed(BodySettings.aboveCap(cap));
             var callerMode=caller==null ? null : mode(caller,cap);
-            if(mode.atMost(cap).above(callerMode)) return failed("An agent can't get a game mode above its caller's ("+callerMode.label+").");
+            // A mode asked for above the player's cap or the caller's is refused. A default or a parent's is lowered to the
+            // caller's, and plays lowered to the cap, as theirs does.
+            if(!obj(request,"settings").has("mode")) settings.addProperty("mode",mode.atMost(caller==null ? null : BodySettings.mode(caller.settings)).id);
+            else if(mode.above(cap)) return failed(BodySettings.aboveCap(cap));
+            else if(mode.above(callerMode)) return failed("An agent can't get a game mode above its caller's ("+callerMode.label+").");
+            if(flag(settings,"modder")) {
+                if(game.get().joined()) return failed(BodySettings.MODDERS_ARE_THE_HOSTS);
+                if(caller!=null && !flag(caller.settings,"modder")) return failed("You aren't a Modder, so you can't make another agent one.");
+            }
         }
         synchronized(this) {
             if(!currentSession(session)) return failed("world_session_changed");
@@ -963,6 +972,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         // Settings sent back as shown carry the mode the agent plays with, which leaves what was chosen as it is.
         if(physical.has("mode") && BodySettings.mode(text(physical,"mode"))==mode(agent,cap)) physical.remove("mode");
         if(physical.has("mode") && BodySettings.mode(text(physical,"mode")).above(cap)) return failed(BodySettings.aboveCap(cap));
+        if(flag(physical,"modder") && game.get().joined()) return failed(BodySettings.MODDERS_ARE_THE_HOSTS);
         // Only name, mob and mode need the body. The rest are the record's alone, saved while the body is dead, far away or put away.
         if(List.of("name","mob","mode").stream().noneMatch(physical::has)) {
             synchronized(this) { requireCurrent(agent,session); for(var entry:physical.entrySet()) agent.settings.add(entry.getKey(),entry.getValue()); }
@@ -1470,7 +1480,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 case "swim" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.SWIM.contains(value.getAsString());
                 case "behaviors" -> value.isJsonObject();
                 case "idleScript" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && BodySettings.idleScript(value.getAsString()) != null;
-                case "keepGoing" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean();
+                case "keepGoing", "modder" -> value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean();
                 default -> false;
             };
             if(!valid) throw new IllegalArgumentException("Invalid character setting: "+entry.getKey());

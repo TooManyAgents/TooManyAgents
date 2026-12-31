@@ -39,7 +39,7 @@ generates the tma-scripting skill, and the tools and options in `bb-plugin/surfa
 An area is one file in `cases/`, with its own arena: `NAME.js` for script cases, `NAME.py` for tool cases.
 
 ```js
-area({ origin: [200, -60, 0], mode: 'gamemaster', setup: ['fill ~-6 ~ ~-6 ~6 ~4 ~6 minecraft:air'] });
+area({ origin: [200, -60, 0], mode: 'creative_commands', setup: ['fill ~-6 ~ ~-6 ~6 ~4 ~6 minecraft:air'] });
 
 test('blockAt reads a block and its state', ['bot.blockAt', 'Block.name', 'Block.position', 'Block.getProperties'],
   { setup: ['setblock ~2 ~ ~ minecraft:oak_stairs[facing=east,half=top]'] }, async t => {

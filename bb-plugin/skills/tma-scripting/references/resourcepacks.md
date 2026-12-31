@@ -1,6 +1,6 @@
 # Resource packs and assets
 
-Any mode. A resource pack changes how the game of the player who spawned you looks and sounds (textures, models, sounds, language) in every world they play, until it is disabled, and never anyone else's game. It doesn't change the world: for that, Gamemaster has [packs.md](packs.md).
+Any mode. A resource pack changes how the game of the player who spawned you looks and sounds (textures, models, sounds, language) in every world they play, until it is disabled, and never anyone else's game. It doesn't change the world: for that, a Modder has [packs.md](packs.md).
 
 Start from what the game has now, edit, and install your own folder:
 

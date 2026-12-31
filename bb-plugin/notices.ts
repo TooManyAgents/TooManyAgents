@@ -6,9 +6,11 @@ const modes: Record<string, string> = {
   survival_invulnerable: "Survival (invulnerable) - Survival, but you can't be hurt and don't get hungry",
   creative: "Creative - you can't be hurt, can fly, and can take any item",
   creative_commands: "Creative + commands - Creative, and you can run commands",
-  gamemaster: "Gamemaster - Creative + commands, and you can change the game itself with packs",
 };
 const mode = (settings: ObjectValue) => modes[String(settings.mode ?? "survival")] ?? String(settings.mode);
+/** What being a Modder lets it do, whatever its game mode; "" when it isn't one. */
+const modder = (settings: ObjectValue, minecraft?: Minecraft) => settings.modder !== true ? ""
+  : `You are a Modder: you can change the game itself with packs.${minecraft?.kubejs ? ` KubeJS ${minecraft.kubejs} is installed.` : ""}`;
 /** minecraft:glow_squid reads as "a glow squid". */
 function mob(settings: ObjectValue) {
   const name = String(settings.mob ?? "").replace(/^.*:/, "").replaceAll("_", " ");
@@ -41,25 +43,25 @@ function playing(settings: ObjectValue, spawner = "the player who spawned you", 
 }
 
 /** The game the world runs in: its version, and what packs written for it say. */
-function game(minecraft: Minecraft, settings: ObjectValue) {
+function game(minecraft: Minecraft) {
   const meta = JSON.stringify({ pack: { ...minecraft.resourcePack, description: "..." } });
-  const kubejs = minecraft.kubejs && settings.mode === "gamemaster" ? ` KubeJS ${minecraft.kubejs} is installed.` : "";
-  return `This world runs Minecraft ${minecraft.version}: a resource pack's pack.mcmeta is ${meta}.${kubejs}`;
+  return `This world runs Minecraft ${minecraft.version}: a resource pack's pack.mcmeta is ${meta}.`;
 }
 
 /** Who a world agent is, at the top of its instructions. player is who spawned it. */
 export function intro(agent: Agent, player: string, rules?: Record<string, unknown>, minecraft?: Minecraft) {
   const spawner = player || "the player who spawned you";
-  return `You are playing Minecraft by controlling a character (${mob(agent.settings)} mob) in the world. ${player ? `${player} spawned you in and your name is ${agent.name}.` : `Your name is ${agent.name}.`} Your game mode is ${mode(agent.settings)}. The mob is only your body: it says nothing about who you are or how you talk.${minecraft ? ` ${game(minecraft, agent.settings)}` : ""}\n\n${playing(agent.settings, spawner, rules)}`;
+  return `You are playing Minecraft by controlling a character (${mob(agent.settings)} mob) in the world. ${player ? `${player} spawned you in and your name is ${agent.name}.` : `Your name is ${agent.name}.`} Your game mode is ${mode(agent.settings)}. ${modder(agent.settings, minecraft) && `${modder(agent.settings, minecraft)} `}The mob is only your body: it says nothing about who you are or how you talk.${minecraft ? ` ${game(minecraft)}` : ""}\n\n${playing(agent.settings, spawner, rules)}`;
 }
 
-/** What someone else changed about a world agent: its name, mob or game mode, or that they turned its idle script off. */
-export function changes(before: ObjectValue, after: ObjectValue) {
+/** What someone else changed about a world agent: its name, mob or game mode, whether it is a Modder, or that they turned its idle script off. */
+export function changes(before: ObjectValue, after: ObjectValue, minecraft?: Minecraft) {
   const changed = (key: string) => after[key] != null && after[key] !== before[key];
   return [
     ...(changed("name") ? [`Your name was changed to ${after.name}.`] : []),
     ...(changed("mob") ? [`Your character's body is now ${mob(after)} mob. Only how you look and move changed, not who you are or how you talk.`] : []),
     ...(changed("mode") ? [`Your game mode was changed to ${mode(after)}.\n\n${playing(after)}`] : []),
+    ...((before.modder === true) !== (after.modder === true) ? [modder(after, minecraft) || "You are no longer a Modder, so you can't change the game itself with packs."] : []),
     ...(before.idleScript && !after.idleScript ? [`The player stopped your idle script ${before.idleScript} and turned it off. It stays off unless you set it again with minecraft_idle (file: ${before.idleScript}).`] : []),
   ];
 }
@@ -111,8 +113,8 @@ export function explain(message: string) {
   if (message === "entity_is_not_your_agent")
     return "entity_is_not_your_agent: that character isn't yours; it may be another player's agent. Act only as your own character.";
   if (message === "not_your_agent") return "not_your_agent: that agent belongs to another player. You can only act on agents spawned by the same player as you.";
-  if (message === "gamemaster_required")
-    return "gamemaster_required: changing the game with packs needs Gamemaster mode, which only the player hosting the world can give their own agents, with cheats on.";
+  if (message === "modder_required")
+    return "modder_required: only a Modder can change the game with packs. The player hosting the world can make their own agents one, under the game mode beside your chat.";
   if (message.endsWith("the outcome is unknown.")) return `${message} Check the world before acting again; never just repeat it.`;
   return message;
 }

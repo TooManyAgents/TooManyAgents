@@ -215,7 +215,7 @@ final class Composer {
             .label(() -> BodySettings.mode(behaviors.get().mode).label)
             .options(() -> {
                 var cap = toomanyagents.TooManyAgentsClient.modeCap();
-                return BodySettings.pickable(cap).stream().map(m -> {
+                return java.util.Arrays.stream(BodySettings.Mode.values()).map(m -> {
                     boolean current = m.id.equals(behaviors.get().mode);
                     return m.above(cap) ? Option.disabled(m.id, m.label, current, BodySettings.aboveOwnMode(cap)) : new Option(m.id, m.label, 0, false, current);
                 }).toList();
@@ -234,14 +234,15 @@ final class Composer {
     void detailsShown(BooleanSupplier shown) { detailsShown = shown; }
 
     private Control stop;
-    // Clicked rows under the game mode: archive and its undo.
-    private Control archive = new Control("Archive").shown(() -> false), undo = new Control("Undo").shown(() -> false);
+    // Clicked rows under the game mode: whether it is a modder, archive and its undo.
+    private Control modder = new Control("Modder").shown(() -> false), archive = new Control("Archive").shown(() -> false), undo = new Control("Undo").shown(() -> false);
     private static final String ENTER = "\u21B5";
 
     /** Sits where Enter's hint does, shown while there is nothing to send. */
     void stop(Control control) { stop = control; }
     void undo(Control control) { undo = control; }
     void archive(Control control) { archive = control; }
+    void modder(Control control) { modder = control; }
 
     private Runnable send = () -> {};
 
@@ -381,7 +382,8 @@ final class Composer {
 
     /** Scrolling over a setting steps through it without opening the list. */
     private void step(Control control, int direction) {
-        if (!usable(control)) return;
+        // Making an agent a modder takes a click.
+        if (!usable(control) || control == modder) return;
         if (!control.list()) { if (control.on != null) control.action.run(); return; }
         var options = control.options.get();
         int next = nextChoice(options, currentChoice(options), direction);
@@ -673,7 +675,7 @@ final class Composer {
             if (focused() && !busy()) hits.stream().filter(hit -> hit.control() != null && keyable(hit.control()) && hit.contains(mouseX, mouseY)).findFirst()
                 .ifPresent(hit -> KeyBadge.tooltip(graphics, tipName(hit.control()), hit.control().letter, mouseX, mouseY, widest, screenBottom + 2));
             hits.stream().filter(hit -> hit.control() != null && !hit.control().tip.get().isEmpty() && hit.contains(mouseX, mouseY)).findFirst()
-                .ifPresent(hit -> graphics.setTooltipForNextFrame(font, Component.literal(hit.control().tip.get()), mouseX, mouseY));
+                .ifPresent(hit -> graphics.setTooltipForNextFrame(font, font.split(Component.literal(hit.control().tip.get()), 220), mouseX, mouseY));
             return;
         }
         // Anything the host draws later can't fall through the open panel.
@@ -695,7 +697,7 @@ final class Composer {
     String stationName() { return behaviors.get().station ? behaviors.get().stationName : ""; }
 
     /**
-     * Who the agent is, as rows between x and x1 from y: [N] name, [B] face and mob, [V] behaviors, [C] game mode, then Archive and Undo.
+     * Who the agent is, as rows between x and x1 from y: [N] name, [B] face and mob, [V] behaviors, [C] game mode, then whether it is a modder, Archive and Undo.
      * Only rows wholly between clipTop and clipBottom take clicks. Returns where the rows end.
      */
     int details(GuiGraphicsExtractor graphics, int x, int y, int x1, int clipTop, int clipBottom, int mouseX, int mouseY) {
@@ -729,6 +731,7 @@ final class Composer {
             graphics.text(font, Draw.ellipsis(mode.label.get(), x1 - at), at, y + 1, SOFT, false);
             y = next;
         }
+        y = clickedRow(graphics, modder, MODDER, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
         y = clickedRow(graphics, archive, InventoryAgentSidebar.ARCHIVE, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
         return clickedRow(graphics, undo, UNDO, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
     }
@@ -756,16 +759,20 @@ final class Composer {
         boolean world = behaviors.get().world;
         for (var row : behaviors.get().rows()) rows.add(world ? new String[] {"Behavior", row[1]} : row);
         int behaviorRows = rows.size();
-        if (mode.shown.getAsBoolean()) rows.add(new String[] {"Mode", mode.label.get()});
+        // Each on a line of its own, a modder's with a box to tick.
+        var settings = new ArrayList<Control>();
+        if (mode.shown.getAsBoolean()) { settings.add(mode); rows.add(new String[] {"Mode", mode.label.get()}); }
+        if (modder.shown.getAsBoolean()) { settings.add(modder); rows.add(new String[] {modder.label.get(), ""}); }
         int labels = rows.stream().mapToInt(row -> font.width(row[0])).max().orElse(0) + 8, values = rows.stream().mapToInt(row -> font.width(row[1])).max().orElse(0);
         // In a narrow chat the name keeps some room.
         int at = Math.max(x + 44, Math.min(x + 116, x1 - labels - values));
-        // Space between the two shows they are separate buttons, unlike a project agent's behaviors, which open together.
-        int gap = rows.size() > behaviorRows ? step / 2 : 0, top = y + (3 * step - rows.size() * step - gap) / 2, modeY = top + behaviorRows * step + gap;
+        int top = y + (3 - rows.size()) * step / 2;
         part(graphics, behavior, at, top, Math.min(x1, at + labels + values), top + behaviorRows * step, behaviorsOpen, mouseX, mouseY);
-        if (rows.size() > behaviorRows) part(graphics, mode, at, modeY, Math.min(x1, at + labels + values), modeY + step, open == mode, mouseX, mouseY);
         for (int i = 0; i < rows.size(); i++) {
-            int rowY = (i < behaviorRows ? top + i * step : modeY) + (step - 8) / 2;
+            int rowTop = top + i * step, rowY = rowTop + (step - 8) / 2;
+            var setting = i < behaviorRows ? null : settings.get(i - behaviorRows);
+            if (setting != null) part(graphics, setting, at, rowTop, Math.min(x1, at + labels + (setting == modder ? 6 : values)), rowTop + step, open == setting, mouseX, mouseY);
+            if (setting == modder) checkbox(graphics, at + labels, rowY + 1, modder.on.getAsBoolean(), modder.on.getAsBoolean() ? WHITE : MUTED);
             graphics.text(font, rows.get(i)[0], at, rowY, DIM, false);
             graphics.text(font, Draw.ellipsis(font, rows.get(i)[1], x1 - at - labels), at + labels, rowY, WHITE, false);
         }
@@ -802,6 +809,7 @@ final class Composer {
         return next;
     }
 
+    private static final String[] MODDER = {"#.#....", "###....", ".###...", "..###..", "...###.", "....###", ".....##"};
     private static final String[] UNDO = {"..#....", ".##....", "######.", ".##...#", "..#...#", "......#", "..####."};
 
     /** A locked control with a tip still shows it on hover, though a click does nothing. */
@@ -822,7 +830,7 @@ final class Composer {
         return y1 + 4;
     }
 
-    /** For hosts without details: [B] face  [N] name  [V] behaviors  [C] game mode on one line above the message. */
+    /** For hosts without details: [B] face  [N] name  [V] behaviors  [C] game mode  and whether it is a modder, on one line above the message. */
     private void identityLine(GuiGraphicsExtractor graphics, int x, int y, int x1, int mouseX, int mouseY) {
         int key = 3;
         // B: the face, its badge left of where the message's text starts.
@@ -835,19 +843,21 @@ final class Composer {
         AgentPortraits.render(graphics, mob.markValue.get(), x, y - 1, 10);
         x += w + 8;
         int at;
+        // The game mode and modder keep their room at the end. The game mode's hidden badge goes before it, as in the settings row.
+        int modeLead = gapBefore(mode) - 6, modderLead = gapBefore(modder);
+        int extrasWidth = (mode.shown.getAsBoolean() ? modeLead + chipWidth(mode) + 10 : 0) + (modder.shown.getAsBoolean() ? modderLead + chipWidth(modder) : 0);
         // N: the name, edited in place.
+        int nameX1 = Math.max(x + KeyBadge.width("N") + key + 30, x1 - extrasWidth - KeyBadge.width("V") - key - 24);
         String shownName = editingName ? nameDraft : nameValue.get();
-        w = KeyBadge.width("N") + key + Math.max(font.width(shownName), editingName ? 30 : 0);
+        w = Math.min(nameX1 - x, KeyBadge.width("N") + key + Math.max(font.width(shownName), editingName ? 30 : 0));
         if (within(mouseX, mouseY, x - 2, y - 1, x + w + 2, y + 10) && !editingName && usable(name)) graphics.fill(x - 2, y - 1, x + w + 2, y + 10, 0x70000000);
         hits.add(new Hit(x - 2, y - 1, x + w + 2, y + 10, () -> press(name), name));
         at = x;
         at += badge(graphics, "N", at, y - 1) + key;
-        nameText(graphics, at, y, x1, true);
+        nameText(graphics, at, y, nameX1, true);
         x += w + 8;
         // V: behaviors, a world agent's as a phrase and any other's as each state's icon and word.
         var b = behaviors.get();
-        // The game mode's hidden badge goes before it, as in the settings row.
-        int modeLead = gapBefore(mode) - 6, extrasWidth = mode.shown.getAsBoolean() ? modeLead + chipWidth(mode) + 10 : 0;
         int room = Math.max(0, x1 - extrasWidth - x - 16);
         List<String> words = b.world || b.station ? List.of(b.summary()) : b.verbs();
         boolean icons = words.size() == STATE_ICONS.length;
@@ -871,8 +881,10 @@ final class Composer {
             graphics.text(font, word, at, y + 1, MUTED, true);
             at += font.width(word);
         }
-        // C: a world agent's game mode.
-        if (mode.shown.getAsBoolean()) chip(graphics, mode, x + w + 10 + modeLead, y, mouseX, mouseY);
+        // C: a world agent's game mode, then whether it is a modder.
+        at = x + w + 10 + modeLead;
+        if (mode.shown.getAsBoolean()) at = chip(graphics, mode, at, y, mouseX, mouseY) + modderLead;
+        if (modder.shown.getAsBoolean()) chip(graphics, modder, at, y, mouseX, mouseY);
     }
 
     /** Idle, working and wanting you, as the faces show them: a still frame, a frame with its light running, a call. */
@@ -987,20 +999,25 @@ final class Composer {
             Draw.project(graphics, 0xFF000000 | Integer.parseInt(control.markValue.get().isBlank() ? "808080" : control.markValue.get(), 16), at, y + 2);
             at += 9;
         } else if (control.on != null) {
-            // A box, unlike the project's solid mark: hollow and dimmed with its label when off, with a filled centre when on.
+            // Unlike the project's solid mark. Its label dims with it when off.
             boolean on = control.on.getAsBoolean();
             if (!on) color = MUTED;
-            graphics.fill(at, y + 2, at + 6, y + 3, color);
-            graphics.fill(at, y + 7, at + 6, y + 8, color);
-            graphics.fill(at, y + 3, at + 1, y + 7, color);
-            graphics.fill(at + 5, y + 3, at + 6, y + 7, color);
-            if (on) graphics.fill(at + 2, y + 4, at + 4, y + 6, color);
+            checkbox(graphics, at, y + 2, on, color);
             at += 9;
         }
         if (control.mark == Mark.PROVIDER && ProviderIcon.hasOwn(control.markValue.get())) ProviderIcon.render(graphics, control.markValue.get(), at, y + 1);
         else graphics.text(font, chipLabel(control), at, y + 1, usable || control.locked.getAsBoolean() ? color : DIM, true);
         if (control == corner) Draw.pattern(graphics, UP, x1 - UP.length, y + 1, 1, usable ? color : DIM);
         return x1;
+    }
+
+    /** A switch's box, six pixels across: hollow when off, with a filled centre when on. */
+    private static void checkbox(GuiGraphicsExtractor graphics, int x, int y, boolean on, int color) {
+        graphics.fill(x, y, x + 6, y + 1, color);
+        graphics.fill(x, y + 5, x + 6, y + 6, color);
+        graphics.fill(x, y + 1, x + 1, y + 5, color);
+        graphics.fill(x + 5, y + 1, x + 6, y + 5, color);
+        if (on) graphics.fill(x + 2, y + 2, x + 4, y + 4, color);
     }
 
     /** A details control's list drops below its row; the settings' lists rise above the message. */
@@ -1123,7 +1140,7 @@ final class Composer {
             graphics.fill(x1 - 3, top, x1 - 2, top + thumb, 0x80FFFFFF);
         }
         graphics.pose().popMatrix();
-        if (reason != null && !reason.isEmpty()) graphics.setTooltipForNextFrame(font, Component.literal(reason), mouseX, mouseY);
+        if (reason != null && !reason.isEmpty()) graphics.setTooltipForNextFrame(font, font.split(Component.literal(reason), 220), mouseX, mouseY);
     }
 
     private void behaviorPanel(GuiGraphicsExtractor graphics, int widest, int mouseX, int mouseY) {

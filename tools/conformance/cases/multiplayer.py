@@ -28,7 +28,7 @@ from conformance import ScriptFailed, parse
 from game_client import GameClient
 from launcher import client as dev_client
 
-AREA = {'origin': [200, -60, 3000], 'mode': 'gamemaster',
+AREA = {'origin': [200, -60, 3000], 'mode': 'creative_commands',
         'setup': ['ride {agent} dismount', 'kill @e[tag=conf,distance=..30]', 'kill @e[type=minecraft:item,distance=..30]',
                   'fill ~-8 ~ ~-8 ~12 ~4 ~8 minecraft:air', 'fill ~-8 ~-1 ~-8 ~12 ~-1 ~8 minecraft:grass_block']}
 PORT = 25599

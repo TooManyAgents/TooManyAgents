@@ -1,8 +1,8 @@
 // Entities: what the agent reads of creatures and objects around it, and what it does to them. The agent stands at the
-// origin on grass, in Gamemaster (so it can't be hurt). Everything summoned is tagged conf; each case clears them first.
+// origin on grass, in Creative + commands (so it can't be hurt). Everything summoned is tagged conf; each case clears them first.
 area({
   origin: [200, -60, 2000],
-  mode: 'gamemaster',
+  mode: 'creative_commands',
   setup: ['difficulty peaceful', 'fill ~-8 ~ ~-8 ~8 ~5 ~8 minecraft:air', 'fill ~-8 ~-1 ~-8 ~8 ~-1 ~8 minecraft:grass_block'],
 });
 

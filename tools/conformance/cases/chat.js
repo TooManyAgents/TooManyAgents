@@ -1,10 +1,10 @@
 // Chat, messages and what the game displays: scoreboards, teams, boss bars, books. The agent stands at the origin,
-// in Gamemaster, so it can run commands; the game's own answers to them are the oracles.
+// in Creative + commands, so it can run commands; the game's own answers to them are the oracles.
 // Peaceful again after the wither's case: the wither stays until its oracle has run.
 const resetDisplays = ['difficulty peaceful', 'scoreboard objectives remove confc', 'team remove confred', 'kill @e[tag=conf]'];
 area({
   origin: [600, -60, 2000],
-  mode: 'gamemaster',
+  mode: 'creative_commands',
   setup: ['fill ~-6 ~ ~-6 ~6 ~4 ~6 minecraft:air', ...resetDisplays],
 });
 

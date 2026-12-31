@@ -1,10 +1,10 @@
 // The world around the agent: game state, time, weather, the registry, searches, views, stations and what it hears.
-// The agent stands at the origin, on the flat world's grass, as a Gamemaster, so a case can run a command when the
+// The agent stands at the origin, on the flat world's grass, in Creative + commands, so a case can run a command when the
 // world must change while it watches. A command's own result is the game's word, so it serves as a check mid-case.
 // Every case starts from a clear arena with the agent at its centre.
 const reset = ['fill ~-12 ~ ~-12 ~12 ~6 ~12 minecraft:air', 'fill ~-12 ~-1 ~-12 ~12 ~-1 ~12 minecraft:grass_block',
   'kill @e[type=minecraft:armor_stand,distance=..16]', 'tp {agent} ~ ~ ~ 0 0'];
-area({ origin: [400, -60, 0], mode: 'gamemaster', setup: reset });
+area({ origin: [400, -60, 0], mode: 'creative_commands', setup: reset });
 
 // Whether a command succeeded, as the game says.
 const passes = async command => (await bot.command(command)).results[0]?.success === true;

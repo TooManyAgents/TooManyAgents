@@ -82,7 +82,7 @@ class Game:
                 return row['id']
         print(f'Spawning the {AGENT} agent (one short model turn gives it a BB thread)...', flush=True)
         created = self.http.request('/v1/agents/spawn', {
-            'name': AGENT, 'mob': 'minecraft:zombie', 'mode': 'gamemaster', 'providerId': 'claude-code',
+            'name': AGENT, 'mob': 'minecraft:zombie', 'mode': 'creative_commands', 'modder': True, 'providerId': 'claude-code',
             'model': 'claude-sonnet-5-5', 'reasoningLevel': 'medium',
             'initialTask': 'Reply with the single word ok. Do not use any tools.'})
         for _ in range(90):
@@ -156,8 +156,8 @@ class Area:
         game, uuid = self.game, self.agent_uuid()
         game.install_structures()
         game.command(f'forceload add {x - REACH} {z - REACH} {x + REACH} {z + REACH}')
-        mode = self.options.get('mode', 'gamemaster')
-        game.http.request(f'/v1/agents/{quote(game.agent, safe="")}/settings', {'mode': mode})
+        mode = self.options.get('mode', 'creative_commands')
+        game.http.request(f'/v1/agents/{quote(game.agent, safe="")}/settings', {'mode': mode, 'modder': True})
         for command in self.options.get('setup', []):
             self.setup_command(command)
         game.command(f'tp {uuid} {x} {y} {z}')

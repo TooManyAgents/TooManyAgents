@@ -1,8 +1,8 @@
-// Creative powers and commands. The agent stands at the origin, on the flat world's grass, as a Gamemaster: Creative
+// Creative powers and commands. The agent stands at the origin, on the flat world's grass, in Creative + commands: Creative
 // with commands.
 const reset = ['fill ~-10 ~ ~-10 ~10 ~8 ~10 minecraft:air', 'fill ~-10 ~-1 ~-10 ~10 ~-1 ~10 minecraft:grass_block',
   'kill @e[type=minecraft:item,distance=..16]', 'tp {agent} ~ ~ ~ 0 0'];
-area({ origin: [600, -60, 0], mode: 'gamemaster', setup: reset });
+area({ origin: [600, -60, 0], mode: 'creative_commands', setup: reset });
 
 const code = async promise => { try { await promise; return null; } catch (e) { return e.code ?? e.name; } };
 const codeNow = run => { try { run(); return null; } catch (e) { return e.code ?? e.name; } };

@@ -428,8 +428,8 @@ export function createBot(initial: InitialFrame) {
       left.push(player);
     }
     const game: Game = { minY: next.minY, height: next.height, dimension: next.dimension.replace(/^minecraft:/, ''),
-      // Commands and packs are permissions on top of Creative, not game modes.
-      gameMode: ['creative_commands', 'gamemaster'].includes(next.hands.mode) ? 'creative' : next.hands.mode as Game['gameMode'] };
+      // Commands are a permission on top of Creative, not a game mode.
+      gameMode: next.hands.mode === 'creative_commands' ? 'creative' : next.hands.mode as Game['gameMode'] };
     for (const key of ['difficulty', 'hardcore'] as const)
       if (next.worldState?.[key] !== undefined) Object.assign(game, { [key]: next.worldState[key] });
     Object.assign(bot.game ??= {} as Bot['game'], game);

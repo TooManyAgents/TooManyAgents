@@ -1,7 +1,7 @@
 // Container windows. The agent stands at the origin with a chest two blocks east.
 area({
   origin: [200, -60, 1000],
-  mode: 'gamemaster',
+  mode: 'creative_commands',
   setup: ['fill ~-6 ~ ~-6 ~6 ~4 ~6 minecraft:air'],
 });
 

@@ -177,7 +177,8 @@ export function registerTmaCli(
           ...(settings.reflex === "off" ? [] : [`  Reflexes: attacked ${String(settings.reflex ?? "flee")}, swim ${String(settings.swim ?? "on")}`]),
           ...(settings.idleScript ? [`  Idle script: ${String(settings.idleScript)}${idle ? ` (${idle.status})` : ""}`,
             ...(idle?.logs.length ? ["  Its last logs:", ...idle.logs.map((line) => `    ${line}`)] : [])] : []),
-          `  Game mode: ${String(settings.mode ?? "survival")}`]
+          `  Game mode: ${String(settings.mode ?? "survival")}`,
+          `  Modder: ${settings.modder === true ? "yes" : "no"}`]
         : [`  Behaviors: ${station ? behaviorText({ ...object(settings.behaviors ?? {}), ...object(station.behaviors ?? {}) }) : behaviorText(settings.behaviors)}`]),
     ].join("\n");
   }
@@ -330,7 +331,8 @@ export function registerTmaCli(
             "environment-provider": text("BB environment provider ID."),
             "environment-inputs": text("JSON inputs for the environment provider."),
             name: text("Display name; generated when omitted."),
-            mode: { type: "enum", values: ["adventure", "survival", "survival_invulnerable", "creative", "creative_commands", "gamemaster"], description: "Game mode for a world agent; it cannot exceed your own, nor that of the player who spawned you unless they're an operator. gamemaster also changes the game with packs, and only the player hosting the world can give it, with cheats on." },
+            mode: { type: "enum", values: ["adventure", "survival", "survival_invulnerable", "creative", "creative_commands"], description: "Game mode for a world agent; it cannot exceed your own, nor that of the player who spawned you unless they're an operator." },
+            modder: { type: "boolean", description: "Make a world agent a Modder, who can change the game with packs, if you are one yourself." },
             behavior: { type: "enum", values: ["stand", "wander", "follow"], description: "Ambient behavior for a world agent." },
             behaviors: text(names.rewrite("JSON behaviors per status for a project agent, e.g. {\"idle\":{\"type\":\"spin\"}}; see bb tma agents set --help.")),
             mob: text("Mob type, e.g. minecraft:fox, one of the player's mobs in Mod settings. Omitted, it comes from the station, then the parent; otherwise it is random."),
@@ -473,6 +475,7 @@ export function registerTmaCli(
                 {
                   ...spawn,
                   ...(o.mode ? { mode: o.mode } : {}),
+                  ...(o.modder ? { modder: true } : {}),
                   ...(o.behavior ? { behavior: o.behavior } : {}),
                   ...(o.behaviors ? { behaviors: behaviorsOption(o.behaviors) } : {}),
                   name: o.name,
@@ -568,7 +571,7 @@ export function registerTmaCli(
         }),
         "agents set": cliCommand({
           summary: "Change an agent's name, mob or behavior.",
-          description: "Game mode is chosen at spawn and can't change. World agents take --behavior; project agents take --behaviors, unless they are at a station, whose behaviors win and whose unset ones are the agent's own, from its owner's Mod settings at spawn.\n\n"
+          description: "Only the player can change game mode and Modder after spawn. World agents take --behavior; project agents take --behaviors, unless they are at a station, whose behaviors win and whose unset ones are the agent's own, from its owner's Mod settings at spawn.\n\n"
             + shape("{agentId, name, threadId, projectId, minecraftAccess, stationId, settings, bodyState, conversation, ...}"),
           positionals: [{ name: "agent", description: "Agent ID, BB thread ID or name." }],
           options: {

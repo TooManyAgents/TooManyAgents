@@ -2,7 +2,7 @@
 // blocks north; a crafting table, when a case has one, stands two blocks east.
 area({
   origin: [1000, -60, 1000],
-  mode: 'gamemaster',
+  mode: 'creative_commands',
   setup: ['fill ~-6 ~ ~-6 ~6 ~4 ~6 minecraft:air'],
 });
 

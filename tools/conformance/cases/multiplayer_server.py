@@ -24,7 +24,7 @@ import dev_server  # noqa: E402
 from launcher import client as dev_client  # noqa: E402
 
 # The runner's agent waits in its own world; the arena is the server's, at the same place.
-AREA = {'origin': [400, -60, 3000], 'mode': 'gamemaster', 'setup': []}
+AREA = {'origin': [400, -60, 3000], 'mode': 'creative_commands', 'setup': []}
 ORIGIN = tuple(AREA['origin'])
 PORT = dev_server.PORT
 # Where each player's agent stands, from the origin.

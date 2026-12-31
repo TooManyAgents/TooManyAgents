@@ -7,7 +7,7 @@ The events its script heard count as exercised with t.exercised."""
 
 import time
 
-AREA = {'origin': [1200, -60, 2000], 'mode': 'gamemaster', 'setup': ['ride {agent} dismount', 'fill ~-4 ~ ~-4 ~4 ~3 ~4 minecraft:air']}
+AREA = {'origin': [1200, -60, 2000], 'mode': 'creative_commands', 'setup': ['ride {agent} dismount', 'fill ~-4 ~ ~-4 ~4 ~3 ~4 minecraft:air']}
 
 LISTEN = """const seen = [];
 bot.on('title', (text, type) => seen.push(['title', type, text]));

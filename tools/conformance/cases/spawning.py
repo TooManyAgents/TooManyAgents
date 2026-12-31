@@ -6,7 +6,7 @@ the body's doing."""
 import re
 import time
 
-AREA = {'origin': [1600, -60, 2000], 'mode': 'gamemaster', 'setup': []}
+AREA = {'origin': [1600, -60, 2000], 'mode': 'creative_commands', 'setup': []}
 
 # What plains spawn at night. Zombie horses are 26.3's, and stay through Peaceful.
 MONSTERS = ['zombie', 'zombie_villager', 'zombie_horse', 'skeleton', 'spider', 'creeper', 'enderman', 'witch', 'slime']
