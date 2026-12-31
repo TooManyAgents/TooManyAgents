@@ -143,8 +143,9 @@ public abstract class SettingsFormScreen extends Screen {
         Link(String label, java.net.URI uri) { this(null, label, uri); }
         int indent() { return icon == null ? 0 : 11; }
     }
-    /** The button under the panel, and what it does: Done closes, saving where the form saves on close. */
+    /** The button under the panel, and what it does: Done closes, saving where the form saves on close. One that does something else gets Cancel beside it. */
     protected String doneLabel() { return "Done"; }
+    protected boolean canFinish() { return true; }
     protected void done() { onClose(); }
 
     /** Shows the tab with this title when the form next lays out. */
@@ -221,7 +222,9 @@ public abstract class SettingsFormScreen extends Screen {
             search.setX(panelX + panelWidth - 8 - searchWidth + 2); search.setY(panelY + 6); search.setWidth(searchWidth - 4);
             addRenderableWidget(search);
         } else search = null;
-        addRenderableWidget(Button.builder(Component.literal(doneLabel()), b -> done()).bounds(width / 2 - 95, height - 27, 190, 20).build());
+        boolean closes = doneLabel().equals("Done");
+        if (!closes) addRenderableWidget(Button.builder(Component.literal("Cancel"), b -> onClose()).bounds(width / 2 - 113, height - 27, 110, 20).build());
+        addRenderableWidget(Button.builder(Component.literal(doneLabel()), b -> done()).bounds(closes ? width / 2 - 95 : width / 2 + 3, height - 27, closes ? 190 : 110, 20).build()).active = canFinish();
         lay(searching() ? results() : sections.get(tab).lines());
         layout();
     }

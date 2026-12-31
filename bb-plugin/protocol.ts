@@ -5,7 +5,8 @@ export type Json = JsonValue;
 export type ObjectValue = { [key: string]: Json };
 export type Sdk = BbPluginApi["sdk"];
 export type Args<F extends (...args: never[]) => unknown> = Parameters<F>[0];
-export type SpawnOptions = Args<Sdk["threads"]["spawn"]>;
+/** session: the one a continued agent goes on from. */
+export type SpawnOptions = Args<Sdk["threads"]["spawn"]> & { session?: unknown };
 export type Thread = Awaited<ReturnType<Sdk["threads"]["get"]>>;
 export interface Session {
   connectionId: string;

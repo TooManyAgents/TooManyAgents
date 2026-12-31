@@ -12,6 +12,7 @@
   },
   "include": [
     "server.ts",
+    "sessions/host.ts",
     "files-view/**/*.ts",
     "terminal-view/**/*.ts",
     "scripting/**/*.ts"

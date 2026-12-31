@@ -22,6 +22,7 @@ import toomanyagents.Nbt;
 import toomanyagents.mobs.Mobs;
 import toomanyagents.mobs.Robot;
 import org.joml.Quaternionf;
+import org.joml.Vector3f;
 //? if >=26.3 {
 import com.mojang.blaze3d.ProjectionType;
 import com.mojang.blaze3d.platform.Lighting;
@@ -35,6 +36,7 @@ import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 //? if >=26.4
 import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.util.ARGB;
@@ -46,7 +48,6 @@ import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.neoforged.neoforge.client.GlStateBackup;
 import org.joml.Matrix4f;
-import org.joml.Vector3f;
 *///?}
 
 /**
@@ -65,7 +66,7 @@ final class AgentPortraits {
     private static final Vector4f BACKDROP = new Vector4f(17 / 255F, 23 / 255F, 25 / 255F, 1);
     private static ProjectionMatrixBuffer projection;
     //?}
-    private static int made;
+    private static int ids;
 
     private AgentPortraits() {}
 
@@ -81,6 +82,51 @@ final class AgentPortraits {
         String mob = AgentModels.text(agent, "mob"), variants = AgentModels.text(agent, "variant");
         var image = toomanyagents.Variants.modded(mob) ? agentImage(graphics, agent, mob) : null;
         blit(graphics, image != null ? image : image(graphics, mob + variants, mob, variants, null), x, y, size);
+    }
+
+    /** Whether this mob's own portrait is made, which takes a moment the first time. */
+    static boolean made(String mob) { return IMAGES.containsKey(mob); }
+
+    /** A vanilla or our own mob's portrait in these variants (Variants.of). */
+    static void render(GuiGraphicsExtractor graphics, String mob, String variants, int x, int y, int size) { blit(graphics, image(graphics, mob + variants, mob, variants, null), x, y, size); }
+
+    /** A body drawn live, turned a little to its right and seen from a little above, looking toward the mouse. It fits between these bounds. */
+    static void body(GuiGraphicsExtractor graphics, LivingEntity body, int x0, int y0, int x1, int y1, int mouseX, int mouseY) {
+        float centerX = (x0 + x1) / 2F, centerY = (y0 + y1) / 2F;
+        // Animals are about twice as long as they are wide.
+        float size = Math.min((y1 - y0) / (body.getBbHeight() * 1.25F), (x1 - x0) / (body.getBbWidth() * 1.9F));
+        float turn = 35, look = (float) Math.toDegrees(Math.atan((centerX - mouseX) / 80)) * 0.6F - turn / 2, down = (float) Math.toDegrees(Math.atan((mouseY - centerY) / 80)) * 0.4F;
+        var tilt = new Quaternionf().rotateX((float) Math.toRadians(-18));
+        var rotation = new Quaternionf().rotateZ((float) Math.PI).mul(tilt);
+        var middle = new Vector3f(0, body.getBbHeight() / 2, 0);
+        int ticks = body.tickCount;
+        body.tickCount = (int) (Minecraft.getInstance().level.getGameTime() % 100_000);
+        //? if >=26.3 {
+        var state = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(body).createRenderState(body, 1);
+        state.shadowPieces.clear();
+        state.outlineColor = 0;
+        if (state instanceof LivingEntityRenderState living) {
+            living.bodyRot = 180 + turn;
+            living.yRot = look;
+            living.xRot = down;
+        }
+        // It is drawn apart from the pose, so it takes screen coordinates, with room around it for what sticks out.
+        float scale = Draw.poseScale(graphics), left = Draw.poseX(graphics), top = Draw.poseY(graphics);
+        graphics.entity(state, size * scale, middle, rotation, tilt, Math.round(left + (x0 - 16) * scale), Math.round(top + (y0 - 16) * scale),
+            Math.round(left + (x1 + 16) * scale), Math.round(top + (y1 + 16) * scale));
+        //?} else {
+        /*float pitch = body.getXRot();
+        body.yBodyRot = body.yBodyRotO = 180 + turn;
+        body.yHeadRot = body.yHeadRotO = 180 + turn + look;
+        body.setYRot(180 + turn);
+        body.setXRot(down);
+        body.xRotO = down;
+        InventoryScreen.renderEntityInInventory(graphics, centerX, centerY, size, middle, rotation, tilt, body);
+        // The ghost in the world is this same body. It turns itself to you, but not its head up or down.
+        body.setXRot(pitch);
+        body.xRotO = pitch;
+        *///?}
+        body.tickCount = ticks;
     }
 
     private static void blit(GuiGraphicsExtractor graphics, Identifier image, int x, int y, int size) {
@@ -269,7 +315,7 @@ final class AgentPortraits {
     }
     //?}
 
-    private static Identifier id() { return Identifier.fromNamespaceAndPath("too_many_agents", "agent_profile/" + made++); }
+    private static Identifier id() { return Identifier.fromNamespaceAndPath("too_many_agents", "agent_profile/" + ids++); }
 
     private static Identifier placeholder() {
         if (placeholder != null) return placeholder;

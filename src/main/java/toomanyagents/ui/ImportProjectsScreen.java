@@ -3,7 +3,7 @@ package toomanyagents.ui;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
-/** Imports git repositories on this computer as projects, from the settings. */
+/** Imports git repositories on this computer as projects. */
 public final class ImportProjectsScreen extends SettingsFormScreen {
     private final ProjectImport projects;
 
@@ -18,10 +18,9 @@ public final class ImportProjectsScreen extends SettingsFormScreen {
         else rebuildForm();
     }
 
-    @Override protected String doneLabel() { return projects.action().isEmpty() ? "Done" : projects.action(); }
-    // Importing is Done's; Escape leaves without it.
+    @Override protected String doneLabel() { return projects.action().isEmpty() ? "Import projects" : projects.action(); }
+    @Override protected boolean canFinish() { return !projects.busy() && !projects.action().isEmpty(); }
     @Override protected void done() {
-        if (projects.action().isEmpty()) { onClose(); return; }
         projects.add();
         rebuildForm();
     }

@@ -60,9 +60,9 @@ public final class StarterAgents {
         return choices.get(ThreadLocalRandom.current().nextInt(choices.size()));
     }
 
-    /** One of these mobs, or a default one when there are none. */
+    /** One of these mobs, or any that works well when there are none. */
     public static String mob(List<String> choices) {
-        if (choices.isEmpty()) choices = DEFAULT_MOBS;
+        if (choices.isEmpty()) choices = GOOD_MOBS;
         return choices.get(ThreadLocalRandom.current().nextInt(choices.size()));
     }
 

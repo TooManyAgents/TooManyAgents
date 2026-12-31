@@ -139,7 +139,7 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         if (access != null) projects();
 
         tab(WORLD_AGENTS, new ItemStack(Items.GRASS_BLOCK));
-        note("World agents see and play the game. In the project selector, choose This world to spawn one.");
+        note("World agents see and play the game. Choose World agent on a new agent's page to spawn one.");
         settings(all, ModSettings.Section.WORLD_AGENTS);
         if (access != null) {
             var workspace = access.worldWorkspace();

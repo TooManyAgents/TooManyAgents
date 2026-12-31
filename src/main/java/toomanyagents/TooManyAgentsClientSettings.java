@@ -11,6 +11,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.neoforged.fml.loading.FMLPaths;
 
 /** Display preferences belong to this installation, separately from worlds and BB conversations. */
@@ -73,8 +75,6 @@ public final class TooManyAgentsClientSettings {
     private JsonObject behaviors = JsonState.object("idle", JsonState.object("type", "wander"), "wants_you", JsonState.object("type", "follow"));
     // Mobs a new agent is given one of when nothing else chooses one. A missing list keeps its starting choice.
     private boolean mobsByProvider;
-    // Whether spawns may choose only from those mobs.
-    private boolean onlySelectedMobs;
     // Whether a new world agent starts in Keep going mode, woken to carry on when its turn ends.
     private boolean keepGoing;
     // Whether your agents' characters flee, fight back and swim up by themselves. The server thread reads it, so it is volatile.
@@ -146,7 +146,6 @@ public final class TooManyAgentsClientSettings {
             if (json.get("projectsUsed") instanceof JsonObject saved) projectsUsed = saved;
             if (json.get("bowSlots") instanceof JsonObject saved) bowSlots = saved;
             if (json.has("mobsByProvider")) mobsByProvider = json.get("mobsByProvider").getAsBoolean();
-            if (json.has("onlySelectedMobs")) onlySelectedMobs = json.get("onlySelectedMobs").getAsBoolean();
             if (json.has("keepGoing")) keepGoing = json.get("keepGoing").getAsBoolean();
             if (json.has("reflexes")) reflexes = json.get("reflexes").getAsBoolean();
             if (json.has("spawnWorldAgents")) spawnWorldAgents = json.get("spawnWorldAgents").getAsBoolean();
@@ -282,8 +281,6 @@ public final class TooManyAgentsClientSettings {
     public void setBehaviors(JsonObject value) { behaviors = value.deepCopy(); save(); }
     public boolean mobsByProvider() { return mobsByProvider; }
     public void setMobsByProvider(boolean byProvider) { mobsByProvider = byProvider; save(); }
-    public boolean onlySelectedMobs() { return onlySelectedMobs; }
-    public void setOnlySelectedMobs(boolean only) { onlySelectedMobs = only; save(); }
     public boolean keepGoing() { return keepGoing; }
     public void setKeepGoing(boolean on) { keepGoing = on; save(); }
     public boolean reflexes() { return reflexes; }
@@ -310,15 +307,23 @@ public final class TooManyAgentsClientSettings {
         return providerMobs.get(providerId) instanceof JsonArray saved ? strings(saved) : StarterAgents.mobs(providerId);
     }
     public synchronized void setProviderMobs(String providerId, List<String> mobs) { providerMobs.add(providerId, array(mobs)); save(); }
-    /** A mob for a new agent that nothing else chose one for. */
-    public String fallbackMob(String providerId) {
-        return StarterAgents.mob(mobsByProvider && !providerId.isBlank() ? providerMobs(providerId) : defaultMobs());
+    /** The player's choice of mobs for new agents of this provider; none means any. */
+    public List<String> mobs(String providerId) { return mobsByProvider && !providerId.isBlank() ? providerMobs(providerId) : defaultMobs(); }
+    public void setMobs(String providerId, List<String> mobs) {
+        if (mobsByProvider && !providerId.isBlank()) setProviderMobs(providerId, mobs); else setDefaultMobs(mobs);
     }
-    /** Every mob the default lists hold; by provider, the union of these providers' lists. */
+    /** A mob for a new agent that nothing else chose one for, not one of a mod that is gone. */
+    public String fallbackMob(String providerId) {
+        return StarterAgents.mob(mobs(providerId).stream().filter(mob -> Identifier.tryParse(mob) instanceof Identifier id && BuiltInRegistries.ENTITY_TYPE.containsKey(id)).toList());
+    }
+    /** Every mob the player chose for new agents; by provider, the union of these providers' lists. None means any. */
     public synchronized java.util.Set<String> selectedMobs(java.util.Collection<String> providerIds) {
         if (!mobsByProvider) return new java.util.HashSet<>(defaultMobs());
         var result = new java.util.HashSet<String>();
-        for (var id : providerIds) result.addAll(providerMobs(id));
+        for (var id : providerIds) {
+            if (providerMobs(id).isEmpty()) return java.util.Set.of();
+            result.addAll(providerMobs(id));
+        }
         return result;
     }
     // A hand-edited list may hold anything; only its strings count.
@@ -351,12 +356,7 @@ public final class TooManyAgentsClientSettings {
     }
     public String error() { return error; }
 
-    // Counts saves, so screens can tell their copies of these settings are stale.
-    private int revision;
-    public synchronized int revision() { return revision; }
-
     private synchronized void save() {
-        revision++;
         if (path == null) return;
         try {
             Files.createDirectories(path.getParent());
@@ -399,7 +399,6 @@ public final class TooManyAgentsClientSettings {
             json.add("projectsUsed", projectsUsed);
             json.add("bowSlots", bowSlots);
             json.addProperty("mobsByProvider", mobsByProvider);
-            json.addProperty("onlySelectedMobs", onlySelectedMobs);
             json.addProperty("keepGoing", keepGoing);
             json.addProperty("reflexes", reflexes);
             json.addProperty("spawnWorldAgents", spawnWorldAgents);

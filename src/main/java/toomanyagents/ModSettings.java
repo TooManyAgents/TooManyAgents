@@ -145,7 +145,7 @@ public final class ModSettings {
 
     private static void worldAgents(List<Setting> all) {
         all.add(spawns(true));
-        all.add(choice("worldBehavior", Section.WORLD_AGENTS, "Default behavior when idle", "",
+        all.add(choice("worldBehavior", Section.WORLD_AGENTS, "Default behavior", "What they do when they aren't busy with something.",
             List.of(new Option("stand", "Stand"), new Option("wander", "Wander"), new Option("follow", "Follow me")), false,
             TooManyAgentsClientSettings::worldBehavior, TooManyAgentsClientSettings::setWorldBehavior));
         // Modes above the player's own are greyed out; the saved one shows by its name even where it can't be chosen.
@@ -220,12 +220,10 @@ public final class ModSettings {
             "A list of mobs per provider instead of one list.",
             TooManyAgentsClientSettings::mobsByProvider, TooManyAgentsClientSettings::setMobsByProvider));
         boolean byProvider = TooManyAgentsClientSettings.get().mobsByProvider();
-        all.add(mobs("defaultMobs", "Default mobs", "New agents get one at random unless you, their station, or another agent pick one.",
+        all.add(mobs("defaultMobs", "Mobs", "The mobs new agents can be. They get one at random unless you, their station, or another agent pick one.",
             !byProvider, TooManyAgentsClientSettings::defaultMobs, TooManyAgentsClientSettings::setDefaultMobs));
-        all.add(toggle("onlySelectedMobs", Section.AGENTS, "Choose only these mobs", "",
-            TooManyAgentsClientSettings::onlySelectedMobs, TooManyAgentsClientSettings::setOnlySelectedMobs));
         providers.forEach((id, name) -> all.add(mobs("providerMobs." + id, "Mobs for " + (name.isBlank() ? id : name),
-            "New agents get one at random unless you, their station, or another agent pick one.",
+            "The mobs new agents can be. They get one at random unless you, their station, or another agent pick one.",
             byProvider, s -> s.providerMobs(id), (s, chosen) -> s.setProviderMobs(id, chosen))));
         all.add(setting("defaultNames", Section.AGENTS, "Default names", "New agents get one at random unless they are given a name.",
             new Names(), false, s -> strings(s.defaultNames()), (s, v) -> s.setDefaultNames(strings(v))));

@@ -6,30 +6,22 @@ import { registerTmaCli } from "./cli.js";
 import { minecraftWorlds } from "./minecraft.js";
 import { minecraftThreads } from "./threads.js";
 import { minecraftAgents } from "./agents.js";
-import { minecraftProjects, worldWorkspace } from "./projects.js";
+import { worldWorkspace } from "./paths.js";
+import { minecraftProjects } from "./projects.js";
 import { describe } from "./protocol.js";
 import { intro } from "./notices.js";
 import { gameSetup, loadDevelopment, REPOSITORY } from "./setup.js";
 import { namespace } from "./stage-development.mjs";
 import { minecraftScripts } from "./scripts.js";
 import { screenTools } from "./screens.js";
+import { sessionTools, toolsOverMcp } from "./sessions/mcp.js";
+import { agentSessions } from "./sessions/sessions.js";
 
 export default async function tma(bb: BbPluginApi) {
   const worlds = minecraftWorlds(bb);
   const screen = screenTools(bb, worlds);
-  const threads = minecraftThreads(bb, worlds);
   const projects = minecraftProjects(bb, worlds);
-  const agents = minecraftAgents(bb, worlds, threads, projects);
   const development = await loadDevelopment(bb);
-  const scripts = minecraftScripts(bb, worlds, agents);
-  const setup = gameSetup(bb, worlds, development);
-  // A development plugin lets tools/game call each tool as an agent's thread would, without a model turn.
-  const devTools = new Map<string, (args: unknown, ctx: PluginAgentToolContext) => Promise<PluginAgentToolResult>>();
-  registerGameApi(bb, worlds, threads, agents, projects, setup.check, scripts.stopped, development ? devTools : undefined);
-  communicationNotices(bb, worlds);
-  // Not awaited: BB is still loading this plugin, and changing plugins waits for that.
-  void bbDefaults(bb).catch((error) => bb.log.warn(`Could not set BB's defaults: ${describe(error)}`));
-
   const tools = JSON.parse(
     await readFile(new URL("./surface/tools.json", import.meta.url), "utf8"),
   ) as Array<{
@@ -40,10 +32,24 @@ export default async function tma(bb: BbPluginApi) {
   }>;
   // Java always receives canonical tool names; agents see this instance's names.
   const names = namespace(bb.pluginId, tools.map((tool) => tool.name));
-  registerTmaCli(bb, worlds, agents, names, scripts.idleStatus);
   const instructions = names.rewrite(await readFile(new URL("./surface/agent-instructions.md", import.meta.url), "utf8"));
   // Only agents in a world other players share, or have, need to know how to live with them; world agents also meet them in the world.
   const sharedWorld = names.rewrite(await readFile(new URL("./surface/shared-world.md", import.meta.url), "utf8"));
+  const sessions = agentSessions(bb, projects, development,
+    (worldId) => [instructions, ...(worlds.sharedWorlds.has(worldId) ? [sharedWorld] : [])].join("\n\n"));
+  const threads = minecraftThreads(bb, worlds, sessions);
+  const agents = minecraftAgents(bb, worlds, threads, projects);
+  const scripts = minecraftScripts(bb, worlds, agents);
+  const setup = gameSetup(bb, worlds, development);
+  const toolCalls = new Map<string, (args: unknown, ctx: PluginAgentToolContext) => Promise<PluginAgentToolResult>>();
+  registerGameApi(bb, worlds, threads, agents, projects, sessions, setup.check, scripts.stopped,
+    // A development plugin lets tools/game call each tool as an agent's thread would, without a model turn.
+    development ? toolCalls : undefined);
+  communicationNotices(bb, worlds);
+  // Not awaited: BB is still loading this plugin, and changing plugins waits for that.
+  void bbDefaults(bb).catch((error) => bb.log.warn(`Could not set BB's defaults: ${describe(error)}`));
+
+  registerTmaCli(bb, worlds, agents, names, scripts.idleStatus);
   const sharedWorldPlaying = names.rewrite(await readFile(new URL("./surface/shared-world-playing.md", import.meta.url), "utf8"));
   const scriptingInstructions = names.rewrite(await readFile(new URL("./surface/scripting.md", import.meta.url), "utf8")).replaceAll("{repository}", REPOSITORY);
   // How to share the world's folder, for world agents that work in it rather than in a folder of their own.
@@ -83,7 +89,7 @@ export default async function tma(bb: BbPluginApi) {
       }
     }
     const execute = async (args: unknown, ctx: PluginAgentToolContext) => named(await run(args, ctx));
-    devTools.set(tool.name, execute);
+    toolCalls.set(tool.name, execute);
     bb.agents.registerTool({
       name: names.tool(tool.name),
       description: names.rewrite(tool.description),
@@ -96,14 +102,23 @@ export default async function tma(bb: BbPluginApi) {
     });
   }
 
-  bb.agents.configure(({ pluginMetadata, project, environment }) => {
+  // A continued session's folder is never a world's, so it has no use for the tools of a body.
+  const bodiless = tools.filter((tool) => !tool.minecraft);
+  sessionTools(bb, bodiless.map(({ name, description, inputSchema }) =>
+    ({ name: names.tool(name), description: names.rewrite(description), inputSchema })), (name, args, ctx) => {
+    const tool = bodiless.find((row) => names.tool(row.name) === name);
+    if (!tool) throw new Error(`Unknown tool ${name}`);
+    return toolCalls.get(tool.name)!(args, ctx);
+  });
+
+  bb.agents.configure(({ pluginMetadata, project, environment, provider }) => {
     if (typeof pluginMetadata.worldId !== "string" || typeof pluginMetadata.agentId !== "string")
       return { tools: [], skills: [] };
     // Only agents in their world's own project act in Minecraft. Java checks every call again.
     const access = project.id === worlds.worldProjects.get(pluginMetadata.worldId);
     const self = access ? worlds.agentRecords.get(pluginMetadata.agentId) : undefined;
     return {
-      tools: tools.filter((tool) => !tool.minecraft || access).map((tool) => names.tool(tool.name)),
+      tools: toolsOverMcp(provider.id, pluginMetadata) ? [] : tools.filter((tool) => !tool.minecraft || access).map((tool) => names.tool(tool.name)),
       skills: ["tma-help", "tma-cli", ...(access ? ["tma-scripting"] : [])].map(names.skill),
       instructions: [
         ...(self ? [intro(self, worlds.players.get(pluginMetadata.worldId) ?? "", worlds.rules.get(pluginMetadata.worldId), worlds.games.get(pluginMetadata.worldId))] : []),

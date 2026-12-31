@@ -47,6 +47,12 @@ public interface AgentUiAccess {
     /** BB's composer suggestions: {@code composer.commands} or {@code composer.mentions}. A draft has no agent id. */
     CompletableFuture<JsonObject> composer(String agentId, String op, JsonObject arguments);
     CompletableFuture<JsonObject> projectCommand(JsonObject request);
+    /** What conversations say with every word of a query, by thread id: {@code said}, blank where only the title has them. */
+    CompletableFuture<JsonObject> searchAgents(String query);
+    /** Sessions a new agent can continue, the newest first: {@code sessions}, {@code more} and the providers that {@code failed}. Fresh looks for new ones. */
+    CompletableFuture<JsonObject> searchSessions(String query, int limit, boolean fresh);
+    /** The settings of a new agent that continues a session. */
+    CompletableFuture<JsonObject> openSession(JsonObject session);
     CompletableFuture<JsonObject> blockAction(JsonObject request);
     /** A local terminal's starting folder, {@code cwd}. */
     CompletableFuture<JsonObject> terminalFolder(String terminalId);

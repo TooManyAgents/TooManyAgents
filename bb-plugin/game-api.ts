@@ -10,6 +10,8 @@ import { environmentFolder } from "./screens.js";
 import { remoteFiles } from "./remote-files.js";
 import { terminalScreens } from "./terminals.js";
 import { playsWith } from "./notices.js";
+import { searchThreads } from "./search.js";
+import { continued, type AgentSessions } from "./sessions/sessions.js";
 import {
   ApiError,
   MINECRAFT_VERSIONS,
@@ -79,6 +81,8 @@ async function finishedPlayerTurns(bb: BbPluginApi, enough: number): Promise<num
             limit: "100",
           });
           for (const event of events) {
+            // What a continued session was asked before it became an agent.
+            if (event.createdAt < thread.createdAt) continue;
             if (event.type === "client/turn/requested")
               asked ||= !event.data.senderThreadId && event.data.input.some((part) => part.visibility !== "agent-only" && !fromGame(part));
             // A request BB turned away started nothing, unless it came into a turn already under way.
@@ -146,6 +150,7 @@ export function registerGameApi(
   threads: MinecraftThreads,
   agents: MinecraftAgents,
   projects: MinecraftProjects,
+  sessions: AgentSessions,
   checkVersion: (data: ObjectValue) => void,
   stopScript: (threadId: string) => Promise<void>,
   devTools?: Map<string, (args: unknown, ctx: PluginAgentToolContext) => Promise<PluginAgentToolResult>>,
@@ -317,10 +322,8 @@ export function registerGameApi(
         return bb.sdk.system.updateGeneralSettings({ ...generalSettings, steerActiveThreadOnEnter: data.steer === true });
       }
       case "project.executionOptions": {
-        const world = await projects.metadata(live());
-        const id =
-          !data.projectId || data.projectId === "world" ? world.worldProjectId : data.projectId;
-        // Before this world has a project, BB's own defaults.
+        const id = data.projectId === "world" ? (await projects.metadata(live())).worldProjectId : data.projectId;
+        // Before this world has a project, or for a folder that isn't one yet, BB's own defaults.
         return agents.projectDefaults(id ? string(id, "projectId") : undefined);
       }
       case "project.creationOptions":
@@ -347,11 +350,22 @@ export function registerGameApi(
           providers: await bb.sdk.providers.catalog(),
         };
       case "project.create":
-        return projects.create(string(data.name, "name"), string(data.folder, "folder"), data.color, data.extra);
+        return projects.create(data.name === undefined ? undefined : string(data.name, "name"), string(data.folder, "folder"), data.color, data.extra);
+      case "project.propose":
+        return projects.propose(string(data.folder, "folder"));
       case "project.discover":
         return projects.discover();
       case "project.import":
         return projects.importRepos(data.repos);
+      case "agent.search":
+        return { said: Object.fromEntries(await searchThreads(bb, String(data.query ?? ""))) };
+      // Sessions to continue as agents: looked for only when the player asks.
+      case "session.search":
+        return sessions.list(live().worldId, String(data.query ?? ""), typeof data.limit === "number" ? data.limit : 20, data.fresh === true);
+      case "session.open":
+        return sessions.open(continued(object(data.session, "session"))!);
+      case "project.at":
+        return sessions.project(data.projectId, string(data.folder, "folder"), data.extra);
       case "project.configure":
         return projects.configure(live(), string(data.projectId, "projectId"), data.name, data.color, data.folders);
       case "project.remove":

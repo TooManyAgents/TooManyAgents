@@ -4,6 +4,7 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { git } from "./git.js";
 import { imageUploads } from "./images.js";
 import type { MinecraftWorlds } from "./minecraft.js";
+import { continued, type AgentSessions } from "./sessions/sessions.js";
 import { agentSpeech } from "./speech.js";
 import { describe, working, type ObjectValue, type Session, type SpawnOptions, type Thread } from "./protocol.js";
 
@@ -32,7 +33,7 @@ export function heldBy(thread: Pick<Thread, "status">, queued: QueuedMessage[]):
 }
 
 /** Translate native BB state once, into the view and physical state Minecraft needs. */
-export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
+export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds, sessions: AgentSessions) {
   const withImages = imageUploads(bb);
   const speech = agentSpeech(bb);
   const gitApi = git(bb);
@@ -183,9 +184,27 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
     spawn: SpawnOptions,
   ) {
     const nonce = randomUUID();
+    const session = continued(spawn.session);
+    const bound = async (threadId: string) => {
+      worlds.identities.set(threadId, { worldId: live.worldId, agentId });
+      await worlds.callback(live, "body.bind", { agentId, threadId, nonce });
+    };
     const begin = () => withImages(spawn.projectId, spawn as unknown as ObjectValue, async (prepared) => {
-      // Uploads can fail without starting a thread; record the nonce only at the mutation boundary.
-      await worlds.callback(live, "body.begin", { agentId, nonce });
+      const pluginMetadata = { worldId: live.worldId, agentId, nonce };
+      // Uploads and reading a session can fail without starting a thread; record the nonce only at the mutation boundary.
+      const record = () => worlds.callback(live, "body.begin", { agentId, nonce });
+      if (session) {
+        const threadId = await sessions.start(session, prepared as unknown as SpawnOptions, pluginMetadata, record);
+        // Before its first message, so the player can send that again if BB refuses it.
+        await bound(threadId);
+        try {
+          return await sessions.send(threadId, session, prepared as unknown as SpawnOptions, live.worldId);
+        } catch (error) {
+          void sync(live, agentId, threadId).catch(() => undefined);
+          throw error;
+        }
+      }
+      await record();
       return bb.sdk.threads.spawn({
         ...(prepared as unknown as SpawnOptions),
         executionInputSources: Object.fromEntries(
@@ -193,7 +212,7 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
             .filter((key) => prepared[key] != null && prepared[key] !== "")
             .map((key) => [key, "explicit" as const]),
         ),
-        pluginMetadata: { worldId: live.worldId, agentId, nonce },
+        pluginMetadata,
       });
     });
     // A worktree or personal workspace is a folder of its own.
@@ -201,8 +220,7 @@ export function minecraftThreads(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const checkout = environment?.type === "reuse" ||
       (environment?.type === "provider" && environment.environmentProviderId === "project-checkout");
     const created = await (checkout ? oneAtATime(spawn.projectId, begin) : begin());
-    worlds.identities.set(created.id, { worldId: live.worldId, agentId });
-    await worlds.callback(live, "body.bind", { agentId, threadId: created.id, nonce });
+    if (!session) await bound(created.id);
     // A missed record is repaired on the next world sync.
     await worlds.register(created.id).catch((error) => bb.log.warn(`Could not record conversation ${created.id}: ${describe(error)}`));
     await sync(live, agentId, created.id);

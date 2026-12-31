@@ -28,3 +28,14 @@ export function relativeInside(root: string, path: string): string | null {
   // BB's file routes require forward slashes, even for a Windows host.
   return relative.split(paths.sep).join("/");
 }
+
+const WORLD = /(?:^|[\\/])(?:\.too-many-agents|too-many-agents[\\/]local)[\\/](workspaces|own-folders)[\\/][0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:[\\/](.*))?$/i;
+
+/** Whether a folder is a world's shared workspace, which the game keeps beside every other world's. */
+export function worldWorkspace(path: string) {
+  const [, kind, below] = WORLD.exec(path) ?? [];
+  return kind?.toLowerCase() === "workspaces" && !below;
+}
+
+/** Whether a folder is a world's own, or one of its agents' own, or in one of them. */
+export const inWorld = (folder: string) => WORLD.test(folder);

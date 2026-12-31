@@ -2,17 +2,12 @@ import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import type { MinecraftWorlds } from "./minecraft.js";
 import { ApiError, describe, object, string, type ObjectValue, type Session, type SpawnOptions } from "./protocol.js";
-import { samePath } from "./paths.js";
+import { inWorld, samePath, worldWorkspace } from "./paths.js";
 
 // Minecraft dye names. This world's own project is always white and "No project" light gray.
 const DYES = ["red", "orange", "yellow", "lime", "green", "cyan", "light_blue", "blue", "purple", "magenta", "pink"];
 
 type Projects = Awaited<ReturnType<BbPluginApi["sdk"]["projects"]["list"]>>;
-
-/** Whether a folder is a world's shared workspace, which the game keeps beside every other world's. */
-export function worldWorkspace(path: string) {
-  return /(?:^|[\\/])(?:\.too-many-agents|too-many-agents[\\/]local)[\\/]workspaces[\\/][0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}[\\/]?$/i.test(path);
-}
 
 /** The world project's name. A joined world is named for its host, so it can't be mistaken for one of this player's worlds. */
 function worldProjectName(world: ObjectValue) {
@@ -21,6 +16,12 @@ function worldProjectName(world: ObjectValue) {
 }
 
 export type ProviderState = Awaited<ReturnType<BbPluginApi["sdk"]["system"]["providerStates"]>>["providers"][number];
+
+export async function localHost(bb: BbPluginApi) {
+  const { primaryHostId } = await bb.sdk.system.config();
+  if (!primaryHostId) throw new ApiError("host_unavailable", "BB local host daemon is unavailable");
+  return primaryHostId;
+}
 
 export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   const creating = new Map<string, Promise<string>>();
@@ -61,8 +62,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
       const path = string(folder.path, "folder path").trim();
       let sourceId: string;
       if (folder.id === undefined) {
-        const { primaryHostId } = await bb.sdk.system.config();
-        if (!primaryHostId) throw new ApiError("host_unavailable", "BB local host daemon is unavailable");
+        const primaryHostId = await localHost(bb);
         sourceId = (await bb.sdk.projects.sources.add({ projectId, type: "local_path", hostId: primaryHostId, path })).id;
       } else {
         sourceId = string(folder.id, "folder id");
@@ -94,17 +94,29 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
         await folders.add({ projectId, sourceId, path });
   }
 
-  async function create(name: string, folder: string, value: unknown, extra: unknown) {
+  /**
+   * The project of a folder on this computer, or what a new one there would be called: the folder's name, after the folders
+   * it is in as far as needed to tell it from other projects, as BB lets two have the same name.
+   */
+  async function propose(folder: string) {
+    if (inWorld(folder)) throw new ApiError("world_folder", "That folder belongs to a world. Choose another one.");
+    const [{ primaryHostId }, projects] = await Promise.all([bb.sdk.system.config(), bb.sdk.projects.list()]);
+    const found = projects.find(({ sources }) => sources.some((source) => source.hostId === primaryHostId && samePath(source.path, folder)));
+    if (found) return { projectId: found.id, name: found.name };
+    const taken = new Set(projects.map(({ name }) => name.toLowerCase())), parts = folder.split(/[\\/]/).filter(Boolean);
+    let from = parts.length - 1;
+    while (from > 0 && taken.has(parts.slice(from).join("/").toLowerCase())) from--;
+    return { projectId: "", name: parts.slice(from).join("/") || folder };
+  }
+
+  /** Makes a folder a project, or gives the one it is already. Without a name it gets the proposed one. */
+  async function create(name: string | undefined, folder: string, value: unknown, extra: unknown) {
     const selectedColor = color(value);
-    const { primaryHostId } = await bb.sdk.system.config();
-    if (!primaryHostId) throw new ApiError("host_unavailable", "BB local host daemon is unavailable");
-    const project = await bb.sdk.projects.create({ name, source: { type: "local_path", hostId: primaryHostId, path: folder } });
-    // A project whose extra folders BB refuses isn't made, so creating it again doesn't make two.
-    try { await moveExtraFolders(project.id, project.sources[0]!.id, [], extra); }
-    catch (error) {
-      await bb.sdk.projects.delete({ projectId: project.id }).catch((failure) => bb.log.warn(`Could not remove project ${project.id}: ${describe(failure)}`));
-      throw error;
-    }
+    const { name: proposed } = await propose(folder);
+    const primaryHostId = await localHost(bb);
+    const project = await bb.sdk.projects.create({ name: name ?? proposed, source: { type: "local_path", hostId: primaryHostId, path: folder } });
+    // If BB refuses one, the project stays, as BB gives the same one when it is created again.
+    await moveExtraFolders(project.id, project.sources.find((source) => source.hostId === primaryHostId)!.id, [], extra);
     if (selectedColor !== undefined) await bb.storage.kv.set(`project-color:${project.id}`, selectedColor);
     return project;
   }
@@ -114,8 +126,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
    * them. It waits while the system asks the player whether folders may be read, so it gives up before the game does.
    */
   async function discover() {
-    const { primaryHostId } = await bb.sdk.system.config();
-    if (!primaryHostId) throw new ApiError("host_unavailable", "BB local host daemon is unavailable");
+    const primaryHostId = await localHost(bb);
     const signal = AbortSignal.timeout(60_000);
     const { repos, truncated, unreadableCount } = await bb.sdk.hosts.experimental_discoverRepos({ hostId: primaryHostId, signal }).catch((error) => {
       if (!signal.aborted) throw error;
@@ -130,13 +141,13 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   /** Makes each repository a project, or keeps the one BB already has there, so this can be repeated. One failing doesn't stop the rest. */
   async function importRepos(repos: unknown) {
     if (!Array.isArray(repos)) throw new ApiError("invalid_request", "repos must be a list");
+    const imported: string[] = [];
     const failed: { path: string; reason: string }[] = [];
-    for (const repo of repos) {
-      const { path, name } = object(repo);
-      try { await create(string(name, "name"), string(path, "path"), undefined, []); }
+    for (const path of repos) {
+      try { imported.push((await create(undefined, string(path, "path"), undefined, [])).id); }
       catch (error) { failed.push({ path: String(path), reason: describe(error) }); }
     }
-    return { failed };
+    return { imported, failed };
   }
 
   async function metadata(live: Session) {
@@ -219,8 +230,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
 
   /** BB's machines, this computer first. A world agent only ever runs on this computer. */
   async function machines() {
-    const { primaryHostId } = await bb.sdk.system.config();
-    if (!primaryHostId) throw new ApiError("host_unavailable", "BB local host daemon is unavailable");
+    const primaryHostId = await localHost(bb);
     const hosts = (await bb.sdk.hosts.list({ type: "persistent" })).filter((host) => host.lifecycle.phase === "active");
     return { primaryHostId, hosts: hosts.sort((a, b) => Number(b.id === primaryHostId) - Number(a.id === primaryHostId)) };
   }
@@ -490,6 +500,6 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   }
 
   bb.onDispose(() => creating.clear());
-  return { selection, ownFolder, list, metadata, creationOptions, machineList, installedProviders, providerStates, hostOf, create, discover, importRepos, configure };
+  return { selection, ownFolder, list, metadata, creationOptions, machineList, installedProviders, providerStates, hostOf, propose, create, moveExtraFolders, discover, importRepos, configure };
 }
 export type MinecraftProjects = ReturnType<typeof minecraftProjects>;

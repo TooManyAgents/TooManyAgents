@@ -319,7 +319,9 @@ export function minecraftWorlds(bb: BbPluginApi) {
     if (sessions.get(body.live.worldId) !== body.live || working((await bb.sdk.threads.get({ threadId })).status)) return;
     // Copy before clearing: an interrupted move leaves both names, never neither.
     await bb.sdk.threads.updatePluginMetadata({ threadId,
-      set: { worldId: body.live.worldId, agentId: body.agentId, adoptedFrom: source }, remove: ["owner"] });
+      set: { worldId: body.live.worldId, agentId: body.agentId, adoptedFrom: source,
+        // How a continued Codex session reaches its tools; see sessions/mcp.ts.
+        ...(previous.continued === true && typeof previous.nonce === "string" ? { continued: true, nonce: previous.nonce } : {}) }, remove: ["owner"] });
     identities.set(threadId, { worldId: body.live.worldId, agentId: body.agentId });
     const identity = ["worldId", "agentId", "nonce"];
     if (source === OWNERSHIP_NAMESPACE)

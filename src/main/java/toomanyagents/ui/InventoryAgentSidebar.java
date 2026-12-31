@@ -43,6 +43,9 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
     private static final String[] UNREAD = {".........", "...###...", "..#####..", ".#######.", ".#######.", ".#######.", "..#####..", "...###...", "........."};
     private static final String[] READ = {".........", "...###...", "..#...#..", ".#.....#.", ".#.....#.", ".#.....#.", "..#...#..", "...###...", "........."};
     private static final String[] LOCATE = {"..#####..", ".##...##.", ".#.....#.", ".#..#..#.", ".#.....#.", ".##...##.", "..##.##..", "...###...", "....#...."};
+    private static final String SEARCH = "Search", NEW = "+ New Agent";
+    // Where the header's words can start, past the toggle, and the room between them.
+    private static final int HEADER = 22, GAP = 8;
     // Room a row keeps beside its name for the fold and the three hover actions.
     private static final int ACTIONS = 50;
 
@@ -56,7 +59,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
     private final AgentUiAccess access;
     private final Screen parent;
     private final Consumer<String> select, newAgent, editProject;
-    private final Runnable openSettings, resolveWorld;
+    private final Runnable search, openSettings, resolveWorld;
     private final BooleanSupplier keysShown, numbersShown;
     private final boolean icons;
     private final Map<String, JsonObject> projects = new LinkedHashMap<>();
@@ -87,18 +90,19 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
     private String actionTooltip = "";
 
     /**
-     * editProject receives a project id, or "" to create one. keysShown says when the number keys work, and
+     * keysShown says when the number keys work, and
      * numbersShown whether the numbers are the strip's rather than an open request's. icons keeps it collapsed, with
      * nothing to open it.
      */
     public InventoryAgentSidebar(AgentUiAccess access, Screen parent, Consumer<String> select, Consumer<String> newAgent, Consumer<String> editProject,
-                                 Runnable openSettings, Runnable resolveWorld, BooleanSupplier keysShown, BooleanSupplier numbersShown, boolean icons) {
+                                 Runnable search, Runnable openSettings, Runnable resolveWorld, BooleanSupplier keysShown, BooleanSupplier numbersShown, boolean icons) {
         super(Component.literal("Agents"));
         this.access = access;
         this.parent = parent;
         this.select = select;
         this.newAgent = newAgent;
         this.editProject = editProject;
+        this.search = search;
         this.openSettings = openSettings;
         this.resolveWorld = resolveWorld;
         this.keysShown = keysShown;
@@ -137,7 +141,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
     int preferredWidth() { return Math.max(preferred, minimumWidth()); }
 
     private int minimumWidth() {
-        int header = 22 + width("+ Project") + 8 + width("+ Agent") + 6;
+        int header = HEADER + searchWidth() + GAP + width(NEW) + 6;
         // Keep two updates and the overflow indicator visible at the minimum width.
         int footer = 6 + 4 * 7 + 13 + 2 * MARK + width("+") + 3 + 4 * 6 + 6;
         return Math.max(Math.round(ChatDetails.MIN * type()), Math.max(header, footer));
@@ -261,12 +265,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
         if (text > 0) {
             if (worldLabel == null) worldLabel = WorldLocationScreen.needed(access) ? WorldLocationScreen.label(access) : "";
             if (!worldLabel.isEmpty()) quiet(g, worldLabel, w - 6 - width(worldLabel), 10, text, mouseX, mouseY, resolveWorld);
-            else {
-                int agentX = w - 6 - width("+ Agent");
-                quiet(g, "+ Agent", agentX, 10, text, mouseX, mouseY, () -> newAgent.accept(""));
-                if (toomanyagents.TooManyAgentsClientSettings.get().spawns(false))
-                    quiet(g, "+ Project", agentX - 8 - width("+ Project"), 10, text, mouseX, mouseY, () -> editProject.accept(""));
-            }
+            else header(g, w, text, mouseX, mouseY);
         }
 
         var layout = layout();
@@ -320,6 +319,21 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
                 // Near the bottom it goes above the pointer rather than sliding up over what it names.
                 y + 10 + tooltipHeight <= height - 4 ? y + 10 : Math.max(4, y - tooltipHeight - 8)), mouseX, mouseY/*? if >=1.21.6 {*/, true/*?}*/);
     }
+
+    /** Search and a new agent, right of the corner toggle. A window too small for the sidebar's least width shortens the second. */
+    private void header(GuiGraphicsExtractor g, int w, float alpha, int mouseX, int mouseY) {
+        String label = HEADER + searchWidth() + GAP + width(NEW) + 6 <= width ? NEW : "+ New";
+        int newX = w - 6 - width(label), x = newX - GAP - searchWidth();
+        quiet(g, label, newX, 10, alpha, mouseX, mouseY, () -> newAgent.accept(""));
+        boolean over = within(mouseX, mouseY, x - 2, 8, x + searchWidth() + 2, 20);
+        float type = type();
+        int ink = alpha(over ? WHITE : MUTED, alpha);
+        Draw.pattern(g, AgentSearchScreen.ICON, x, middle(10, type), type, ink);
+        label(g, SEARCH, x + 10 * type, middle(10, type), ink, type, false);
+        hits.add(new Hit(x - 2, 8, x + searchWidth() + 2, 20, search));
+    }
+
+    private int searchWidth() { return width(SEARCH) + (int) Math.ceil(10 * type()); }
 
     private int screenWidth() { return (int) (minecraft.getWindow().getGuiScaledWidth() / InventoryAgents.faceScale()); }
 

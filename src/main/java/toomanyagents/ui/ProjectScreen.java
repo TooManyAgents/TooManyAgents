@@ -81,6 +81,7 @@ public final class ProjectScreen extends SettingsFormScreen {
         return projectId.isBlank()?"New project":name.isBlank()?"Project settings":name;
     }
     @Override protected String doneLabel(){return projectId.isBlank()&&!deciding()?"Create project":"Done";}
+    @Override protected boolean canFinish(){return !busy&&!choosing;}
     // Creating is Done's; Escape leaves without it.
     @Override protected void done(){if(projectId.isBlank()&&!deciding())save();else onClose();}
     private boolean deciding(){return world().has("needsDecision")&&world().get("needsDecision").getAsBoolean();}
@@ -186,9 +187,17 @@ public final class ProjectScreen extends SettingsFormScreen {
             String folder=path==null?"":path.replaceAll("/+$","");
             String clash=folder.isBlank()||row.extra==null?"":clash(folder,row.extra.stream().map(e->e.path).toList());
             feedback=clash;
-            if(!folder.isBlank()&&clash.isEmpty())row.path=folder;
-            defaultName();
-            rebuildForm();
+            if(folder.isBlank()||!clash.isEmpty()||!projectId.isBlank()){
+                if(!folder.isBlank()&&clash.isEmpty())row.path=folder;
+                rebuildForm();
+                return;
+            }
+            var propose=request("propose");propose.addProperty("folder",folder);
+            run(propose,proposed->{
+                if(!text(proposed,"projectId").isBlank()){feedback="That folder is already the project "+text(proposed,"name")+".";return;}
+                row.path=folder;
+                if(name.isBlank())name=text(proposed,"name");
+            });
         });
     }
     /** Chooses an extra folder for row, or adds one when row is null. */
@@ -225,14 +234,8 @@ public final class ProjectScreen extends SettingsFormScreen {
         }catch(RuntimeException invalid){return "That folder can't be used.";}
         return "";
     }
-    private void defaultName(){
-        String primary=folders.isEmpty()?"":folders.get(0).path.strip();
-        if(!name.isBlank()||primary.isBlank())return;
-        try{var leaf=Path.of(primary).getFileName();if(leaf!=null)name=leaf.toString();}catch(Exception ignored){}
-    }
     private void save(){
         boolean creating=projectId.isBlank();
-        if(creating)defaultName();
         if(name.isBlank()||creating&&folders.get(0).path.isBlank()){feedback="Enter a name and choose a folder.";cancelClose();return;}
         var req=request(creating?"create":"configure");req.addProperty("projectId",projectId);
         req.addProperty("name",name.strip());
@@ -256,6 +259,7 @@ public final class ProjectScreen extends SettingsFormScreen {
             String id=r.has("projectId")?text(r,"projectId"):text(r,"id");
             // Creation is complete even if the caller's follow-up (such as binding a block) fails.
             projectId=id;saved=fields();
+            toomanyagents.TooManyAgentsClientSettings.get().useProject(id);
             if(created!=null){var callback=created;created=null;callback.accept(id);return;}
             minecraft.gui.setScreen(edit(access,id,back()));
         });

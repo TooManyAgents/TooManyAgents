@@ -88,8 +88,9 @@ public final class StationScreen extends SettingsFormScreen {
                 dropdown(behaviorType(state[0]), BEHAVIORS, v -> { setBehavior(state[0], v); rebuildForm(); }, enabled), null);
 
         var mobs = new ArrayList<String>();
-        for (var mob : AgentModels.array(catalog, "mobs")) mobs.add(mob.getAsString());
-        row("Mob", "The mob it spawns as. Mod default draws one from the Mod settings' default mobs.",
+        var yours = toomanyagents.TooManyAgentsClientSettings.get().selectedMobs(AgentModels.array(catalog, "providers").asList().stream().map(provider -> AgentModels.text(provider.getAsJsonObject(), "id")).toList());
+        for (var mob : AgentModels.array(catalog, "allMobs")) if (yours.isEmpty() || yours.contains(mob.getAsString())) mobs.add(mob.getAsString());
+        row("Mob", "The mob it spawns as. Mod default draws one from your mobs in Mod settings.",
             mobDropdown(text("mob"), "Mod default", mobs, value -> { change("mob", value); rebuildForm(); }, choices, this::changeMobList), null);
 
         if (!occupant().isBlank()) note("These are for the next agent here. The one here now keeps its own.");

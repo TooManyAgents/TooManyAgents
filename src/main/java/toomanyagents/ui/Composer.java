@@ -43,6 +43,7 @@ final class Composer {
         boolean choice() { return row == Row.CHOICE; }
     }
     enum Row { CHOICE, HEADING, NOTE, DISABLED }
+    private record Footer(String label, Runnable run) {}
     enum Mark { NONE, PROJECT, PROVIDER, MOB }
 
     /** One lettered setting: a list to pick from, a switch, or an action. Locked ones show without a key. */
@@ -56,9 +57,10 @@ final class Composer {
         Consumer<String> choose = value -> {};
         BooleanSupplier shown = () -> true, locked = () -> false, on;
         Runnable action;
-        // A row under the list that leads elsewhere; clicked only, never keyed.
-        String footer = "";
-        Runnable footerAction;
+        /** Whether the host has placed it above the chat, where its list opens below it; it has no chip then. */
+        BooleanSupplier placed = () -> false;
+        // Rows under the list that lead elsewhere; clicked only, never keyed.
+        final List<Footer> footers = new ArrayList<>();
         Mark mark = Mark.NONE;
         Supplier<String> markValue = () -> "";
         IntSupplier color = () -> WHITE;
@@ -70,9 +72,10 @@ final class Composer {
         Control label(Supplier<String> value) { label = value; return this; }
         Control tip(Supplier<String> value) { tip = value; return this; }
         Control options(Supplier<List<Option>> value, Consumer<String> chosen) { options = value; choose = chosen; return this; }
-        Control footer(String label, Runnable run) { footer = label; footerAction = run; return this; }
+        Control footer(String label, Runnable run) { footers.add(new Footer(label, run)); return this; }
         Control shown(BooleanSupplier value) { shown = value; return this; }
         Control locked(BooleanSupplier value) { locked = value; return this; }
+        Control placed(BooleanSupplier value) { placed = value; return this; }
         /** A switch: the letter flips it. */
         Control toggle(BooleanSupplier value, Runnable flip) { on = value; action = flip; return this; }
         Control action(Runnable value) { action = value; return this; }
@@ -189,7 +192,7 @@ final class Composer {
     private Control open;
     private int highlight, scroll, column, row, identityY, barTop, screenBottom, detailsX1, behaviorX;
     /** Whether who the agent is shows on a line above the message, for hosts without details beside it. */
-    private boolean inline;
+    private BooleanSupplier inline = () -> false;
 
     /**
      * thinks (model, reasoning, permissions) is the settings row under the message and works (project, folder) the
@@ -259,8 +262,8 @@ final class Composer {
         return words.isBlank() ? List.of() : input.font().split(Component.literal(words).withStyle(net.minecraft.ChatFormatting.ITALIC), input.getWidth() - 8);
     }
 
-    /** Keeps the identity on a line above the message instead of in the host's details. */
-    Composer inline() { inline = true; return this; }
+    /** When to keep the identity on a line above the message instead of in the host's details or page. */
+    Composer inline(BooleanSupplier value) { inline = value; return this; }
 
     private Control corner;
 
@@ -514,7 +517,7 @@ final class Composer {
 
     private java.util.Optional<Control> control(int key) {
         for (var control : controls()) {
-            boolean reachable = !detail(control) || inline || detailsShown.getAsBoolean();
+            boolean reachable = !detail(control) || inline.getAsBoolean() || detailsShown.getAsBoolean();
             if (control.keyed() && control.key == key && control.shown.getAsBoolean() && reachable) return java.util.Optional.of(control);
         }
         return java.util.Optional.empty();
@@ -581,6 +584,7 @@ final class Composer {
         int chipsY = bottom - ROW - 2, extra = extraHeight(rows);
         int barY1 = chipsY - extra - 3, barY0 = barY1 - input.getHeight() - 3;
         barTop = barY0;
+        boolean inline = this.inline.getAsBoolean();
         identityY = barY0 - (inline || cornerShown() ? 13 : 1);
         screenBottom = bottom;
         popupX0 = x0;
@@ -655,7 +659,10 @@ final class Composer {
     /** How much room the status takes above the composer. */
     int statusHeight(String status, int width) { return 12 * statusLines(status, width).size(); }
 
-    private int popupX0, popupX1;
+    private int popupX0, popupX1, behaviorsX0;
+
+    /** Where the open behaviors panel begins, below 0 when it reaches over the sidebar. */
+    int reach() { return behaviorsOpen ? Math.min(0, behaviorsX0) : 0; }
 
     /** The open list or behaviors panel, over everything else. widest is how far right a details list may reach. */
     void renderPopups(GuiGraphicsExtractor graphics, int widest, int mouseX, int mouseY) {
@@ -697,14 +704,7 @@ final class Composer {
         int at = x + KeyBadge.width("W") + 5;
         // N: the name.
         int next = detailRow(graphics, name, 10, x, y, x1, editingName, clipTop, clipBottom, mouseX, mouseY);
-        if (editingName) {
-            int boxW = Math.min(x1 - at + 2, Math.max(font.width(nameDraft), 30) + 6);
-            graphics.fill(at - 2, y - 1, at - 2 + boxW, y + 10, 0xFF000000);
-            if (freshName) graphics.fill(at - 1, y, at + font.width(nameDraft), y + 9, 0xFF4A4A4A);
-            graphics.outline(at - 2, y - 1, boxW, 11, 0x90FFFFFF);
-            graphics.text(font, nameDraft, at, y + 1, WHITE, false);
-            if (System.currentTimeMillis() / 500 % 2 == 0) graphics.text(font, "_", at + font.width(nameDraft), y + 1, WHITE, false);
-        } else graphics.text(font, Draw.ellipsis(nameValue.get(), x1 - at), at, y + 1, WHITE, false);
+        nameText(graphics, at, y, x1, false);
         y = next;
         // B: a text-sized face and the mob's name.
         next = detailRow(graphics, mob, 10, x, y, x1, open == mob, clipTop, clipBottom, mouseX, mouseY);
@@ -731,6 +731,61 @@ final class Composer {
         }
         y = clickedRow(graphics, archive, InventoryAgentSidebar.ARCHIVE, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
         return clickedRow(graphics, undo, UNDO, x, y, x1, at, clipTop, clipBottom, mouseX, mouseY);
+    }
+
+    /** The name, or the box it is edited in, no further than x1. */
+    private void nameText(GuiGraphicsExtractor graphics, int x, int y, int x1, boolean shadow) {
+        if (!editingName) { graphics.text(font, Draw.ellipsis(nameValue.get(), x1 - x), x, y + 1, WHITE, shadow); return; }
+        int boxW = Math.min(x1 - x + 2, Math.max(font.width(nameDraft), 30) + 10);
+        graphics.fill(x - 2, y - 1, x - 2 + boxW, y + 10, 0xFF000000);
+        // Of a name longer than the box, the end that is being typed shows.
+        String shown = font.plainSubstrByWidth(nameDraft, boxW - 10, true);
+        if (freshName) graphics.fill(x - 1, y, x + font.width(shown), y + 9, 0xFF4A4A4A);
+        graphics.outline(x - 2, y - 1, boxW, 11, 0x90FFFFFF);
+        graphics.text(font, shown, x, y + 1, WHITE, false);
+        if (System.currentTimeMillis() / 500 % 2 == 0) graphics.text(font, "_", x + font.width(shown), y + 1, WHITE, false);
+    }
+
+    /**
+     * A new agent on its page, after its body: its name, and beside it what it does, in lines step apart.
+     * They fill three lines from y, whichever kind of agent it is.
+     */
+    void page(GuiGraphicsExtractor graphics, int x, int y, int x1, int step, int mouseX, int mouseY) {
+        detailsX1 = x1;
+        var rows = new ArrayList<String[]>();
+        boolean world = behaviors.get().world;
+        for (var row : behaviors.get().rows()) rows.add(world ? new String[] {"Behavior", row[1]} : row);
+        int behaviorRows = rows.size();
+        if (mode.shown.getAsBoolean()) rows.add(new String[] {"Mode", mode.label.get()});
+        int labels = rows.stream().mapToInt(row -> font.width(row[0])).max().orElse(0) + 8, values = rows.stream().mapToInt(row -> font.width(row[1])).max().orElse(0);
+        // In a narrow chat the name keeps some room.
+        int at = Math.max(x + 44, Math.min(x + 116, x1 - labels - values));
+        // Space between the two shows they are separate buttons, unlike a project agent's behaviors, which open together.
+        int gap = rows.size() > behaviorRows ? step / 2 : 0, top = y + (3 * step - rows.size() * step - gap) / 2, modeY = top + behaviorRows * step + gap;
+        part(graphics, behavior, at, top, Math.min(x1, at + labels + values), top + behaviorRows * step, behaviorsOpen, mouseX, mouseY);
+        if (rows.size() > behaviorRows) part(graphics, mode, at, modeY, Math.min(x1, at + labels + values), modeY + step, open == mode, mouseX, mouseY);
+        for (int i = 0; i < rows.size(); i++) {
+            int rowY = (i < behaviorRows ? top + i * step : modeY) + (step - 8) / 2;
+            graphics.text(font, rows.get(i)[0], at, rowY, DIM, false);
+            graphics.text(font, Draw.ellipsis(font, rows.get(i)[1], x1 - at - labels), at + labels, rowY, WHITE, false);
+        }
+        int room = at - 10 - x, width = Math.min(room, font.width(editingName ? nameDraft : nameValue.get())), nameY = y + (3 * step - 10) / 2;
+        part(graphics, name, x, nameY, x + width, nameY + 10, editingName, mouseX, mouseY);
+        if (!editingName && usable(name)) for (int dash = x; dash < x + width - 2; dash += 4) graphics.fill(dash, nameY + 11, dash + 2, nameY + 12, DIM);
+        nameText(graphics, x, nameY, x + room, false);
+    }
+
+    /** A part of the page that edits a setting. */
+    private void part(GuiGraphicsExtractor graphics, Control control, int x0, int y0, int x1, int y1, boolean active, int mouseX, int mouseY) {
+        if (usable(control) && (active || within(mouseX, mouseY, x0 - 4, y0, x1 + 4, y1))) graphics.fill(x0 - 4, y0, x1 + 4, y1, 0x18FFFFFF);
+        place(graphics, control, x0 - 4, y0, x1 + 4, y1, () -> press(control));
+    }
+
+    /** Takes clicks for a control its host draws, and shows its key to its left. */
+    void place(GuiGraphicsExtractor graphics, Control control, int x0, int y0, int x1, int y1, Runnable click) {
+        if (!usable(control)) { tipOnly(control, x0, y0, x1, y1); return; }
+        hits.add(new Hit(x0, y0, x1, y1, click, control));
+        if (badged(control)) KeyBadge.draw(graphics, control.letter, x0 - KeyBadge.width(control.letter) - 2, (y0 + y1 - KeyBadge.ROW) / 2);
     }
 
     /** A row that's clicked only, so its gutter shows an icon instead of a key. Its label's lines wrap, so a warning can follow it. */
@@ -787,14 +842,7 @@ final class Composer {
         hits.add(new Hit(x - 2, y - 1, x + w + 2, y + 10, () -> press(name), name));
         at = x;
         at += badge(graphics, "N", at, y - 1) + key;
-        if (editingName) {
-            int boxW = Math.max(font.width(nameDraft), 30) + 6;
-            graphics.fill(at - 2, y - 1, at - 2 + boxW, y + 10, 0xFF000000);
-            if (freshName) graphics.fill(at - 1, y, at + font.width(nameDraft), y + 9, 0xFF4A4A4A);
-            graphics.outline(at - 2, y - 1, boxW, 11, 0x90FFFFFF);
-            graphics.text(font, nameDraft, at, y + 1, WHITE, false);
-            if (System.currentTimeMillis() / 500 % 2 == 0) graphics.text(font, "_", at + font.width(nameDraft), y + 1, WHITE, false);
-        } else graphics.text(font, shownName, at, y + 1, WHITE, true);
+        nameText(graphics, at, y, x1, true);
         x += w + 8;
         // V: behaviors, a world agent's as a phrase and any other's as each state's icon and word.
         var b = behaviors.get();
@@ -844,8 +892,17 @@ final class Composer {
             }
     }
 
+    // The room a row of settings has.
+    private int rowRoom = Integer.MAX_VALUE;
+
+    /** What a chip says. One longer than a row, such as a deep folder, keeps its end. */
+    private String chipLabel(Control control) {
+        String label = control.label.get();
+        return font.width(label) <= rowRoom ? label : "…" + font.plainSubstrByWidth(label, rowRoom - font.width("…"), true);
+    }
+
     int chipWidth(Control control) {
-        int label = control.mark == Mark.PROVIDER && ProviderIcon.hasOwn(control.markValue.get()) ? ProviderIcon.SIZE : font.width(control.label.get());
+        int label = control.mark == Mark.PROVIDER && ProviderIcon.hasOwn(control.markValue.get()) ? ProviderIcon.SIZE : font.width(chipLabel(control));
         int mark = control.mark == Mark.PROJECT || control.on != null ? 9 : 0;
         return (badged(control) ? KeyBadge.width(control.letter) + 4 : 0) + mark + label + (control == corner ? 3 + UP.length : 0);
     }
@@ -890,12 +947,12 @@ final class Composer {
      * long for the chat carries on below. The context meter keeps the right end.
      */
     private List<List<Control>> settingsRows(int width) {
-        int room = width - TEXT - 2 - font.lineHeight - 6;
+        int room = rowRoom = width - TEXT - 2 - font.lineHeight - 6;
         var rows = new ArrayList<List<Control>>();
         for (var group : List.of(thinks, works)) {
             List<Control> row = new ArrayList<>();
             int used = 0;
-            for (var control : shown(group)) {
+            for (var control : shown(group)) if (!control.placed.getAsBoolean()) {
                 int step = gapBefore(control) + chipWidth(control);
                 if (!row.isEmpty() && used + step > room) {
                     rows.add(row);
@@ -941,14 +998,14 @@ final class Composer {
             at += 9;
         }
         if (control.mark == Mark.PROVIDER && ProviderIcon.hasOwn(control.markValue.get())) ProviderIcon.render(graphics, control.markValue.get(), at, y + 1);
-        else graphics.text(font, control.label.get(), at, y + 1, usable || control.locked.getAsBoolean() ? color : DIM, true);
+        else graphics.text(font, chipLabel(control), at, y + 1, usable || control.locked.getAsBoolean() ? color : DIM, true);
         if (control == corner) Draw.pattern(graphics, UP, x1 - UP.length, y + 1, 1, usable ? color : DIM);
         return x1;
     }
 
     /** A details control's list drops below its row; the settings' lists rise above the message. */
     private java.util.Optional<Hit> dropsFrom(Control control) {
-        return detail(control) && !inline ? hits.stream().filter(hit -> hit.control() == control).findFirst() : java.util.Optional.empty();
+        return control.placed.getAsBoolean() || detail(control) && !inline.getAsBoolean() ? hits.stream().filter(hit -> hit.control() == control).findFirst() : java.util.Optional.empty();
     }
 
     /** Where a list that rises ends: over the identity line, or over a control the host placed higher. */
@@ -960,8 +1017,9 @@ final class Composer {
         var row = dropsFrom(control);
         int bottom = row.isPresent() ? screenBottom : Math.max(60, riseFrom(control)), top = row.map(hit -> hit.y1() + 1).orElse(8);
         if (searchable(control)) bottom -= ROW;
-        if (control.footerAction != null) bottom -= ROW;
-        return Math.max(3, (bottom - top - 8) / ROW);
+        bottom -= control.footers.size() * ROW;
+        // One the host placed covers what is below it, so it stays short.
+        return Math.clamp((bottom - top - 8) / ROW, 3, control.placed.getAsBoolean() ? 9 : Integer.MAX_VALUE);
     }
 
     private void list(GuiGraphicsExtractor graphics, Control control, int widest, int mouseX, int mouseY) {
@@ -972,14 +1030,14 @@ final class Composer {
         int rows = Math.max(1, Math.min(options.size(), visibleRows(control)));
         int labelWidth = font.width("No matches");
         for (var option : all) labelWidth = Math.max(labelWidth, font.width(option.label()) + (option.row() != Row.HEADING || option.note().isEmpty() ? 0 : font.width(option.note()) + 10));
-        labelWidth = Math.max(labelWidth, font.width(control.footer));
+        for (var footer : control.footers) labelWidth = Math.max(labelWidth, font.width(footer.label()));
         String reason = null;
         boolean icons = control.mark != Mark.NONE;
         var drop = dropsFrom(control);
         int minX = popupX0, maxX = drop.isPresent() ? Math.max(popupX1, Math.min(widest, detailsX1 + 3)) : popupX1;
         int width = Math.min(maxX - minX, 10 + KeyBadge.width("9") + 5 + (icons ? 13 : 0) + labelWidth + 10 + font.width("default") + 6 + font.width("✔") + 8);
-        boolean footer = control.footerAction != null;
-        int height = rows * ROW + 6 + (header ? ROW : 0) + (footer ? ROW : 0);
+        if (control.placed.getAsBoolean()) width = drop.map(hit -> hit.x1() - hit.x0()).orElse(width);
+        int height = rows * ROW + 6 + (header ? ROW : 0) + control.footers.size() * ROW;
         var anchor = hits.stream().filter(hit -> hit.control() == control).findFirst();
         int x0 = Math.clamp(anchor.map(Hit::x0).orElse(minX), minX, maxX - width);
         int y0 = drop.map(hit -> Math.min(hit.y1() + 1, screenBottom - height)).orElse(riseFrom(control) - height);
@@ -994,8 +1052,8 @@ final class Composer {
         if (header) {
             graphics.text(font, control.title, x0 + 6, y + 2, MUTED, false);
             int at = x0 + 6 + font.width(control.title) + 8;
-            if (filter.isEmpty()) graphics.text(font, "type to filter", at, y + 2, DIM, false);
-            else graphics.text(font, filter + "_", at, y + 2, WHITE, false);
+            if (filter.isEmpty()) graphics.text(font, Draw.ellipsis(font, "type to filter", x1 - 6 - at), at, y + 2, DIM, false);
+            else graphics.text(font, font.plainSubstrByWidth(filter + "_", x1 - 6 - at, true), at, y + 2, WHITE, false);
             y += ROW;
         }
         if (options.isEmpty()) graphics.text(font, "No matches", x0 + 6 + KeyBadge.width("9") + 5, y + 2, DIM, false);
@@ -1049,15 +1107,15 @@ final class Composer {
             if (option.current()) graphics.text(font, "✔", end - font.width("✔"), rowY + 2, WHITE, false);
             if (option.isDefault()) graphics.text(font, "default", end - font.width("✔") - 6 - font.width("default"), rowY + 2, DIM, false);
         }
-        if (footer) {
-            int rowY = y + rows * ROW;
+        for (int i = 0; i < control.footers.size(); i++) {
+            var footer = control.footers.get(i);
+            int rowY = y + (rows + i) * ROW;
             boolean over = within(mouseX, mouseY, x0 + 2, rowY, x1 - 2, rowY + ROW);
-            graphics.fill(x0 + 2, rowY, x1 - 2, rowY + 1, EDGE);
+            if (i == 0) graphics.fill(x0 + 2, rowY, x1 - 2, rowY + 1, EDGE);
             if (over) graphics.fill(x0 + 2, rowY + 1, x1 - 2, rowY + ROW, HOVER);
             int textX = x0 + 6 + KeyBadge.width("9") + 5;
-            graphics.text(font, font.plainSubstrByWidth(control.footer, x1 - 6 - textX), textX, rowY + 3, over ? WHITE : MUTED, false);
-            var run = control.footerAction;
-            hits.add(new Hit(x0 + 2, rowY, x1 - 2, rowY + ROW, () -> { close(); run.run(); }, null));
+            graphics.text(font, font.plainSubstrByWidth(footer.label(), x1 - 6 - textX), textX, rowY + 3, over ? WHITE : MUTED, false);
+            hits.add(new Hit(x0 + 2, rowY, x1 - 2, rowY + ROW, () -> { close(); footer.run().run(); }, null));
         }
         if (options.size() > rows) {
             // A thin bar shows where the visible rows sit in a longer list.
@@ -1079,13 +1137,14 @@ final class Composer {
         }
         int colW = KeyBadge.width("9") + 4 + labelWidth + 26;
         int footer = Math.max(font.width("These are your defaults"), KeyBadge.width("D") + 4 + font.width("Make these my defaults")) + 12;
-        int width = Math.max(footer, 8 + colW * columns + 6), height = 3 + ROW + rows * ROW + 4 + ROW + 3;
-        // It opens below its row, its right edge on the details' own.
+        int width = Math.max(footer, 14 + colW * columns), height = 3 + ROW + rows * ROW + 4 + ROW + 3;
+        // It opens below its row, its right edge on the details' own. Without the room, it goes on to the chat's edge, then over the sidebar.
         var anchor = hits.stream().filter(hit -> hit.control() == behavior).findFirst();
-        int right = Math.min(widest, detailsX1 + 3);
-        int x0 = Math.max(popupX0, right - width), y0 = anchor.map(hit -> Math.min(hit.y1() + 1, screenBottom - height)).orElse(identityY - 2 - height);
+        int right = Math.min(widest, Math.max(detailsX1 + 3, popupX0 + width)), x0 = right - width, y0 = anchor.map(hit -> Math.min(hit.y1() + 1, screenBottom - height)).orElse(identityY - 2 - height);
+        boolean inline = this.inline.getAsBoolean();
         if (inline) { x0 = Math.max(popupX0, Math.min(behaviorX - 6, popupX1 - width)); y0 = identityY - 2 - height; }
         int x1 = x0 + width, y1 = y0 + height;
+        behaviorsX0 = x0;
         hits.add(new Hit(x0, y0, x1, y1, NOTHING, null));
         graphics.pose().pushMatrix();
         Draw.lift(graphics, 400);

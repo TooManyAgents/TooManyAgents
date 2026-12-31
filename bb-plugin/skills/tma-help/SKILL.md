@@ -7,7 +7,7 @@ description: Answer player questions about using the Too Many Agents mod in Mine
 
 Give the shortest steps from where the player is now, using the labels they'll see. Say what should happen. If something fails, distinguish what you've observed from the likely cause. Check the relevant setting before suggesting a reset.
 
-Both kinds of agents have visible mob bodies. **This world** gives a world agent the tools to play Minecraft. A coding project or **No project** gives a project agent a body that can move and use screens but can't mine or build. Changing the mob doesn't switch roles.
+Both kinds of agents have visible mob bodies. A **World agent** has the tools to play Minecraft. A **Project agent**, in a coding project or **No project**, has a body that can move and use screens but can't mine or build. Changing the mob doesn't switch roles.
 
 - For controls, spawning, chat, voice, who hears a microphone, agent behavior, game modes, wards, undo or packs, read [Playing with agents](references/playing.md).
 - For projects, stations, screens, chat privacy in multiplayer, or dedicated servers, read [Workspaces and multiplayer](references/workspaces.md).

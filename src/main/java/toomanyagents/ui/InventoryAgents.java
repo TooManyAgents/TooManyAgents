@@ -41,11 +41,9 @@ import toomanyagents.TooManyAgentsClientSettings;
 public final class InventoryAgents {
     private static InventoryAgents instance;
     private final Supplier<AgentUiAccess> access;
-    // The empty pane's rows, as last drawn.
-    private final java.util.List<Start> starts = new java.util.ArrayList<>();
-    private record Start(Runnable action, int x0, int y0, int x1, int y1) {}
-    // The projects to import, in the empty pane's place while they are being chosen.
-    private ProjectImport importing;
+    // When a workspace with no chat next asks for a new agent's draft, and how often that failed, as while the world is still attaching to BB.
+    private long startAt;
+    private int startFailures;
     private final Consumer<String> select;
     private final KeyMapping workspaceKey;
     private final Map<String, AgentChatScreen> chats = new HashMap<>();
@@ -56,6 +54,8 @@ public final class InventoryAgents {
     private Screen parent;
     private InventoryAgentSidebar sidebar;
     private AgentChatScreen chat;
+    // Shows in the chat's place until something is picked in it.
+    private AgentSearchScreen search;
     private String selected;
     private Pane left, right, focus, pressed;
     private boolean hostOpen;
@@ -133,7 +133,8 @@ public final class InventoryAgents {
         chats.forEach((id, screen) -> conversations.add(id, screen.developmentState()));
         saved.add("chats", conversations);
         var compositions = new JsonObject();
-        drafts.forEach((id, screen) -> compositions.add(id, screen.developmentState()));
+        // A placed ghost doesn't outlive the game, so neither does its draft.
+        drafts.forEach((id, screen) -> { if (!id.startsWith(PLACED) && !screen.offered()) compositions.add(id, screen.developmentState()); });
         saved.add("drafts", compositions);
         if (chat != null && chat.draft())
             drafts.forEach((id, screen) -> { if (screen == chat) saved.addProperty("draftKey", id); });
@@ -214,15 +215,16 @@ public final class InventoryAgents {
         if (!Objects.equals(world, session)) {
             chats.values().forEach(AgentChatScreen::removed);drafts.values().forEach(AgentChatScreen::removed);
             world = session;
-            chats.clear(); drafts.clear(); selected = null; chat = null; parent = null;
+            chats.clear(); drafts.clear(); selected = null; chat = null; search = null; parent = null;
         }
         // A new screen, or a change between faces alone and the full sidebar, as from the settings beside them.
         if (parent != screen || sidebar == null || sidebar.icons() != icons(screen)) {
             newAgentRequest++;
             parent = screen;
-            importing = null;
+            search = null;
+            startAt = 0; startFailures = 0;
             // A face among the inventory's icons opens its agent's chat in full.
-            sidebar = new InventoryAgentSidebar(access.get(), parent, icons(screen) ? this::openInFull : this::open, project -> newAgent(projectSettings(project)), this::openProject, this::openModSettings,
+            sidebar = new InventoryAgentSidebar(access.get(), parent, icons(screen) ? this::openInFull : this::open, project -> newAgent(projectSettings(project)), this::openProject, () -> openSearch(null, false), this::openModSettings,
                 this::openWorldLocation, this::keysShown, () -> !chatClaimsNumbers(), icons(screen));
             // A workspace returned to keeps the chat that was open; a new one opens on its agent.
             if (screen instanceof AgentWorkspaceScreen workspace && workspace.firstShown()) {
@@ -230,7 +232,7 @@ public final class InventoryAgents {
                 selected = workspace.initialAgentId().isBlank() ? null : workspace.initialAgentId();
                 if (!keepDraft) chat = selected == null ? null : chats.computeIfAbsent(selected, key -> new AgentChatScreen(access.get(), key));
                 if (chat != null) select.accept(selected);
-                workspace.setFileDropHandler(paths -> { if (chat != null && right != null) chat.onFilesDrop(paths); });
+                workspace.setFileDropHandler(paths -> { if (chat != null && search == null && right != null) chat.onFilesDrop(paths); });
             }
             // A new agent's draft comes once its settings load.
             if (screen instanceof AgentComposerScreen composer) {
@@ -255,9 +257,9 @@ public final class InventoryAgents {
             // Resting on the hotbar, and tall enough for the composer's lists to rise above it.
             float scale = panelScale();
             int width = Math.min(screen.width - 8, Math.round(CHAT_WIDTH * scale));
-            right = chat == null ? null : layout(right, chat, (screen.width - width) / 2, 0, width, screen.height - 25, scale);
+            right = front() == null ? null : layout(right, front(), (screen.width - width) / 2, 0, width, screen.height - 25, scale);
             if (focus == null && right != null) focus = right;
-            if (right != null && composer.takeAnswering()) chat.answer();
+            if (chat != null && right != null && composer.takeAnswering()) chat.answer();
             return true;
         }
         int margin = 8, leftEdge, rightEdge;
@@ -288,10 +290,10 @@ public final class InventoryAgents {
         }
         left = layout(left, sidebar, 0, 0, Math.round(Math.max(InventoryAgentSidebar.RAIL * faces, Math.min(sidebar.preferredWidth() * faces, leftEdge - margin))), screen.height, faces);
         int chatWidth = Math.min(rightSpace, Math.round(CHAT_WIDTH * scale));
-        right = chat == null ? null : layout(right, chat, rightEdge + margin, margin, chatWidth, availableHeight, scale);
+        right = front() == null ? null : layout(right, front(), rightEdge + margin, margin, chatWidth, availableHeight, scale);
         // The chat's details fill the free space between the sidebar and the inventory, when it fits them.
         int gap0 = left == null ? 0 : left.x + Math.round(sidebar.visibleWidth() * faces), gap1 = Math.min(leftEdge - margin, gap0 + Math.round(TooManyAgentsClientSettings.get().detailsWidth() * scale));
-        details = right != null && gap1 - gap0 >= ChatDetails.MIN * scale ? new int[] {gap0, gap1} : null;
+        details = right != null && search == null && gap1 - gap0 >= ChatDetails.MIN * scale ? new int[] {gap0, gap1} : null;
         if (chat != null) chat.dockDetails(right == null || details == null ? null
             : new int[] {(int) Math.floor(right.localX(gap0)), (int) Math.ceil(right.localX(gap1))});
         return true;
@@ -327,18 +329,18 @@ public final class InventoryAgents {
         int width = Math.max(1, screen.width - target - 2);
         float scale = panelScale();
         int x = edge + 2;
-        right = chat == null ? null : layout(right, chat, x, 4, width, height, scale);
+        right = front() == null ? null : layout(right, front(), x, 4, width, height, scale);
         if (focus == null && right != null) focus = right;
     }
 
     /** While the chat's open request takes the number keys, the strip's numbers wait. */
-    private boolean chatClaimsNumbers() { return focus == right && chat != null && chat.claimsNumbers(); }
+    private boolean chatClaimsNumbers() { return focus == right && search == null && chat != null && chat.claimsNumbers(); }
 
-    /** Whether the focused pane types: a field has focus, or the chat, which always types. */
+    /** Whether the focused pane types: a field has focus, or a chat with its composer. */
     private boolean typesText() {
         if (focus == null || focus == left) return false;
         var focused = focus.screen.getFocused();
-        return focused instanceof EditBox || focused instanceof MultiLineEditBox || focus == right && chat != null;
+        return focused instanceof EditBox || focused instanceof MultiLineEditBox || focus == right && search == null && chat != null && !chat.offered();
     }
 
     /** Whether a pane beside screen takes typed keys, which the screen then leaves alone, as it would for its own field. */
@@ -353,7 +355,7 @@ public final class InventoryAgents {
      */
     private boolean keysShown() {
         boolean here = !overlay() && (focus == left || focus == right || focus == null && standalone());
-        return here && Composer.keys() && (chat == null || !chat.consumesEscape());
+        return here && Composer.keys() && (search != null || chat == null || !chat.consumesEscape());
     }
 
     public void openStandalone(String id) {
@@ -380,11 +382,8 @@ public final class InventoryAgents {
         });
     }
 
-    /** Opens a project's settings, or a new project for "". */
-    private void openProject(String projectId) {
-        var back = backTo(parent);
-        leaveFor(projectId.isBlank() ? ProjectScreen.create(access.get(), back) : ProjectScreen.edit(access.get(), projectId, back));
-    }
+    /** Opens a project's settings. */
+    private void openProject(String projectId) { leaveFor(ProjectScreen.edit(access.get(), projectId, backTo(parent))); }
 
     private void openModSettings() {
         if (!(parent instanceof TooManyAgentsSettingsScreen)) leaveFor(new TooManyAgentsSettingsScreen(access.get(), backTo(parent)));
@@ -465,7 +464,10 @@ public final class InventoryAgents {
         settings = withDefaultProject(settings, access.get());
         var client = Minecraft.getInstance();
         if (!supports(client.gui.screen())) client.gui.setScreen(new AgentComposerScreen(null, false));
-        if (prepare(client.gui.screen())) draftAgent(settings);
+        if (!prepare(client.gui.screen())) return;
+        // Without a project, as before they are read, it starts at the choices.
+        if (parent instanceof AgentWorkspaceScreen && AgentModels.text(settings, "projectId").isBlank()) settings.addProperty("offered", true);
+        draftAgent(settings);
     }
 
     /** These settings, with the default project when they name none. */
@@ -523,13 +525,13 @@ public final class InventoryAgents {
     /** Whether this chat is the one on screen. */
     static boolean showing(AgentChatScreen chat) {
         var self = instance;
-        return self != null && self.chat == chat && self.right != null && Minecraft.getInstance().gui.screen() == self.parent;
+        return self != null && self.chat == chat && self.search == null && self.right != null && Minecraft.getInstance().gui.screen() == self.parent;
     }
 
-    /** The open draft's creation settings, while it shows. */
+    /** The open draft's creation settings, while its body shows in the world. */
     public static JsonObject shownDraft() {
         var self = instance;
-        if (self == null || self.chat == null || !self.chat.draft() || self.right == null || Minecraft.getInstance().gui.screen() != self.parent) return null;
+        if (self == null || self.chat == null || self.search != null || !self.chat.draft() || self.chat.offered() || self.right == null || Minecraft.getInstance().gui.screen() != self.parent) return null;
         return self.chat.creationSettings();
     }
 
@@ -550,6 +552,11 @@ public final class InventoryAgents {
             if (request != newAgentRequest || client.gui.screen() != requestScreen
                     || !Objects.equals(world, requestWorld) || parent != requestScreen || access.get() != requestAccess) return;
             if (failure != null) {
+                if (parent instanceof AgentWorkspaceScreen && chat == null) {
+                    // Keeps asking, and says so once.
+                    startAt = System.currentTimeMillis() + 1000;
+                    if (++startFailures != 5) return;
+                }
                 Toasts.show("Could not start a new chat", Errors.sentence(failure));
                 if (overlay()) parent.onClose();
                 return;
@@ -559,9 +566,11 @@ public final class InventoryAgents {
             if (provider.isBlank()) provider = AgentModels.text(AgentModels.object(config, "draftDefaults"), "providerId");
             if (provider.isBlank()) provider = AgentModels.text(AgentModels.object(config, "generalSettings"), "defaultProviderId");
             if (!provider.isBlank()) draft.addProperty("providerId", provider);
-            // A ghost placed in the world keeps its draft for as long as it waits; see SpawnGhost.
-            boolean placed = draft.has("spawnAt");
-            openDraft(placed ? PLACED + SpawnGhost.placement() : draftProject + ":" + provider, draft, requestAccess);
+            var session = draft.get("continue") instanceof JsonObject opened ? opened : null;
+            draft.remove("continue");
+            openDraft(AgentChatScreen.destination(session != null ? session : draft), draft, requestAccess);
+            // A draft already on it keeps what was chosen there.
+            if (session != null && !chat.continues()) chat.continueSession(session);
         }));
     }
 
@@ -577,8 +586,13 @@ public final class InventoryAgents {
         showChat();
     }
 
-    private void openDraft(String key, JsonObject settings, AgentUiAccess draftAccess) {
+    private void openDraft(String destination, JsonObject settings, AgentUiAccess draftAccess) {
         if (chat != null) chat.removed();
+        dropEmptyDrafts();
+        // A ghost placed in the world keeps its draft for as long as it waits; see SpawnGhost. Any other goes by where it goes now, as the player can change that.
+        String key = settings.has("spawnAt") ? PLACED + SpawnGhost.placement() : drafts.entrySet().stream()
+            .filter(entry -> !entry.getKey().startsWith(PLACED) && entry.getValue().draft() && AgentChatScreen.destination(entry.getValue().creationSettings()).equals(destination))
+            .map(Map.Entry::getKey).findFirst().orElseGet(() -> java.util.UUID.randomUUID().toString());
         chat = drafts.computeIfAbsent(key, unused -> {
             String draftWorld = world;
             long ghost = SpawnGhost.placement();
@@ -601,15 +615,55 @@ public final class InventoryAgents {
         showChat();
     }
 
-    private void showChat() {
-        selected = null;
-        select.accept(null);
-        sidebar.selected(null);
-        chat.dock(parent, this::closeChat, this::openInventory, this::openSettings, this::chatHasKeyboard);
+    /** The chat's place. */
+    private Screen front() { return search != null ? search : chat; }
+
+    /** Whether this search is on screen. */
+    static boolean searching(AgentSearchScreen search) {
+        return instance != null && instance.search == search && Minecraft.getInstance().gui.screen() == instance.parent;
+    }
+
+    /** Finds sessions for this draft to continue. */
+    static void searchSessions(AgentChatScreen draft) { instance.openSearch(draft, true); }
+
+    /** Opens search over the chat. A session picked in it goes on in the draft it was opened from, else in a new one. */
+    private void openSearch(AgentChatScreen draft, boolean sessions) {
+        if (search != null) { focus = right; search.type(); return; }
+        // A draft still on its way would come up in its place.
+        newAgentRequest++;
+        search = new AgentSearchScreen(access.get(), sessions, overlay(), this::open, opened -> {
+            var into = draft != null ? draft : chat != null && chat.draft() && chat.offered() ? chat : null;
+            closeSearch();
+            if (into != null && into == chat) { into.continueSession(opened); return; }
+            var settings = projectSettings(AgentModels.text(opened, "projectId"));
+            settings.add("continue", opened);
+            newAgent(settings);
+            // The empty page would take its place.
+            startAt = Long.MAX_VALUE;
+        }, this::closeSearch);
+        showFront();
+    }
+
+    private void closeSearch() {
+        search = null;
+        if (chat == null) startAt = 0;
+        showFront();
+    }
+
+    private void showFront() {
         right = null;
         prepare(parent);
         focus = right;
         parent.setFocused(null);
+    }
+
+    private void showChat() {
+        selected = null;
+        search = null;
+        select.accept(null);
+        sidebar.selected(null);
+        chat.dock(parent, this::closeChat, this::openInventory, this::openSettings, this::chatHasKeyboard);
+        showFront();
     }
 
     private Pane layout(Pane old, Screen screen, int x, int y, int width, int height, float scale) {
@@ -631,11 +685,9 @@ public final class InventoryAgents {
         var next = chats.computeIfAbsent(id, key -> new AgentChatScreen(access.get(), key));
         if (chat != null && chat != next) chat.removed();
         chat = next;
+        search = null;
         chat.dock(parent, this::closeChat, this::openInventory, this::openSettings, this::chatHasKeyboard);
-        right = null;
-        prepare(parent);
-        focus = right;
-        parent.setFocused(null);
+        showFront();
     }
 
     /** Opens the chat's agent's inventory in this screen's place; leaving it comes back here. A form saves first. */
@@ -676,7 +728,7 @@ public final class InventoryAgents {
         var client = Minecraft.getInstance();
         if (client.level == null) {
             chats.values().forEach(AgentChatScreen::removed);drafts.values().forEach(AgentChatScreen::removed);
-            world = null; parent = null; sidebar = null; chat = null;
+            world = null; parent = null; sidebar = null; chat = null; search = null;
             left = right = focus = pressed = null; selected = null; chats.clear(); drafts.clear();
             return;
         }
@@ -689,8 +741,15 @@ public final class InventoryAgents {
         }
         hostOpen = open;
         if (!open) return;
+        if (parent instanceof AgentWorkspaceScreen && chat == null && search == null && System.currentTimeMillis() >= startAt && toomanyagents.BbSetup.get().view().ready() && AgentModels.bbConnected(access.get())) {
+            startAt = Long.MAX_VALUE;
+            var settings = new JsonObject();
+            settings.addProperty("offered", true);
+            newAgent(settings);
+        }
         sidebar.tick();
         if (chat != null) chat.tick();
+        if (search != null) search.tick();
     }
 
     private void render(ScreenEvent.Render.Post event) {
@@ -703,126 +762,11 @@ public final class InventoryAgents {
         int mouseX = graphics.mouseX(), mouseY = graphics.mouseY(); float partialTick = graphics.partialTicks();
         //?} else
         //int mouseX = event.getMouseX(), mouseY = event.getMouseY(); float partialTick = event.getPartialTick();
-        draw(graphics, right, mouseX, mouseY, partialTick);
-        // Last, so a face's tag can reach over the chat.
-        draw(graphics, left, mouseX, mouseY, partialTick);
-        starts.clear();
-        if (parent instanceof AgentWorkspaceScreen && chat == null) {
-            if (importing != null && importing.done()) importing = null;
-            if (importing != null) drawImport(graphics, mouseX, mouseY);
-            else drawStarts(graphics, mouseX, mouseY);
-            // The screen has already drawn its own tooltip by now, so this pane's needs asking for.
-            //? if >=26.4 {
-            graphics.extractDeferredElements();
-            //?} else if >=26.1
-            //graphics.extractDeferredElements(mouseX, mouseY, partialTick);
-        }
-    }
-
-    /** With no chat open, the empty pane starts an agent in this world or one of the projects used most recently. */
-    private void drawStarts(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        var font = Minecraft.getInstance().font;
-        var settings = TooManyAgentsClientSettings.get();
-        var projects = new java.util.ArrayList<JsonObject>();
-        JsonObject world = null;
-        for (var item : AgentModels.array(access.get().projects(), "projects")) {
-            var project = item.getAsJsonObject();
-            boolean isWorld = AgentModels.text(project, "kind").equals("world");
-            if (!settings.spawns(isWorld)) continue;
-            if (isWorld) world = project; else projects.add(project);
-        }
-        projects.sort(java.util.Comparator.comparingLong((JsonObject project) -> settings.projectUsed(AgentModels.text(project, "id"))).reversed()
-            .thenComparing(project -> AgentModels.text(project, "name"), String.CASE_INSENSITIVE_ORDER));
-        if (world != null) projects.addFirst(world);
-        var shown = projects.subList(0, Math.min(7, projects.size()));
-        if (shown.isEmpty()) return;
-        // Offered until the player has a project, or answers.
-        boolean offer = settings.spawns(false) && !Tips.known(Tips.Tip.IMPORT)
-            && projects.stream().allMatch(project -> java.util.Set.of("world", "personal").contains(AgentModels.text(project, "kind")));
-
-        int width = offer ? Math.min(180, parent.width - paneStart() - 16) : font.width("New agent in");
-        for (var project : shown) width = Math.max(width, 12 + font.width(startName(project)));
-        int x = (paneStart() + parent.width - width) / 2, y = parent.height / 2 - (shown.size() * 14 + 14 + (offer ? 64 : 0)) / 2;
-        g.text(font, "New agent in", x, y, 0xFF6E6E6E, false);
-        y += 14;
-        for (var project : shown) {
-            boolean over = start(g, x, y, width, mouseX, mouseY, () -> newAgent(projectSettings(AgentModels.text(project, "id"))));
-            Draw.project(g, 0xFF000000 | toomanyagents.ProjectColor.rgb(toomanyagents.ProjectColor.of(project)), x, y + 1);
-            g.text(font, startName(project), x + 12, y, over ? 0xFFFFFFFF : 0xFFAEB6B5, false);
-            y += 14;
-        }
-        if (!offer) return;
-        y += 8;
-        boolean over = area(g, x, y, width, 34, mouseX, mouseY, () -> importing = new ProjectImport(access.get(), () -> {}));
-        g.outline(x, y, width, 34, over ? 0xFFFFFFFF : 0xFF6E6E6E);
-        g.text(font, "Import projects", x + 8, y + 7, 0xFFFFFFFF, false);
-        g.text(font, Draw.ellipsis("From this computer", width - 28), x + 8, y + 19, 0xFF8A8A8A, false);
-        g.text(font, ">", x + width - 13, y + 13, over ? 0xFFFFFFFF : 0xFFAEB6B5, false);
-        link(g, "Not now", x, y + 44, 0xFF6E6E6E, mouseX, mouseY, () -> Tips.learn(Tips.Tip.IMPORT));
-    }
-
-    /** The git repositories to import as projects, each ticked or not, where the empty pane's rows were. */
-    private void drawImport(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        var choosing = importing;
-        var font = Minecraft.getInstance().font;
-        int width = Math.min(280, parent.width - paneStart() - 16);
-        var note = font.split(net.minecraft.network.chat.Component.literal(choosing.note()), width);
-        int noteHeight = note.isEmpty() ? 0 : note.size() * 10 + 6;
-        int x = (paneStart() + parent.width - width) / 2, y = Math.max(8, (parent.height - (14 + choosing.repos().size() * 14 + noteHeight + 20)) / 2);
-        g.text(font, "Import projects", x, y, 0xFF6E6E6E, false);
-        y += 14;
-        for (var repo : choosing.repos()) {
-            boolean over = start(g, x, y, width, mouseX, mouseY, () -> choosing.toggle(repo)), ticked = choosing.ticked(repo);
-            g.outline(x, y - 1, 10, 10, ticked ? 0xFFFFFFFF : 0xFF6E6E6E);
-            if (ticked) g.text(font, "✔", x + (10 - font.width("✔")) / 2 + 1, y, 0xFFFFFFFF, false);
-            String failure = choosing.failure(repo), ago = failure.isEmpty() ? AgentModels.ago(repo.activeAt()) : "";
-            int right = x + width - font.width(ago);
-            String name = Draw.ellipsis(repo.name(), failure.isEmpty() ? right - 8 - (x + 16) : width / 2 - 16);
-            g.text(font, name, x + 16, y, over ? 0xFFFFFFFF : 0xFFAEB6B5, false);
-            g.text(font, ago, right, y, 0xFF6E6E6E, false);
-            int at = x + 16 + font.width(name) + 8;
-            var folder = java.nio.file.Path.of(repo.path()).getParent();
-            if (!failure.isEmpty()) {
-                String shown = Draw.ellipsis(failure, right - at);
-                g.text(font, shown, at, y, Composer.ERROR, false);
-                if (over && !shown.equals(failure)) g.setTooltipForNextFrame(font, font.split(net.minecraft.network.chat.Component.literal(failure), 170), mouseX, mouseY);
-            // The folder it is in tells two of the same name apart, where there is room.
-            } else if (folder != null && right - 8 - at > 30) g.text(font, Draw.ellipsis(ProjectScreen.home(folder.toString()), right - 8 - at), at, y, 0xFF6E6E6E, false);
-            y += 14;
-        }
-        y += 6;
-        for (var line : note) { g.text(font, line, x, y, 0xFFAEB6B5, false); y += 10; }
-        if (!note.isEmpty()) y += 6;
-        if (!choosing.action().isEmpty()) x += link(g, choosing.action(), x, y, choosing.busy() ? 0xFF6E6E6E : 0xFFFFFFFF, mouseX, mouseY, choosing::add);
-        if (choosing.lookFailed()) x += link(g, "Try again", x, y, 0xFFFFFFFF, mouseX, mouseY, choosing::look);
-        if (!choosing.busy() && choosing.repos().isEmpty()) x += link(g, "Choose a folder…", x, y, 0xFFAEB6B5, mouseX, mouseY, () -> { importing = null; openProject(""); });
-        link(g, "Back", x, y, 0xFF6E6E6E, mouseX, mouseY, () -> importing = null);
-    }
-
-    /** Where the empty pane begins, beside the sidebar. */
-    private int paneStart() { return left == null ? 8 : left.x + left.width + 12; }
-
-    /** A row of the empty pane that runs action when clicked; says whether the mouse is over it, which lights it. */
-    private boolean start(GuiGraphicsExtractor g, int x, int y, int width, int mouseX, int mouseY, Runnable action) {
-        return area(g, x - 4, y - 3, width + 8, 14, mouseX, mouseY, action);
-    }
-
-    private boolean area(GuiGraphicsExtractor g, int x, int y, int width, int height, int mouseX, int mouseY, Runnable action) {
-        boolean over = mouseX >= x && mouseX < x + width && mouseY >= y && mouseY < y + height;
-        if (over) g.fill(x, y, x + width, y + height, 0x28FFFFFF);
-        starts.add(new Start(action, x, y, x + width, y + height));
-        return over;
-    }
-
-    /** A row that is only its words. Returns the room it takes beside another. */
-    private int link(GuiGraphicsExtractor g, String label, int x, int y, int color, int mouseX, int mouseY, Runnable action) {
-        var font = Minecraft.getInstance().font;
-        g.text(font, label, x, y, start(g, x, y, font.width(label), mouseX, mouseY, action) ? 0xFFFFFFFF : color, false);
-        return font.width(label) + 14;
-    }
-
-    private static String startName(JsonObject project) {
-        return AgentModels.text(project, "kind").equals("world") ? "This world" : AgentModels.text(project, "name");
+        boolean under = reached(mouseX, mouseY);
+        // The sidebar last, so a face's tag can reach over the chat, unless the chat reaches over it.
+        if (reach() == 0) draw(graphics, right, mouseX, mouseY, partialTick);
+        draw(graphics, left, under ? -1000 : mouseX, under ? -1000 : mouseY, partialTick);
+        if (reach() < 0) draw(graphics, right, mouseX, mouseY, partialTick);
     }
 
     private void draw(GuiGraphicsExtractor graphics, Pane pane, int mouseX, int mouseY, float partialTick) {
@@ -837,15 +781,23 @@ public final class InventoryAgents {
         int width = pane == left ? Minecraft.getInstance().getWindow().getGuiScaledWidth() : pane.screen.width;
         // Docked beside the sidebar, the chat's edges run the screen's full height like the sidebar's.
         int screenHeight = Minecraft.getInstance().getWindow().getGuiScaledHeight();
-        if (pane == right && details != null) local.enableScissor((int) Math.floor(pane.localX(details[0])), 0, width, pane.screen.height);
-        else if (pane == right && standalone()) local.enableScissor(0, (int) Math.floor(-pane.y / pane.scale), width, (int) Math.ceil((screenHeight - pane.y) / pane.scale));
-        else local.enableScissor(0, 0, width, pane.screen.height);
+        int reach = pane == right ? reach() : 0;
+        if (pane == right && details != null) local.enableScissor(Math.min(reach, (int) Math.floor(pane.localX(details[0]))), 0, width, pane.screen.height);
+        else if (pane == right && standalone()) local.enableScissor(reach, (int) Math.floor(-pane.y / pane.scale), width, (int) Math.ceil((screenHeight - pane.y) / pane.scale));
+        else local.enableScissor(reach, 0, width, pane.screen.height);
         pane.screen./*? if >=26.1 {*/extractRenderStateWithTooltipAndSubtitles/*?} else {*//*renderWithTooltip*//*?}*/(local/*? if <26.4 {*//*, (int)pane.localX(mouseX), (int)pane.localY(mouseY), partialTick*//*?}*/);
         Draw.flush(local);
         local.disableScissor();
     }
 
+    /** How far left of the chat an open panel of its composer goes, as 0 or less. */
+    private int reach() { return right != null && right.screen == chat ? chat.composer().reach() : 0; }
+
+    /** Whether that panel is over the sidebar here. */
+    private boolean reached(double x, double y) { return reach() < 0 && chat.composer().covers(right.localX(x), right.localY(y)); }
+
     private Pane at(double x, double y) {
+        if (reached(x, y)) return right;
         if (left != null && y >= left.y && y < left.y + left.height && sidebar.reaches(left.localX(x), left.localY(y))) return left;
         if (right != null && details != null && x >= details[0] && x < details[1] && y >= right.y && y < right.y + right.height) return right;
         return right != null && right.contains(x, y) ? right : null;
@@ -862,11 +814,6 @@ public final class InventoryAgents {
         // A click outside the usage popup only closes it.
         if (pane != left && sidebar != null && sidebar.closeUsage()) { event.setCanceled(true); return; }
         if (pane == null) {
-            for (var start : starts) if (event.getMouseX() >= start.x0() && event.getMouseX() < start.x1() && event.getMouseY() >= start.y0() && event.getMouseY() < start.y1()) {
-                event.setCanceled(true);
-                start.action().run();
-                return;
-            }
             if (focus != null) focus.screen.setFocused(null);
             focus = pressed = null;
             return;
@@ -877,6 +824,7 @@ public final class InventoryAgents {
         if (pane == left && right != null) {
             focus = right;
             parent.setFocused(null);
+            if (search != null) search.type();
             //? if >=26.3 {
             pane.screen.mouseClicked(new MouseButtonEvent(pane.localX(event.getMouseX()), pane.localY(event.getMouseY()), event.getMouseButtonEvent().buttonInfo()), event.isDoubleClick());
             //?} else
@@ -943,6 +891,7 @@ public final class InventoryAgents {
         if ((!text || Composer.keys()) && leave) parent.onClose();
         // Escape dismisses a popup, then anything the chat has open, then leaves the whole screen.
         else if (key == InputConstants.KEY_ESCAPE && sidebar.pickerOpen()) sidebar.keyPressed(/*? if >=26.3 {*/event.getKeyEvent()/*?} else {*//*key, event.getScanCode(), event.getModifiers()*//*?}*/);
+        else if (key == InputConstants.KEY_ESCAPE && search != null) closeSearch();
         else if (key == InputConstants.KEY_ESCAPE && focus == right && chat != null && chat.consumesEscape()) chat.keyPressed(/*? if >=26.3 {*/event.getKeyEvent()/*?} else {*//*key, event.getScanCode(), event.getModifiers()*//*?}*/);
         else if (key == InputConstants.KEY_ESCAPE) parent.onClose();
         else focus.screen.keyPressed(/*? if >=26.3 {*/event.getKeyEvent()/*?} else {*//*key, event.getScanCode(), event.getModifiers()*//*?}*/);
@@ -980,7 +929,7 @@ public final class InventoryAgents {
         var widgets = new JsonArray();
         if (prepare(Minecraft.getInstance().gui.screen())) {
             if (left != null) describe(left, "sidebar", result, widgets);
-            if (right != null) describe(right, "chat", result, widgets);
+            if (right != null) describe(right, search != null ? "search" : "chat", result, widgets);
             result.addProperty("sidebarOpen", sidebar.openness());
             result.add("sidebarState", sidebar.diagnostics());
             var numbered = new JsonArray();

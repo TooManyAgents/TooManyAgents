@@ -37,7 +37,6 @@ import toomanyagents.Nbt;
 import toomanyagents.ProjectColor;
 import toomanyagents.stations.Stations;
 import toomanyagents.SpawnSpot;
-import toomanyagents.StarterAgents;
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
@@ -58,7 +57,7 @@ public final class SpawnGhost {
     private static final long ARRIVAL_MS = 15_000;
     // The body drawn beside the player: the mob and agent it was made as, the look it wears, and the look asked for the block it stands in.
     private static Entity drawn;
-    private static String drawnAs;
+    private static String drawnAs, drawnVariants = "";
     private static CompletableFuture<CompoundTag> drawnLook, asked;
     private static BlockPos askedAt;
     // The looks asked of the server, by mob, agent and biome, for the level they were asked in.
@@ -110,9 +109,9 @@ public final class SpawnGhost {
         var client = Minecraft.getInstance();
         var level = client.level;
         long placement = placements;
-        // And the mobs it may be, as its composer would offer them.
+        // And the mobs there are, as a station can name one that is gone.
         var choice = provider(access, draft).thenCompose(id -> access.catalog(id, "", AgentModels.text(draft, "machine"))
-            .thenApply(catalog -> Map.entry(id, AgentModels.array(catalog, "mobs"))));
+            .thenApply(catalog -> Map.entry(id, AgentModels.array(catalog, "allMobs"))));
         choice.whenComplete((chosenBy, failure) -> client.execute(() -> {
             if (placement != placements || client.level != level) return;
             String id = chosenBy == null ? "" : chosenBy.getKey();
@@ -123,12 +122,12 @@ public final class SpawnGhost {
                 for (var agent : access.worldAgents()) taken.add(AgentModels.text(agent.getAsJsonObject(), "name"));
                 draft.addProperty("name", TooManyAgentsClientSettings.get().newName(taken));
             }
-            // A station's pinned mob, else the provider's; either gives way to an allowed one, as in the composer.
+            // A station's pinned mob, else one of the player's.
             String mob = AgentModels.text(draft, "mob");
             if (mob.isBlank()) mob = TooManyAgentsClientSettings.get().fallbackMob(id);
-            var allowed = new java.util.ArrayList<String>();
-            if (chosenBy != null) for (var item : chosenBy.getValue()) allowed.add(item.getAsString());
-            draft.addProperty("mob", allowed.isEmpty() || allowed.contains(mob) ? mob : StarterAgents.mob(allowed));
+            var all = new java.util.ArrayList<String>();
+            if (chosenBy != null) for (var item : chosenBy.getValue()) all.add(item.getAsString());
+            draft.addProperty("mob", all.isEmpty() || all.contains(mob) ? mob : TooManyAgentsClientSettings.get().fallbackMob(id));
             // A station's own behaviors stand; only loose spawns take the world defaults.
             if (!draft.has("stationId")) TooManyAgentsClientSettings.get().addSpawnDefaults(draft);
             waiting = draft;
@@ -555,15 +554,14 @@ public final class SpawnGhost {
      */
     private static Entity drawn(JsonObject draft) {
         String mob = AgentModels.text(draft, "mob"), agentId = AgentModels.text(draft, "newAgentId");
-        if (drawn == null || drawn.level() != Minecraft.getInstance().level || !(mob + " " + agentId).equals(drawnAs)) {
-            drawn = newEntity(mob);
-            drawnAs = mob + " " + agentId;
-            drawnLook = asked = null;
-        }
+        make(mob, agentId);
         var spot = drawn == null ? null : spot(draft, drawn);
-        if (spot == null) return null;
+        return spot == null ? null : dressed(mob, agentId, BlockPos.containing(spot));
+    }
+
+    /** The body drawn, once it wears the look it would have at this block. */
+    private static Entity dressed(String mob, String agentId, BlockPos at) {
         // Asked again only once it stands in another block.
-        var at = BlockPos.containing(spot);
         if (asked == null || !at.equals(askedAt)) { askedAt = at; asked = look(mob, agentId, at); }
         var look = asked;
         if (look == drawnLook) return drawn;
@@ -571,8 +569,33 @@ public final class SpawnGhost {
         if (!look.isDone()) return drawnLook == null ? null : drawn;
         wear(drawn, look.join());
         drawnLook = look;
+        drawnVariants = toomanyagents.Variants.of(drawn);
         return drawn;
     }
+
+    private static void make(String mob, String agentId) {
+        if (drawn != null && drawn.level() == Minecraft.getInstance().level && (mob + " " + agentId).equals(drawnAs)) return;
+        drawn = newEntity(mob);
+        drawnAs = mob + " " + agentId;
+        drawnLook = asked = null;
+        drawnVariants = "";
+    }
+
+    /** The body a draft's agent will have, for its page, also where it has no room to stand; null until it has its look. */
+    static LivingEntity body(JsonObject draft) {
+        var player = Minecraft.getInstance().player;
+        if (player == null || Minecraft.getInstance().level == null) return null;
+        String mob = AgentModels.text(draft, "mob"), agentId = AgentModels.text(draft, "newAgentId");
+        make(mob, agentId);
+        if (!(drawn instanceof LivingEntity)) return null;
+        // A placed ghost stands where it was placed, any other beside you.
+        var spot = draft.has("spawnAt") ? null : spot(draft, drawn);
+        var at = spot != null ? BlockPos.containing(spot) : draft.has("spawnAt") && waiting != null ? waitingAt() : player.blockPosition();
+        return dressed(mob, agentId, at) instanceof LivingEntity living ? living : null;
+    }
+
+    /** The variants that body wears, as Variants.of writes them. */
+    static String bodyVariants() { return drawnVariants; }
 
     /** Gives a new agent's draft the id its agent will have, unless it has one. */
     public static void newAgentId(JsonObject draft) {

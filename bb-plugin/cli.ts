@@ -1,8 +1,7 @@
 import { cliCommand, defineCli, PluginCliError, type BbPluginApi, type PluginCliContext } from "@get-bb/plugin-sdk";
-import { hostPath, isAbsolutePath, pathStyle } from "./paths.js";
+import { hostPath, isAbsolutePath, pathStyle, worldWorkspace } from "./paths.js";
 import type { MinecraftAgents } from "./agents.js";
 import type { MinecraftWorlds } from "./minecraft.js";
-import { worldWorkspace } from "./projects.js";
 import { ApiError, object, type Agent, type Json, type ObjectValue, type Session, type SpawnOptions } from "./protocol.js";
 
 const text = (description: string) => ({
@@ -334,7 +333,7 @@ export function registerTmaCli(
             mode: { type: "enum", values: ["adventure", "survival", "survival_invulnerable", "creative", "creative_commands", "gamemaster"], description: "Game mode for a world agent; it cannot exceed your own, nor that of the player who spawned you unless they're an operator. gamemaster also changes the game with packs, and only the player hosting the world can give it, with cheats on." },
             behavior: { type: "enum", values: ["stand", "wander", "follow"], description: "Ambient behavior for a world agent." },
             behaviors: text(names.rewrite("JSON behaviors per status for a project agent, e.g. {\"idle\":{\"type\":\"spin\"}}; see bb tma agents set --help.")),
-            mob: text("Mob type, e.g. minecraft:fox. Omitted, it comes from the station, then the parent; otherwise it is random."),
+            mob: text("Mob type, e.g. minecraft:fox, one of the player's mobs in Mod settings. Omitted, it comes from the station, then the parent; otherwise it is random."),
             station: text(names.rewrite("Free station ID or name from bb tma stations; the agent joins its project.")),
             at: text("x,y,z to spawn near, in your dimension within 64 blocks of you; defaults to in front of you."),
             json: {
@@ -575,7 +574,7 @@ export function registerTmaCli(
           options: {
             self: self(),
             name: text("Display name."),
-            mob: text("Mob type, e.g. minecraft:fox."),
+            mob: text("Mob type, e.g. minecraft:fox, one of the player's mobs in Mod settings."),
             behavior: { type: "enum", values: ["stand", "wander", "follow"], description: "A world agent's behavior between tasks." },
             behaviors: text("A project agent's behavior per status, as JSON: working, wants_you and idle, each {\"type\": stand|wander|follow|jump|spin|look}."),
             json: json(),
@@ -659,7 +658,7 @@ export function registerTmaCli(
             radius: { type: "integer", min: 0, max: 49, description: "How far the occupant may wander, in blocks." },
             up: { type: "integer", min: 0, max: 99, description: "How far the area reaches above the station's layer, in blocks." },
             down: { type: "integer", min: 0, max: 99, description: "How far the area reaches below the station's layer, in blocks." },
-            mob: text("Mob type for new agents, e.g. minecraft:fox; '' for the default mobs."),
+            mob: text("Mob type for new agents, one of the player's mobs in Mod settings, e.g. minecraft:fox; '' for a random one of them."),
             json: json(),
           },
           constraints: [

@@ -728,6 +728,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         return rpc("turns.finished",object("enough",enough)).thenApply(value -> value.getAsJsonObject().get("count").getAsInt());
     }
     @Override public CompletableFuture<JsonObject> machines() { return rpc("machines",new JsonObject()).thenApply(JsonElement::getAsJsonObject); }
+    @Override public CompletableFuture<JsonObject> searchAgents(String query) { return rpc("agent.search",object("query",query)).thenApply(JsonElement::getAsJsonObject); }
+    @Override public CompletableFuture<JsonObject> searchSessions(String query,int limit,boolean fresh) {
+        return rpc("session.search",object("query",query,"limit",limit,"fresh",fresh)).thenApply(JsonElement::getAsJsonObject);
+    }
+    @Override public CompletableFuture<JsonObject> openSession(JsonObject session) { return rpc("session.open",object("session",session)).thenApply(JsonElement::getAsJsonObject); }
     @Override public CompletableFuture<JsonObject> updates() { return rpc("updates",new JsonObject()).thenApply(JsonElement::getAsJsonObject); }
     @Override public CompletableFuture<JsonObject> catalog() { return catalog(""); }
     @Override public CompletableFuture<JsonObject> catalog(String providerId) { return catalog(providerId,"",""); }
@@ -740,25 +745,19 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         else if(hostId!=null && !hostId.isBlank()) args.addProperty("hostId",hostId);
         return rpc("catalog",args).thenCombine(game.get().mobs(),(value,mobs) -> {
             var result=value.getAsJsonObject().deepCopy(); var all=new JsonArray(); for(var mob:mobs) all.add(text(mob.getAsJsonObject(),"id"));
-            result.add("allMobs",all); result.add("mobs",choosable(result,all)); return result;
+            result.add("allMobs",all); return result;
         });
     }
-    /** The mobs a new agent may be: every mob, or only the mod's selected mobs, across all providers. */
-    private static JsonArray choosable(JsonObject catalog,JsonArray all) {
-        var settings=TooManyAgentsClientSettings.get();
-        if(!settings.onlySelectedMobs()) return all;
-        var providers=new ArrayList<String>(); for(var row:array(catalog,"providers")) providers.add(text(row.getAsJsonObject(),"id"));
-        var selected=settings.selectedMobs(providers);
-        var result=new JsonArray(); for(var mob:all) if(selected.contains(mob.getAsString())) result.add(mob);
-        return result;
-    }
-    /** Refuses a chosen mob outside the catalog's mobs; blank leaves the choice to the defaults. */
+    /** Refuses an agent a mob the player didn't choose for new agents; blank leaves it to the defaults. */
     private CompletableFuture<Void> allowMob(String mob) {
-        if(mob.isBlank() || !TooManyAgentsClientSettings.get().onlySelectedMobs()) return CompletableFuture.completedFuture(null);
-        return catalog().thenCompose(catalog -> {
-            var allowed=new ArrayList<String>(); for(var row:array(catalog,"mobs")) allowed.add(row.getAsString());
-            return allowed.contains(mob) ? CompletableFuture.completedFuture(null)
-                : failed("Mobs are limited to your player's selection. Choose one of: "+String.join(", ",allowed)+".");
+        if(mob.isBlank()) return CompletableFuture.completedFuture(null);
+        var settings=TooManyAgentsClientSettings.get();
+        var providers=!settings.mobsByProvider() ? CompletableFuture.completedFuture(List.<String>of())
+            : rpc("catalog",new JsonObject()).thenApply(catalog -> array(catalog.getAsJsonObject(),"providers").asList().stream().map(row -> text(row.getAsJsonObject(),"id")).toList());
+        return providers.thenCompose(ids -> {
+            var allowed=settings.selectedMobs(ids);
+            return allowed.isEmpty() || allowed.contains(mob) ? CompletableFuture.completedFuture(null)
+                : failed("Mobs are limited to your player's selection. Choose one of: "+allowed.stream().sorted().collect(Collectors.joining(", "))+".");
         });
     }
     @Override public CompletableFuture<JsonObject> composer(String agentId,String op,JsonObject arguments) {
@@ -793,7 +792,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             // BB owns deletion. Do not hold the body lock while contacting it.
             response=rpc("project.remove",removal).thenCompose(done -> game.get().projectRemoved(project,session).thenApply(cleared -> done));
         } else response=rpc("project."+operation,request);
-        if(Set.of("create","import","configure").contains(operation)) return response.thenApplyAsync(done -> {
+        if(Set.of("create","import","configure","at").contains(operation)) return response.thenApplyAsync(done -> {
             // Publish new or renamed projects before a block screen shows them or tries to bind them. sync reports its own errors;
             // a catalog failure must not turn a completed creation into an invitation to create it again.
             sync();
@@ -805,8 +804,29 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     @Override public CompletableFuture<String> look(String mob,String agentId,net.minecraft.core.BlockPos at) { return game.get().look(mob,agentId,at); }
 
     @Override public CompletableFuture<String> spawn(JsonObject request) {
+        // A continued session's folder becomes a project now if it isn't in one, and the project gets the session's extra folders.
+        var session=obj(request,"session");
+        String world=worldSession.get();
+        var extra=session.has("extra") && !session.has("leaveExtra") ? session.getAsJsonArray("extra") : new JsonArray();
+        if(request.has("session") && (text(request,"projectId").isBlank() || !extra.isEmpty()))
+            return projectCommand(object("operation","at","projectId",text(request,"projectId"),"folder",text(session,"root"),"extra",extra)).thenCompose(project -> {
+                var placed=request.deepCopy(); placed.getAsJsonObject("session").remove("extra");
+                return spawnIn(project,placed,world);
+            });
+        var made=obj(request,"newProject");
+        if(!made.isEmpty()) return projectCommand(object("operation","create","folder",text(made,"folder"),"extra",new JsonArray())).thenCompose(project -> spawnIn(project,request.deepCopy(),world));
         useProject(text(request,"projectId"));
-        return rpc("agent.create",object("request",request)).thenApply(result -> text(result.getAsJsonObject(),"agentId"));
+        var draft=request.deepCopy();
+        // What the player saw of the session stays out of the agent's record, which other agents can read.
+        if(draft.has("session")) draft.add("session",object("ours",session.get("ours"),"providerId",text(session,"providerId"),"id",text(session,"id")));
+        return rpc("agent.create",object("request",draft)).thenApply(result -> text(result.getAsJsonObject(),"agentId"));
+    }
+
+    /** Spawns in a project made for it, unless the player went to another world meanwhile. */
+    private CompletableFuture<String> spawnIn(JsonObject project,JsonObject request,String world) {
+        if(world==null || !world.equals(worldSession.get())) return failed("You left the world before the agent spawned.");
+        request.add("projectId",project.get("id")); request.remove("newProject");
+        return spawn(request);
     }
 
     /** Where a summoning bow's cast landed or an agent asked for, or null to spawn where the player looks or in front of the agent. */
@@ -841,6 +861,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         }
         // Minecraft access is the world's to give: a project agent can start agents in any project but this world's.
         if(caller!=null && !minecraftAccess(caller) && world) return failed("A project agent can't spawn a world agent. Choose one of BB's projects.");
+        if(world && obj(request,"draft").has("session")) return failed("Only a project agent can continue a session.");
         if(world && !stationId.isBlank()) return failed("Stations are for project agents. Spawn a world agent without a station.");
         if(!TooManyAgentsClientSettings.get().spawns(world))
             return failed("Spawning "+(world ? "world" : "project")+" agents is turned off in Too Many Agents settings.");
@@ -1409,7 +1430,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                 case "tool" -> game.get().callInTurn(scope,agent.body,AgentSurface.operation(minecraftAccess(agent),text(request,"tool")),obj(request,"arguments"),expiresAt)
                     .thenApply(AgentService::toolResult);
                 case "script" -> game.get().callInTurn(scope,agent.body,AgentSurface.operation(minecraftAccess(agent),"minecraft_run"),obj(request,"arguments"),expiresAt,stream);
-                case "body.create" -> allowMob(text(obj(request,"settings"),"mob")).thenCompose(ok -> createBody(request,agent,session,scope,expiresAt)).thenApply(created -> { synchronized(this) { return bodyRecord(created); } });
+                case "body.create" -> allowMob(agent==null ? "" : text(obj(request,"settings"),"mob")).thenCompose(ok -> createBody(request,agent,session,scope,expiresAt)).thenApply(created -> { synchronized(this) { return bodyRecord(created); } });
                 default -> failed("unknown_callback_operation");
             };
             return work.whenComplete((done,failure) -> { synchronized(this) {

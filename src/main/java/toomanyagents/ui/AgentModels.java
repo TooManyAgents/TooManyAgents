@@ -3,6 +3,7 @@ package toomanyagents.ui;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /** Model picker state for the screens that choose a model, and helpers for reading BB's JSON. */
@@ -68,6 +69,17 @@ final class AgentModels {
             if (used > latest) { chosen = text(row, "id"); latest = used; }
         }
         return chosen;
+    }
+
+    /** The projects a new agent can go in: this world, then the ones you last did something in, and "No project" at the end. */
+    static List<JsonObject> projectChoices(JsonObject projects) {
+        var settings = toomanyagents.TooManyAgentsClientSettings.get();
+        var result = new ArrayList<JsonObject>();
+        for (var item : array(projects, "projects")) if (settings.spawns(text(item.getAsJsonObject(), "kind").equals("world"))) result.add(item.getAsJsonObject());
+        result.sort(Comparator.comparingInt((JsonObject project) -> switch (text(project, "kind")) { case "world" -> 0; case "personal" -> 2; default -> 1; })
+            .thenComparing(project -> settings.projectUsed(text(project, "id")), Comparator.reverseOrder())
+            .thenComparing(project -> text(project, "name"), String.CASE_INSENSITIVE_ORDER));
+        return result;
     }
 
     /** BB's "No project": not a real project, so it has no settings and runs in a personal workspace on any machine. */

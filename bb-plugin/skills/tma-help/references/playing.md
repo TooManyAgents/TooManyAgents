@@ -2,10 +2,10 @@
 
 ## Getting a body into the world
 
-- Press **G** and choose **This world** under **New agent in**. If a chat is open, use **+ Agent**. Choose a provider and model, type a task and press Enter. The agent appears nearby. Selecting a coding project or **No project** makes a project agent instead.
+- Press **G** and choose **World agent**. If a chat is open, use **+ New Agent** first. Pick a mob and name if you like, choose a provider and model, type a task and press Enter. The agent appears nearby. Choosing **Project agent** or a project makes a project agent instead.
 - To choose the spot, hold the **Agent key** (Left Alt, Option on Mac) and right-click a block. A ghost appears there and becomes the agent with its first message: right-click it and type, mention it in chat like `@Hazel build a hut`, or hold **Z** on it and speak. Talking with it out loud spawns it too. It goes away if you punch it or walk 16 blocks off. The Spawn Bow and Soul Bow also place ghosts. A bow linked to a project summons project agents. Check **Agents → Bow presets** for model choices.
-- Missing a kind of agent? Look for **Enable spawning** under **World agents** or **Project agents**. Missing a mob? Check **Agents → Default mobs**, **Choose mobs by provider** and **Choose only these mobs**. Modded mobs can work. A large body needs room to fit.
-- If a fox can edit files but can't mine, leave the original agent and its conversation intact. Spawn another fox in **This world** for physical tasks. Both foxes will appear in Minecraft.
+- Missing a kind of agent? Look for **Enable spawning** under **World agents** or **Project agents**. New agents, also those agents spawn, are one of your mobs. Click the pencil after the mobs on a new agent's page to add or remove some, or use **Agents → Mobs** and **Choose mobs by provider** in Mod settings. With none chosen, any mob will do. A station keeps the mob set for it. Modded mobs can work. A large body needs room to fit.
+- If a fox can edit files but can't mine, leave the original agent and its conversation intact. Spawn another fox as a **World agent** for physical tasks. Both foxes will appear in Minecraft.
 
 ## Talking and interrupting
 

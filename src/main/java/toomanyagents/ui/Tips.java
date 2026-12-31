@@ -21,9 +21,7 @@ public final class Tips {
         STOP_TYPING("Typing on the screen, press Esc to stop"),
         ERASE("Drawing, right-click to erase"),
         // Talking out loud. These name keys and agents, so whoever shows them writes them.
-        TALK(""), SPEAK(""), MUTE(""), STOP_TALKING(""),
-        // The empty agents pane's offer to import projects, learned by importing some or by declining.
-        IMPORT("");
+        TALK(""), SPEAK(""), MUTE(""), STOP_TALKING("");
 
         final String text;
         Tip(String text) { this.text = text; }

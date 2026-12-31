@@ -11,9 +11,6 @@ the agent's report.
   tools/eval compare run/eval/<a> run/eval/<b>
   tools/eval refresh run/eval/<a>           recompute measures from saved transcripts
   tools/eval judge run/eval/<a> <thread> 4 'note'   record a judgement by eye, 1 to 5, for tasks without a score
-
-Runs spawn a too_many_agents:clawd, so eval clients allow every mob: {"onlySelectedMobs": false} in their
-config/too-many-agents-client.json, read when the client starts.
 """
 import argparse
 import importlib.util

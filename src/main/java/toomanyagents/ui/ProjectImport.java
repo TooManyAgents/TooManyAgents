@@ -2,6 +2,7 @@ package toomanyagents.ui;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -9,10 +10,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
+import toomanyagents.TooManyAgentsClientSettings;
 
 /**
- * The git repositories BB finds on this computer that aren't projects yet, and importing the ticked ones. The empty
- * agents pane and the settings each show one in their own way. Render thread only.
+ * The git repositories BB finds on this computer that aren't projects yet, and importing the ticked ones. Render thread only.
  */
 final class ProjectImport {
     record Repo(String path, String name, long activeAt) {}
@@ -24,6 +25,7 @@ final class ProjectImport {
     private final Runnable changed;
     private final Set<String> ticked = new HashSet<>();
     private final Map<String, String> failures = new HashMap<>();
+    private final List<String> imported = new ArrayList<>();
     private List<Repo> repos = List.of();
     private boolean busy, lookFailed, done;
     private String note = "";
@@ -43,6 +45,8 @@ final class ProjectImport {
     boolean busy() { return busy; }
     /** Whether every ticked project is in. */
     boolean done() { return done; }
+    /** The projects it made. */
+    List<String> imported() { return imported; }
     /** Whether looking failed or missed folders and found nothing, so it can be tried again. */
     boolean lookFailed() { return lookFailed; }
     /** What it is doing, or what went wrong; blank while there is only the list to show. */
@@ -69,12 +73,7 @@ final class ProjectImport {
     void add() {
         if (busy || ticked.isEmpty()) return;
         var rows = new JsonArray();
-        for (var repo : repos) if (ticked(repo)) {
-            var row = new JsonObject();
-            row.addProperty("path", repo.path());
-            row.addProperty("name", repo.name());
-            rows.add(row);
-        }
+        for (var repo : repos) if (ticked(repo)) rows.add(repo.path());
         var request = ProjectScreen.request("import");
         request.add("repos", rows);
         run("Importing…", "import the projects", request, result -> {
@@ -84,7 +83,10 @@ final class ProjectImport {
             // Those that failed stay ticked, to try again.
             repos = repos.stream().filter(repo -> !ticked(repo) || failures.containsKey(repo.path())).toList();
             ticked.retainAll(failures.keySet());
-            if (failures.size() < rows.size()) Tips.learn(Tips.Tip.IMPORT);
+            for (var id : AgentModels.array(result, "imported")) {
+                imported.add(id.getAsString());
+                TooManyAgentsClientSettings.get().useProject(id.getAsString());
+            }
             done = failures.isEmpty();
             if (!done) note = "Could not import " + failures.size() + (failures.size() == 1 ? " project." : " projects.");
         });

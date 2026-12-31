@@ -38,6 +38,13 @@ public final class AgentChatScreen extends PlainInputScreen {
     private final AgentUiAccess access;
     private String agentId;
     private JsonObject creationSettings;
+    private DraftChoices choices;
+    private boolean choosingFolder;
+    // The draft as it was as the other kind, a world agent or a project agent, to go back to.
+    private JsonObject otherKind;
+    private Composer.Control projectControl;
+    // A draft that came with the workspace shows only its choices until one is picked: no composer, and no body in the world.
+    private boolean offered;
     private String creationProjectName="Choose project";
     /** BB's machines for the draft's project, from project.creationOptions. */
     private JsonArray creationMachines = new JsonArray();
@@ -46,7 +53,8 @@ public final class AgentChatScreen extends PlainInputScreen {
     private Consumer<String> created;
     // How a draft creates its agent, which a placed ghost's composer does through the ghost.
     private Function<JsonObject, CompletableFuture<String>> spawn;
-    private final List<String> mobs = new ArrayList<>();
+    // Every mob an agent can be here, as the catalog names them.
+    private final List<String> allMobs = new ArrayList<>();
     private int catalogVersion;
     private String permissionOverride;
     private boolean executionEdited;
@@ -56,8 +64,6 @@ public final class AgentChatScreen extends PlainInputScreen {
     private Runnable closePanel;
     private Runnable openInventory;
     private Consumer<String> openSettings;
-    // The settings' revision the mobs were loaded at; the selected mobs may have changed since.
-    private int mobsRevision;
     private final AgentModels models = new AgentModels();
     private final SupportCard supportCard = new SupportCard();
     // Where the support card's row begins, between the transcript and the queue.
@@ -79,7 +85,7 @@ public final class AgentChatScreen extends PlainInputScreen {
      * A message on its way to BB. It leaves the composer the moment it is sent and shows in the transcript as it will
      * once BB has it, so nothing waits on creating the agent or on BB. One that can't go returns to the composer.
      * row is null for a message a working agent takes later, which shows in the queue instead. after is the player's
-     * latest message in the conversation when this one was sent.
+     * latest message in the conversation when this one was sent, or null for a session's first, whose own messages can load meanwhile.
      */
     private record Leaving(String text, JsonArray mentions, JsonObject row, String after, boolean delivered) {}
     private Leaving leaving;
@@ -516,9 +522,11 @@ public final class AgentChatScreen extends PlainInputScreen {
         this.access = access;
         this.agentId = "";
         this.creationSettings = creationSettings.deepCopy();
+        offered = this.creationSettings.remove("offered") != null;
         SpawnGhost.newAgentId(this.creationSettings);
         this.spawn = spawn;
         this.created = created;
+        choices = new DraftChoices(access, this);
         stationMachine = AgentModels.text(this.creationSettings, "machine");
         readCreationProject();
         if (AgentModels.text(this.creationSettings, "name").isBlank()) {
@@ -537,6 +545,35 @@ public final class AgentChatScreen extends PlainInputScreen {
         readExecution();
     }
 
+    /** The session a draft continues; empty for any other. */
+    private JsonObject session() { return draft() ? AgentModels.object(creationSettings, "session") : new JsonObject(); }
+    private List<String> extraFolders() { return AgentModels.array(session(), "extra").asList().stream().map(path -> path.getAsString()).toList(); }
+    boolean continues() { return !session().isEmpty(); }
+    String projectId() { return AgentModels.text(creationSettings, "projectId"); }
+    /** The folder a draft makes a project of once its agent spawns, and what that will be called; empty when it has a project. */
+    private JsonObject newProject() { return draft() ? AgentModels.object(creationSettings, "newProject") : new JsonObject(); }
+    Composer composer() { return controls; }
+    Composer.Control projectControl() { return projectControl; }
+
+    /** The draft as it was as the other kind of agent; empty when it never was. */
+    JsonObject otherKind() { return otherKind == null ? new JsonObject() : otherKind; }
+
+    /** The project a draft with these settings makes, as the player sees it; blank when it has one. */
+    static String newProjectLabel(JsonObject settings) {
+        var made = AgentModels.object(settings, "newProject");
+        return made.isEmpty() ? "" : AgentModels.text(made, "name") + " (new project)";
+    }
+    /** Whether the folder a draft's agent works in is settled: a session's own, or the one that becomes its project. */
+    private boolean folderSettled() { return continues() || !newProject().isEmpty(); }
+
+    /** Where a new agent with these settings goes: a session it continues, a folder that becomes its project, or a project. */
+    static String destination(JsonObject settings) {
+        var session = AgentModels.object(settings, "session");
+        if (!session.isEmpty()) return "session " + AgentModels.text(session, "providerId") + " " + AgentModels.text(session, "id");
+        var made = AgentModels.object(settings, "newProject");
+        return made.isEmpty() ? AgentModels.text(settings, "projectId") : "folder " + AgentModels.text(made, "folder");
+    }
+
     /** The model, reasoning and speed a new chat starts with: the draft's, or the agent's saved settings. */
     private void readExecution() {
         var source = draft() ? state : AgentModels.settings(state);
@@ -547,13 +584,14 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     private void readCreationProject(){
-        creationProjectName="Choose project";
+        creationProjectName=newProject().isEmpty() ? "Choose project" : newProjectLabel(creationSettings);
         String projectId=AgentModels.text(creationSettings,"projectId");
         for(var item:AgentModels.array(access.projects(),"projects")){
             var project=item.getAsJsonObject();
             if(AgentModels.text(project,"id").equals(projectId))creationProjectName=AgentModels.text(project,"name");
         }
         if(AgentModels.worldProject(access.projects(),projectId))creationProjectName="This world";
+        if(folderSettled()){environmentProject=null;creationMachines=new JsonArray();return;}
         if(projectId.equals(environmentProject) || System.currentTimeMillis()<environmentRetryAt)return;
         environmentProject=projectId;creationMachines=new JsonArray();
         if(projectId.isBlank())return;
@@ -622,6 +660,7 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     private String environmentLabel() {
+        if (folderSettled()) return ProjectScreen.home(AgentModels.text(continues() ? session() : newProject(), "folder"));
         String machine = AgentModels.text(creationSettings, "machine"), kind = worktree() ? "worktree" : personal() ? "workspace" : "checkout";
         if (creationMachines.size() <= 1) return kind.substring(0, 1).toUpperCase() + kind.substring(1);
         // "Local checkout", or "cachybon worktree" with long machine names cut short.
@@ -698,7 +737,7 @@ public final class AgentChatScreen extends PlainInputScreen {
     /** A draft's creation settings with its chosen model, as sending it would create the agent. */
     public JsonObject spawnSettings() { return draft() ? settings() : null; }
 
-    private boolean worldDraft() {
+    boolean worldDraft() {
         return draft() && AgentModels.worldProject(access.projects(), AgentModels.text(creationSettings, "projectId"));
     }
 
@@ -749,7 +788,7 @@ public final class AgentChatScreen extends PlainInputScreen {
     private boolean composerOnly() { return dockParent instanceof AgentComposerScreen; }
 
     /** A draft's identity sits on a line above its message; the details column shows it once the agent exists. */
-    private boolean identityInline() { return draft() && side == null; }
+    private boolean identityInline() { return draft() && side == null && !paged(); }
 
     /** The same chat in the workspace, keeping its draft. */
     private void expand() { minecraft.gui.setScreen(new AgentWorkspaceScreen(draft() ? null : agentId)); }
@@ -771,7 +810,7 @@ public final class AgentChatScreen extends PlainInputScreen {
     private Screen returnScreen() { return docked() ? dockParent : this; }
 
     /** True while Esc belongs to the chat: a list, the name being edited, another field, or the side chat, which gives the keyboard back. */
-    public boolean consumesEscape() { return sideTyping() || asking || controls != null && (controls.busy() || mentions().open()) || queue().focused() || requests().focused(); }
+    public boolean consumesEscape() { return choosing() && choices.busy() || sideTyping() || asking || controls != null && (controls.busy() || mentions().open()) || queue().focused() || requests().focused(); }
     public JsonObject composerDiagnostics() {
         if (controls == null) return new JsonObject();
         var result = controls.diagnostics();
@@ -995,10 +1034,17 @@ public final class AgentChatScreen extends PlainInputScreen {
             .locked(() -> sending || !AgentModels.text(creationSettings, "stationId").isBlank())
             .label(() -> creationProjectName)
             .mark(Composer.Mark.PROJECT, () -> projectColor(AgentModels.text(creationSettings, "projectId")))
-            .options(this::projectOptions, this::selectProject);
+            .options(this::projectOptions, this::selectProject).placed(this::choosing);
+        projectControl = project;
+        if (toomanyagents.TooManyAgentsClientSettings.get().spawns(false)) project.footer(DraftChoices.NEW, this::chooseFolder).footer(DraftChoices.CONTINUE, () -> InventoryAgents.searchSessions(this));
         var worktree = new Composer.Control("W", InputConstants.KEY_W, "Where").label(this::environmentLabel)
-            .shown(() -> draft() && !worldDraft() && environmentChoice()).locked(() -> sending)
+            .shown(() -> folderSettled() || draft() && !worldDraft() && environmentChoice()).locked(() -> sending || folderSettled())
             .options(this::environmentOptions, this::selectEnvironment);
+        // A continued session keeps the other folders it could use, unless switched off, as folders of its project.
+        var extraFolders = new Composer.Control("Extra folders").label(() -> { var names = extraFolders(); return names.size() == 1 ? "Add " + java.nio.file.Path.of(names.getFirst()).getFileName() : "Add " + names.size() + " folders"; })
+            .tip(() -> "This session also used " + extraFolders().stream().map(ProjectScreen::home).collect(java.util.stream.Collectors.joining(", ")) + ". Adds " + (extraFolders().size() == 1 ? "it" : "them") + " to the project for all its agents.")
+            .shown(() -> !extraFolders().isEmpty()).locked(() -> sending)
+            .toggle(() -> !session().has("leaveExtra"), () -> { if (session().remove("leaveExtra") == null) session().addProperty("leaveExtra", true); });
         // World agents run on this computer, in the world's shared folder or, switched on, in an empty folder of their own.
         var ownFolder = new Composer.Control("W", InputConstants.KEY_W, "Own folder").label(() -> "Own folder")
             .tip(() -> "Use an isolated workspace instead of the shared world workspace")
@@ -1015,7 +1061,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             }, this::savePermission);
         var agentOptions = new Composer.Control("O", InputConstants.KEY_O, "Agent options").shown(() -> !agentOptionRows().isEmpty())
             .locked(() -> !editable()).label(this::agentOptionsLabel).options(this::agentOptionChoices, this::chooseAgentOption);
-        var provider = new Composer.Control("H", InputConstants.KEY_H, "Provider").locked(() -> !draft() || !editable()).color(Composer.SOFT)
+        var provider = new Composer.Control("H", InputConstants.KEY_H, "Provider").locked(() -> !draft() || continues() || !editable()).color(Composer.SOFT)
             .label(() -> providerName(AgentModels.text(state, "providerId"))).mark(Composer.Mark.PROVIDER, () -> AgentModels.text(state, "providerId"))
             .options(() -> {
                 var result = new ArrayList<Composer.Option>();
@@ -1046,10 +1092,10 @@ public final class AgentChatScreen extends PlainInputScreen {
             .toggle(() -> !models.serviceTier.isBlank() && !models.serviceTier.equals("default"), () -> { executionEdited = true; models.toggleFast(); });
         // Changing the body's name, mob or game mode waits for its action to end.
         Supplier<String> busy = () -> actionWorking() ? "Stop " + nameOr("the agent") + " first." : "";
-        var face = new Composer.Control("B", InputConstants.KEY_B, "Mob").locked(() -> !identityEditable() || mobs.isEmpty() || actionWorking()).tip(busy)
+        var face = new Composer.Control("B", InputConstants.KEY_B, "Mob").locked(() -> !identityEditable() || allMobs.isEmpty() || actionWorking()).tip(busy)
             .mark(Composer.Mark.MOB, this::mob).label(() -> Composer.mobLabel(mob()))
-            .options(() -> mobs.stream().map(id -> new Composer.Option(id, Composer.mobLabel(id), 0, false, id.equals(mob()))).toList(), this::setMob)
-            .footer(MobPicker.EDIT_LIST, () -> showSettings(TooManyAgentsSettingsScreen.AGENTS));
+            .options(() -> mobs().stream().map(id -> new Composer.Option(id, Composer.mobLabel(id), 0, false, id.equals(mob()))).toList(), this::setMob)
+            .footer(MobPicker.EDIT_LIST, () -> { if (choosing()) choices.editMobs(); else showSettings(TooManyAgentsSettingsScreen.AGENTS); });
         // The voice it talks with, in the row over the message: one of the voices agents are given unless you choose.
         var clientSettings = toomanyagents.TooManyAgentsClientSettings.get();
         voice = new Composer.Control("Voice").label(() -> toomanyagents.Mouthpiece.voiceName(agentId)).color(Composer.SOFT)
@@ -1066,14 +1112,14 @@ public final class AgentChatScreen extends PlainInputScreen {
                 return options;
             }, id -> clientSettings.setAgentVoice(agentId, id))
             .footer("Edit voices…", TooManyAgentsSettingsScreen::openMouthpiece);
-        var result = new Composer(composer, List.of(provider, model, reasoning, fast, agentOptions, approvals), List.of(project, worktree, ownFolder, keepGoing), face,
+        var result = new Composer(composer, List.of(provider, model, reasoning, fast, agentOptions, approvals), List.of(project, worktree, extraFolders, ownFolder, keepGoing), face,
             this::agentName, this::rename, this::behaviors, this::behaviorsChanged);
         result.name.locked(this::actionWorking).tip(busy);
         result.mode.locked(this::actionWorking).tip(busy);
         result.focus(this::composerFocused);
         result.typeKey(() -> sideTyping() ? "S" : null);
         // Over the world there is no column to open, and nothing to edit there but a draft's inline identity.
-        result.revealDetails(() -> { if (!composerOnly()) details.reveal(); });
+        result.revealDetails(() -> { if (!composerOnly() && !draft()) details.reveal(); });
         result.detailsShown(() -> !composerOnly());
         result.onSend(this::send);
         result.stop(stop);
@@ -1091,7 +1137,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             .action(() -> { if (confirmable(undoArmedAt)) undo(); else if (!armed(undoArmedAt)) undoArmedAt = System.currentTimeMillis(); }));
         result.corner(openChat());
         result.cornerPlaced(this::talkBesideCorner);
-        return identityInline() ? result.inline() : result;
+        return result.inline(this::identityInline);
     }
 
     /** Opens the composer's chat in full, by the key that opens it from the world when that is a key. */
@@ -1108,13 +1154,12 @@ public final class AgentChatScreen extends PlainInputScreen {
     private List<Composer.Option> projectOptions() {
         var result = new ArrayList<Composer.Option>();
         String selected = AgentModels.text(creationSettings, "projectId");
-        // BB lists this world first, as "world" until its project exists; choosing that creates it.
-        for (var item : AgentModels.array(access.projects(), "projects")) {
-            var row = item.getAsJsonObject();
-            String id = AgentModels.text(row, "id");
+        // This world is "world" until its project exists; choosing that creates it.
+        for (var row : AgentModels.projectChoices(access.projects())) {
             boolean world = AgentModels.text(row, "kind").equals("world");
-            if (!id.equals(selected) && !toomanyagents.TooManyAgentsClientSettings.get().spawns(world)) continue;
-            String name = world ? "This world" : AgentModels.text(row, "name");
+            // On its page, this world is the choice beside the list.
+            if (world && choosing()) continue;
+            String id = AgentModels.text(row, "id"), name = world ? "This world" : AgentModels.text(row, "name");
             result.add(new Composer.Option(id, name, 0xFF000000 | toomanyagents.ProjectColor.rgb(toomanyagents.ProjectColor.of(row)), false, id.equals(selected)));
         }
         return result;
@@ -1149,7 +1194,26 @@ public final class AgentChatScreen extends PlainInputScreen {
 
     private String agentName() { return AgentModels.text(draft() ? creationSettings : state, "name"); }
 
-    private String mob() { return AgentModels.text(draft() ? creationSettings : AgentModels.settings(state), "mob"); }
+    List<String> allMobs() { return allMobs; }
+    /** The mobs this agent can be: those the player chose, and the one it is. */
+    List<String> mobs() {
+        var yours = Set.copyOf(yours());
+        return yours.isEmpty() ? allMobs : allMobs.stream().filter(mob -> yours.contains(mob) || mob.equals(mob())).toList();
+    }
+    /** The player's choice of mobs for agents like this one. */
+    List<String> yours() { return toomanyagents.TooManyAgentsClientSettings.get().mobs(mobProvider()); }
+    /** Adds a mob to that choice, or takes it out. */
+    void toggleYours(String mob) {
+        var yours = new ArrayList<>(yours());
+        if (!yours.remove(mob)) yours.add(mob);
+        toomanyagents.TooManyAgentsClientSettings.get().setMobs(mobProvider(), yours);
+    }
+    /** The provider, or the last one while another project's is still being found. */
+    private String mobProvider() {
+        String provider = AgentModels.text(state, "providerId");
+        return provider.isBlank() ? catalogProvider : provider;
+    }
+    String mob() { return AgentModels.text(draft() ? creationSettings : AgentModels.settings(state), "mob"); }
 
     private Composer.Behaviors behaviors() {
         if (behaviors == null) {
@@ -1176,7 +1240,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         saveIdentity(changes);
     }
 
-    private void setMob(String mob) {
+    void setMob(String mob) {
+        if (!identityEditable()) return;
         if (draft()) { creationSettings.addProperty("mob", mob); autoMobProvider = null; return; }
         var changes = new JsonObject();
         changes.addProperty("mob", mob);
@@ -1221,10 +1286,11 @@ public final class AgentChatScreen extends PlainInputScreen {
 
     private List<String> images() { return draftImages; }
 
+    boolean offered() { return offered; }
     boolean hasDraft() { return !draft.isBlank() || !images().isEmpty(); }
 
     @Override public void onFilesDrop(List<java.nio.file.Path> paths) {
-        if(importingImages || sending || !availableHere())return;
+        if(importingImages || sending || offered || !availableHere())return;
         var imageFiles=new ArrayList<java.nio.file.Path>();
         var fileText=new StringBuilder();
         for(var path:paths) {
@@ -1296,17 +1362,11 @@ public final class AgentChatScreen extends PlainInputScreen {
         positionDisclosures();
     }
 
-    /** Loads the mobs again, keeping the models as they are. */
-    private void reloadMobs() {
-        mobsRevision = toomanyagents.TooManyAgentsClientSettings.get().revision();
-        access.catalog(AgentModels.text(state, "providerId"), AgentModels.text(AgentModels.object(state, "thread"), "environmentId"),
-            draft() ? AgentModels.text(creationSettings, "machine") : "").thenAccept(result -> executeUi(() -> loadMobs(result)));
-    }
-
     private void loadMobs(JsonObject catalog) {
-        mobs.clear();
-        for (var item : AgentModels.array(catalog, "mobs")) mobs.add(item.getAsString());
-        mobs.sort(String::compareTo);
+        allMobs.clear();
+        for (var item : AgentModels.array(catalog, "allMobs")) allMobs.add(item.getAsString());
+        // As the settings list them: the default ones, the others that work well, then the rest and other mods'.
+        allMobs.sort(java.util.Comparator.comparingInt(toomanyagents.StarterAgents::rank).thenComparing(toomanyagents.StarterAgents::modded).thenComparing(java.util.Comparator.naturalOrder()));
     }
 
     private void requestModels(Runnable change) {
@@ -1321,7 +1381,6 @@ public final class AgentChatScreen extends PlainInputScreen {
         refreshButtons();
         String provider = AgentModels.text(state, "providerId");
         int version = ++catalogVersion;
-        mobsRevision = toomanyagents.TooManyAgentsClientSettings.get().revision();
         var catalog = access.catalog(provider, AgentModels.text(AgentModels.object(state,"thread"),"environmentId"), draft() ? AgentModels.text(creationSettings,"machine") : "");
         var defaults = draft() ? access.projectExecutionOptions(AgentModels.text(creationSettings,"projectId")) : CompletableFuture.completedFuture(new JsonObject());
         catalog.thenCombine(defaults, (result, options) -> {
@@ -1349,7 +1408,7 @@ public final class AgentChatScreen extends PlainInputScreen {
                         if (selected.isBlank() || id.equals(preferred)) selected = id;
                         if (id.equals(provider)) available = true;
                     }
-                    if (!available && !selected.isBlank()) {
+                    if (!available && !selected.isBlank() && !continues()) {
                         creationSettings.addProperty("providerId", selected);
                         // Keep a station's pins until its provider's catalog can check them.
                         String model = models.model, effort = models.effort, tier = models.serviceTier;
@@ -1377,12 +1436,12 @@ public final class AgentChatScreen extends PlainInputScreen {
                         var info = item.getAsJsonObject();
                         if (AgentModels.text(info, "id").equals(provider)) creationSettings.add("provider", info.deepCopy());
                     }
-                    if (autoMobProvider != null && !autoMobProvider.equals(provider)) {
+                    if (autoMobProvider != null && !autoMobProvider.equals(provider) && toomanyagents.TooManyAgentsClientSettings.get().mobsByProvider()) {
                         autoMobProvider = provider;
                         creationSettings.addProperty("mob", toomanyagents.TooManyAgentsClientSettings.get().fallbackMob(provider));
                     }
                     String mob = AgentModels.text(creationSettings, "mob");
-                    if (!mobs.contains(mob)) creationSettings.addProperty("mob", mobs.isEmpty() ? "" : mobs.getFirst());
+                    if (!allMobs.contains(mob)) creationSettings.addProperty("mob", toomanyagents.TooManyAgentsClientSettings.get().fallbackMob(provider));
                 }
                 // Why the provider listed none, such as a sign-in it needs.
                 String loadError = AgentModels.text(AgentModels.object(result, "modelLoadError"), "detail");
@@ -1408,14 +1467,102 @@ public final class AgentChatScreen extends PlainInputScreen {
         return changed.isEmpty() ? "" : "Not available for this model: " + String.join(", ", changed) + ". Edit the station to fix it.";
     }
 
-    private void selectProject(String id) {
-        if(id.equals(AgentModels.text(creationSettings,"projectId")))return;
-        creationSettings.addProperty("projectId",id);creationSettings.addProperty("worktree",false);creationSettings.remove("machine");
-        readCreationProject();catalogVersion++;loadingModels=false;
-        models.model="";models.effort="";models.serviceTier="default";
-        for(String field:new String[]{"providerId","model","reasoningLevel","serviceTier","permissionMode","sessionOptions"})creationSettings.remove(field);
-        models.load(new JsonObject());behaviors=null;rebuildWidgets();
+    void selectProject(String id) {
+        if (sending) return;
+        offered = false;
+        choices.picked();
+        if (id.equals(projectId())) return;
+        var project = new JsonObject();
+        project.addProperty("projectId", id);
+        restart(project);
     }
+
+    /** Goes between a world agent and a project agent, each as it was left, or in the project used last. */
+    void switchKind() {
+        if (sending) return;
+        boolean world = !worldDraft();
+        if (otherKind == null) AgentModels.projectChoices(access.projects()).stream()
+            .filter(project -> AgentModels.text(project, "kind").equals("world") == world).findFirst().ifPresent(project -> selectProject(AgentModels.text(project, "id")));
+        else if (otherKind.has("session")) continueSession(otherKind);
+        else restart(otherKind);
+    }
+
+    /** Continues this session, in its own project and with the provider and model it used. */
+    void continueSession(JsonObject opened) {
+        if (sending) return;
+        offered = false;
+        restart(opened);
+        // Only Codex says whether a session is open elsewhere, and Claude's is a copy.
+        boolean original = AgentModels.text(session(), "providerId").startsWith("acp-") && !AgentModels.flag(session(), "ours");
+        if (AgentModels.flag(session(), "busy")) note("This session is still open in Codex. Close it there before you send.");
+        else if (original) note("If this session is open somewhere else, close it there before you send.");
+    }
+
+    private static final Set<String> BEHAVES = Set.of("behaviors", "behavior", "mode"), CHOSEN = Set.of("projectId", "session", "newProject", "worktree", "machine", "provider", "providerId",
+        "model", "reasoningLevel", "serviceTier", "permissionMode", "sessionOptions", "behaviors", "behavior", "mode");
+
+    /** Gives the draft another project or session. What the last one chose for how its agent runs goes with it. */
+    private void restart(JsonObject chosen) {
+        boolean world = worldDraft();
+        var left = settings();
+        left.keySet().retainAll(CHOSEN);
+        for (String field : CHOSEN) if (!field.equals("projectId") && !BEHAVES.contains(field)) creationSettings.remove(field);
+        creationSettings.addProperty("worktree", false);
+        for (var entry : chosen.entrySet()) creationSettings.add(entry.getKey(), entry.getValue());
+        if (worldDraft() != world) {
+            // The agent it was may have dropped how the other kind behaves.
+            for (String field : BEHAVES) if (!chosen.has(field)) creationSettings.remove(field);
+            toomanyagents.TooManyAgentsClientSettings.get().addSpawnDefaults(creationSettings);
+            otherKind = destination(left).isBlank() ? null : left;
+        }
+        choices.picked();
+        readCreationProject();
+        catalogVersion++;
+        loadingModels = false;
+        models.load(new JsonObject());
+        readExecution();
+        behaviors = null;
+        note("");
+        rebuildWidgets();
+    }
+
+    /** Asks for a folder to work in, which becomes a project once the agent spawns, unless it is one already. */
+    void chooseFolder() {
+        if (sending || choosingFolder) return;
+        choosingFolder = true;
+        FolderDialog.choose("Project folder", AgentModels.text(newProject(), "folder")).thenAccept(path -> {
+            choosingFolder = false;
+            String folder = path == null ? "" : path.replaceAll("/+$", "");
+            if (folder.isBlank()) return;
+            var request = ProjectScreen.request("propose");
+            request.addProperty("folder", folder);
+            String before = offered ? "" : destination(creationSettings);
+            access.projectCommand(request).whenComplete((proposed, failure) -> executeUi(() -> {
+                // Something else picked meanwhile stands.
+                if (sending || !before.equals(offered ? "" : destination(creationSettings))) return;
+                if (failure != null) {
+                    // The composer, which would say so, only shows once something is picked.
+                    if (offered) Toasts.show("Could not use that folder", Errors.sentence(failure)); else fail(Errors.couldNot("use that folder", failure));
+                    return;
+                }
+                String existing = AgentModels.text(proposed, "projectId");
+                if (!existing.isBlank()) { selectProject(existing); return; }
+                offered = false;
+                var made = new JsonObject();
+                made.addProperty("folder", folder);
+                made.addProperty("name", AgentModels.text(proposed, "name"));
+                var chosen = new JsonObject();
+                chosen.addProperty("projectId", "");
+                chosen.add("newProject", made);
+                restart(chosen);
+            }));
+        });
+    }
+
+    /** Whether a new agent has a page showing what it can be. A station has already chosen. */
+    private boolean paged() { return draft() && !composerOnly() && AgentModels.text(creationSettings, "stationId").isBlank(); }
+    /** Whether that page shows now. */
+    private boolean choosing() { return paged() && !sending && lines.isEmpty(); }
 
     private void selectProvider(String provider) {
         if (!draft() || sending || provider.equals(AgentModels.text(state, "providerId"))) return;
@@ -1548,7 +1695,6 @@ public final class AgentChatScreen extends PlainInputScreen {
         if (controls == null) return;
         // The modern chat font setting changed while this chat was open.
         if (font != ChatFont.get(textPixels())) rebuildWidgets();
-        if (models.available() && mobsRevision != toomanyagents.TooManyAgentsClientSettings.get().revision()) reloadMobs();
         if (draft()) readCreationProject();
         else if (preview == null) {
             state = access.snapshot(agentId);
@@ -1619,7 +1765,7 @@ public final class AgentChatScreen extends PlainInputScreen {
     private boolean canSend() {
         boolean ready = availableHere() && backendAvailable() && !sending && !stopping && !importingImages && hasDraft() && (side != null || !models.model.isBlank());
         if (draft()) ready &= !loadingModels && models.available() && !agentName().isBlank() && !mob().isBlank()
-            && !AgentModels.text(creationSettings, "projectId").isBlank();
+            && (folderSettled() || !AgentModels.text(creationSettings, "projectId").isBlank());
         return ready;
     }
 
@@ -1635,7 +1781,7 @@ public final class AgentChatScreen extends PlainInputScreen {
 
     private void send() {
         if (!canSend()) {
-            if (draft() && AgentModels.text(creationSettings, "projectId").isBlank() && hasDraft()) fail("Choose a project first.");
+            if (draft() && !folderSettled() && AgentModels.text(creationSettings, "projectId").isBlank() && hasDraft()) fail("Choose a project first.");
             return;
         }
         if (draft() && !SpawnGhost.room(creationSettings)) {
@@ -1654,7 +1800,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         row.addProperty("id", "leaving");
         row.addProperty("kind", "conversation");
         row.addProperty("role", "user");
-        leaving = new Leaving(message, mentions().save(), !draft() && working() && !steer ? null : row, lastUserRow(), false);
+        leaving = new Leaving(message, mentions().save(), !draft() && working() && !steer ? null : row, continues() ? null : lastUserRow(), false);
         sending = true;
         note(draft() ? "Creating agent…" : working() ? steer ? "Steering…" : "Queuing…" : "Sending…");
         controls.close();
@@ -1815,7 +1961,7 @@ public final class AgentChatScreen extends PlainInputScreen {
     // A double click arms but doesn't confirm.
     private static boolean confirmable(long at) { return armed(at) && System.currentTimeMillis() - at > 400; }
 
-    /** Archives the agent and its BB thread, as the sidebar does; restore lives in Mod settings. */
+    /** Archives the agent and its BB thread, as the sidebar does; it can be restored from Search or Mod settings. */
     private void archive() {
         if (archiving) return;
         archiveArmedAt = 0;
@@ -1920,7 +2066,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             keepEarlier(next);
             transcript=next;transcriptTag=tag;loadedSequence=number(next,"maxSeq");
             // A read that began before BB answered can already show the message.
-            if(leaving!=null && !lastUserRow().isEmpty() && !lastUserRow().equals(leaving.after()))leaving=null;
+            if(leaving!=null && leaving.after()!=null && !lastUserRow().isEmpty() && !lastUserRow().equals(leaving.after()))leaving=null;
             transcriptKey="";rebuildTranscript();
         }));
     }
@@ -2452,9 +2598,10 @@ public final class AgentChatScreen extends PlainInputScreen {
         String id = AgentModels.text(row, "id");
         boolean expanded = id.equals(expandedGroup), running = ChatTimeline.status(row).equals("pending");
         hasRunningGroup |= running;
+        // A session brought in from an ACP agent has no times.
+        long took = ChatTimeline.completed(row) ? number(row, "completedAt") - number(row, "startedAt") : 0;
         var title = running ? new ChatTimeline.Title("Working", "", List.of())
-            : ChatTimeline.completed(row) ? new ChatTimeline.Title("Worked for", "",
-                List.of(new ChatTimeline.Part("(" + ChatTimeline.compactDuration(number(row, "completedAt") - number(row, "startedAt")) + ")", 0)))
+            : took > 0 ? new ChatTimeline.Title("Worked for", "", List.of(new ChatTimeline.Part("(" + ChatTimeline.compactDuration(took) + ")", 0)))
             : new ChatTimeline.Title("Worked", "", List.of());
         gap();
         timelineHeader(title, 0, running ? TIMELINE : TIMELINE_PAST, running, expanded, () -> {
@@ -2763,8 +2910,26 @@ public final class AgentChatScreen extends PlainInputScreen {
     /** Where the composer's identity line, or the status above it, begins. */
     private int composerTop() {
         return height - 2 - (composer.getHeight() + Composer.ROW + 10 + controls.settingsExtraHeight(contentWidth))
-            - controls.statusHeight(composerFeedback(), contentWidth) - (composerOnly() || identityInline() ? 12 : 0);
+            - controls.statusHeight(composerFeedback(), contentWidth) - (composerOnly() || identityInline() ? 12 : 0) - sessionHeight();
     }
+
+    /** Which session a draft continues and the last thing said in it, above the composer. */
+    private void renderSession(GuiGraphicsExtractor graphics) {
+        if (!continues()) return;
+        int x = left + 2, y = composerTop() + 3, right = left + contentWidth - 2;
+        long at = AgentModels.number(session(), "at");
+        String ago = at == 0 ? "" : AgentModels.ago(at);
+        graphics.text(font, ago, right - font.width(ago), y, Composer.MUTED, true);
+        graphics.text(font, Draw.ellipsis(font, AgentModels.text(session(), "title"), right - font.width(ago) - 12 - x), x, y, WHITE, true);
+        for (var line : said()) graphics.text(font, line, x, y += 11, Composer.MUTED, true);
+    }
+
+    private List<FormattedCharSequence> said() {
+        var lines = font.split(Component.literal(AgentModels.text(session(), "said")), contentWidth - 4 - font.width("…"));
+        return lines.size() <= 2 ? lines : List.of(lines.get(0), FormattedCharSequence.composite(lines.get(1), Component.literal("…").getVisualOrderText()));
+    }
+
+    private int sessionHeight() { return continues() ? 20 + said().size() * 11 : 0; }
 
     /** Shows progress or a notice above the composer. */
     private void note(String text) { feedback = text; feedbackError = false; feedbackUntil = 0; noRoomFor = null; }
@@ -3039,6 +3204,10 @@ public final class AgentChatScreen extends PlainInputScreen {
             renderPopups(graphics, mouseX, mouseY);
             return;
         }
+        if (offered) {
+            renderChoices(graphics, false, mouseX, mouseY);
+            return;
+        }
         positionDisclosures();
         super./*? if >=26.1 {*/extractRenderState/*?} else {*//*render*//*?}*/(graphics/*? if <26.4 {*//*, mouseX, mouseY, partialTick*//*?}*/);
         renderHeader(graphics, mouseX, mouseY);
@@ -3094,7 +3263,10 @@ public final class AgentChatScreen extends PlainInputScreen {
             if (side != null) graphics.fill(spanX1 - 3, y, spanX1 - 2, y + thumb, 0x60FFFFFF);
             else ChatDetails.guiBar(graphics, details.edge(width), y, y + thumb, -1, 0x80FFFFFF);
         }
+        // Drawing the composer again forgets where its open list was.
+        boolean covered = controls.covers(mouseX, mouseY);
         renderBar(graphics, mouseX, mouseY, partialTick);
+        if (choosing()) renderChoices(graphics, covered, mouseX, mouseY);
         renderContext(graphics, left + contentWidth - font.lineHeight - 2, height - 3 - Composer.ROW, mouseX, mouseY);
         // In the order they stack: the details over the chat, the reply buttons and popups over them, the screens menu over all.
         if (side == null) details.render(graphics, width, height, mouseX, mouseY);
@@ -3109,17 +3281,24 @@ public final class AgentChatScreen extends PlainInputScreen {
         }
     }
 
+    /** Above the composer's place even before it shows, so picking moves nothing. */
+    private void renderChoices(GuiGraphicsExtractor graphics, boolean covered, int mouseX, int mouseY) {
+        int bottom = images().isEmpty() ? composerTop() : transcriptBottom;
+        choices.render(graphics, left + 4, transcriptTop + 4, left + contentWidth - 8, bottom - 4, height - 8, covered, mouseX, mouseY);
+    }
+
     /** The message, its settings and the status above it. */
     private void renderBar(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         String name = nameOr("your agent");
         // An archived agent's chat, or one whose body was removed, can be read but not written in.
-        String prompt = draft() ? "What should " + name + " do?" : isArchived() ? name + " is archived. Restore it from Mod settings."
+        String prompt = draft() && !continues() ? "What should " + name + " do?" : isArchived() ? name + " is archived. Restore it from Search or Mod settings."
             : isRemoved() ? name + "'s body was removed, so its chat can only be read." : working() ? (steerOnEnter ? "Steer " : "Queue a message for ") + name : "Message " + name;
         String send = sending ? "sending…" : !hasDraft() ? "" : draft() ? "create" : working() ? steering() ? "steer" : "queue" : "send";
         String message = composerFeedback();
         boolean error = feedback.isBlank() ? !message.isBlank() : feedbackError;
         controls.render(graphics, left, left + contentWidth, height - 2, prompt, send, canSend(), message, error, mouseX, mouseY, partialTick);
         renderTalk(graphics, mouseX, mouseY);
+        renderSession(graphics);
     }
 
     /** The composer's open list and the mentions menu, over everything else. */
@@ -3138,9 +3317,10 @@ public final class AgentChatScreen extends PlainInputScreen {
             graphics.centeredText(minecraft.font, "×", (close[0] + close[2]) / 2, headerTop + 1, hover ? WHITE : MUTED);
             return;
         }
-        String title = draft() ? "New agent" : AgentModels.text(state, "taskTitle");
+        if (draft()) return;
+        String title = AgentModels.text(state, "taskTitle");
         if (title.isBlank()) title = agentName();
-        graphics.text(minecraft.font, Draw.ellipsis(title, contentWidth), left, 7, draft() ? MUTED : WHITE, true);
+        graphics.text(minecraft.font, Draw.ellipsis(title, contentWidth), left, 7, WHITE, true);
     }
 
     /** A pixel ring fills clockwise, leaving the font's descender space blank. */
@@ -3188,6 +3368,11 @@ public final class AgentChatScreen extends PlainInputScreen {
     //?}
 
     @Override public boolean mouseClicked(double mouseX,double mouseY,int button) {
+        if (offered) {
+            var choice = button == InputConstants.MOUSE_BUTTON_LEFT ? choices.at(mouseX, mouseY) : null;
+            if (choice != null) choice.run();
+            return true;
+        }
         if (sideChat != null) {
             sidePressed = sideFocused = details.covering(mouseX, mouseY);
             if (sidePressed) { clearSelection(); return sideChat.mouseClicked(mouseX, mouseY, button); }
@@ -3201,6 +3386,8 @@ public final class AgentChatScreen extends PlainInputScreen {
             for (var hit : talkButtons) if (hit.contains(mouseX, mouseY)) { clearSelection(); hit.action().run(); return true; }
         if (button == InputConstants.MOUSE_BUTTON_LEFT && !composerOnly()) for (var hit : actionHits) if (hit.contains(mouseX, mouseY)) { clearSelection(); hit.action().run(); return true; }
         if (composerFocused() && mentions().mouseClicked(mouseX, mouseY, composer)) return true;
+        var choice = button == InputConstants.MOUSE_BUTTON_LEFT && !controls.covers(mouseX, mouseY) && choosing() ? choices.at(mouseX, mouseY) : null;
+        if (choice != null) { controls.close(); choice.run(); return true; }
         if (!controls.covers(mouseX, mouseY) && requests().mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
         if (!controls.covers(mouseX, mouseY) && queue().mouseClicked(mouseX, mouseY, button)) { clearSelection(); return true; }
         if (composer.isMouseOver(mouseX, mouseY) && !controls.covers(mouseX, mouseY)) { clearSelection(); controls.close(); return composer.mouseClicked(mouseX, mouseY, button); }
@@ -3302,6 +3489,7 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
+        if (offered) { choices.mouseScrolled(mouseX, vertical); return true; }
         if (sideChat != null && details.covering(mouseX, mouseY)) return sideChat.mouseScrolled(mouseX, mouseY, horizontal, vertical);
         if (composerFocused() && mentions().mouseScrolled(mouseX, mouseY, vertical)) return true;
         if (side == null && !composerOnly() && !controls.covers(mouseX, mouseY) && details.mouseScrolled(mouseX, mouseY, vertical)) return true;
@@ -3312,6 +3500,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         }
         if (queue().mouseScrolled(mouseX, mouseY, vertical, left, left + contentWidth, transcriptBottom + 4, transcriptBottom + 4 + queueHeight)) return true;
         if (composerOnly()) return true;
+        if (choosing()) { choices.mouseScrolled(mouseX, vertical); return true; }
         // The margins beside the column scroll it too.
         if (mouseY >= transcriptTop && mouseY <= transcriptBottom) {
             if(horizontal!=0 || /*? if >=1.21.9 {*/minecraft.hasShiftDown()/*?} else {*//*hasShiftDown()*//*?}*/) for(var entry:richPanels) {
@@ -3329,6 +3518,8 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     @Override public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (key == InputConstants.KEY_ESCAPE && choosing() && choices.busy() && !controls.busy() && !mentions().open()) { choices.back(); return true; }
+        if (offered) return false;
         // The agent key and S move typing to the open side chat, whose badge says so, and back.
         if (sideOpen() && Composer.keys() && key == InputConstants.KEY_S && !controls.editingName) { sideFocused = !sideFocused; return true; }
         if (sideTyping()) {
@@ -3364,7 +3555,7 @@ public final class AgentChatScreen extends PlainInputScreen {
 
     /*? if <1.21.9 {*//*@Override*//*?}*/ public boolean charTyped(char character, int modifiers) {
         // Nothing types while the agent key is held.
-        if (Composer.keys()) return true;
+        if (Composer.keys() || offered) return true;
         if (sideTyping()) return sideChat.charTyped(character, modifiers);
         if (queue().charTyped(character, modifiers)) return true;
         if (requests().charTyped(character, modifiers)) return true;
