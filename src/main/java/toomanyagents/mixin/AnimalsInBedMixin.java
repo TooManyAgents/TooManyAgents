@@ -7,6 +7,8 @@ import com.mojang.math.Axis;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 //? if >=26.1
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+//? if <26.1
+/*import net.minecraft.core.Direction;*/
 import net.minecraft.world.entity.EntityType;
 //? if >=26.2
 import net.minecraft.world.entity.EntityTypes;
@@ -29,7 +31,9 @@ abstract class AnimalsInBedMixin {
     //?} else {
     /*@WrapMethod(method = "setupRotations")
     private void layDown(LivingEntity mob, PoseStack pose, float bob, float yaw, float partialTick, float scale, Operation<Void> original) {
-        var bed = mob.hasPose(Pose.SLEEPING) ? null : mob.getBedOrientation();
+        // NeoForge answers UP for someone who isn't in a bed.
+        var facing = mob.getBedOrientation();
+        var bed = mob.hasPose(Pose.SLEEPING) || facing == Direction.UP ? null : facing;
         original.call(mob, pose, bob, bed == null ? yaw : bed.toYRot(), partialTick, scale);
         if (bed != null) lie(pose, mob.getType(), mob.getBbWidth() / scale, mob.getBbHeight() / scale, scale);
     }
