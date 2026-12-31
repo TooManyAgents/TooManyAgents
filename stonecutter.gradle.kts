@@ -71,7 +71,7 @@ stonecutter parameters {
         moved("1.21.11", "net.minecraft.client.model.IllagerModel", "net.minecraft.client.model.monster.illager.IllagerModel")
         moved("1.21.11", "net.minecraft.world.level.GameRules", "net.minecraft.world.level.gamerules.GameRules")
         moved("1.21.11", "net.minecraft.world.entity.animal.horse", "net.minecraft.world.entity.animal.equine")
-        for ((old, new) in listOf("Bee" to "bee", "Chicken" to "chicken", "IronGolem" to "golem", "Panda" to "panda",
+        for ((old, new) in listOf("Bee" to "bee", "Chicken" to "chicken", "Fox" to "fox", "IronGolem" to "golem", "Panda" to "panda",
             "Parrot" to "parrot", "Pig" to "pig", "Rabbit" to "rabbit"))
             moved("1.21.11", "net.minecraft.world.entity.animal.$old", "net.minecraft.world.entity.animal.$new.$old")
         moved("1.21.11", "net.minecraft.world.entity.monster.AbstractIllager", "net.minecraft.world.entity.monster.illager.AbstractIllager")
