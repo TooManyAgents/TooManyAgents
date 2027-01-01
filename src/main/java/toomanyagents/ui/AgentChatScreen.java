@@ -367,7 +367,7 @@ public final class AgentChatScreen extends PlainInputScreen {
                 text.append(copy.substring(Math.min(from,copy.length())));
             }
         }
-        return text.toString();
+        return ChatFont.written(text.toString());
     }
 
     /** A side chat can start from a chat with a conversation, but not from a world agent's or another side chat. */
@@ -1021,7 +1021,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         // A side chat's composer is only its message, with no settings; its host's S moves typing to it and back.
         if (side != null) {
             var none = new Composer.Control("", InputConstants.UNKNOWN.getValue(), "").shown(() -> false);
-            var result = new Composer(composer, List.of(), List.of(), none, this::agentName, name -> {}, this::behaviors, () -> {});
+            var result = new Composer(composer, List.of(), List.of(), none, (graphics, x, y, size) -> {}, this::agentName, name -> {}, this::behaviors, () -> {});
             result.focus(this::composerFocused);
             // Nothing shows who the agent is here, so its keys stay out of reach.
             result.detailsShown(() -> false);
@@ -1113,6 +1113,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             }, id -> clientSettings.setAgentVoice(agentId, id))
             .footer("Edit voices…", TooManyAgentsSettingsScreen::openMouthpiece);
         var result = new Composer(composer, List.of(provider, model, reasoning, fast, agentOptions, approvals), List.of(project, worktree, extraFolders, ownFolder, keepGoing), face,
+            (graphics, x, y, size) -> { if (draft()) AgentPortraits.render(graphics, mob(), x, y, size); else AgentPortraits.render(graphics, state, x, y, size); },
             this::agentName, this::rename, this::behaviors, this::behaviorsChanged);
         result.name.locked(this::actionWorking).tip(busy);
         result.mode.locked(this::actionWorking).tip(busy);
@@ -1134,7 +1135,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             .shown(() -> !draft() && activeAgent() && !AgentModels.text(state, "threadId").isBlank()).locked(() -> archiving || working())
             .action(() -> { if (confirmable(archiveArmedAt)) archive(); else if (!armed(archiveArmedAt)) archiveArmedAt = System.currentTimeMillis(); }));
         result.undo(new Composer.Control("Undo")
-            .label(() -> undoing ? "Undoing…" : armed(undoArmedAt) ? "Click again to undo " + blocks(undoable()) + "\nWARNING: this will undo everything this agent did in its last turn you have not undone" : "Undo " + blocks(undoable()))
+            .label(() -> undoing ? "Undoing…" : armed(undoArmedAt) ? "Click again to undo " + blocks(undoable()) + "\nWARNING: this will undo everything this agent did in its last turn" : "Undo " + blocks(undoable()))
             .color(() -> armed(undoArmedAt) ? 0xFFFF6858 : Composer.SOFT)
             .shown(() -> !draft() && worldAgent() && (undoable() > 0 || undoing)).locked(() -> undoing || working() || !availableHere())
             .action(() -> { if (confirmable(undoArmedAt)) undo(); else if (!armed(undoArmedAt)) undoArmedAt = System.currentTimeMillis(); }));
@@ -2201,7 +2202,7 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     private void paragraph(String raw,int color,long replyVersion,int inset,int wrapWidth) {
-        String text=lineBreaks(raw);
+        String text=ChatFont.shown(lineBreaks(raw));
         font.getSplitter().splitLines(text,wrapWidth,net.minecraft.network.chat.Style.EMPTY,true,(style,start,end)-> {
             String copy=text.substring(start,end);
             String visible=copy.endsWith("\n") || copy.endsWith(" ")?copy.substring(0,copy.length()-1):copy;
@@ -2497,7 +2498,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         String note=ChatTimeline.gameNote(AgentModels.text(row,"text")),id=AgentModels.text(row,"id");
         var title=new ChatTimeline.Title("",ChatTimeline.firstSentence(note),List.of());
         // One that its line shows whole doesn't open.
-        if(title.rest().equals(note.replaceAll("\\s+"," ")) && font.width(title.plain())<=contentWidth-24-inset)timelineLine(title,inset,TIMELINE_PAST,false);
+        if(title.rest().equals(ChatFont.shown(note.replaceAll("\\s+"," "))) && font.width(title.plain())<=contentWidth-24-inset)timelineLine(title,inset,TIMELINE_PAST,false);
         else {
             boolean open=expanded(id,false);
             timelineHeader(title,inset,TIMELINE_PAST,false,open,()->toggle(id,open));
@@ -2543,7 +2544,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             if(y<transcriptTop+4 || y+7>transcriptBottom-4)continue;
             boolean copied=line==copiedLine && now<copiedUntil;
             var hit=new ActionHit(x-2,y-2,x+9,y+9,()->{
-                minecraft.keyboardHandler.setClipboard(panel.source);
+                minecraft.keyboardHandler.setClipboard(ChatFont.written(panel.source));
                 copiedLine=line;copiedUntil=System.currentTimeMillis()+2000;
             });
             boolean over=hit.contains(mouseX,mouseY);

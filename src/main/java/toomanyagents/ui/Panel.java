@@ -2,12 +2,15 @@ package toomanyagents.ui;
 
 import java.util.List;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+//? if >=26.1
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.ItemLike;
 
 /** Vanilla container drawing shared by settings panels and the station item tab, which is a real container. */
 final class Panel {
     /** A creative-inventory tab, along a panel's left edge: hovering shows its title, which also heads the panel. */
-    record Tab(String title, ItemStack icon) {}
+    record Tab(String title, ItemLike icon, String texture) {}
     static final int INK = 0xFF404040;
     /** How far tabs reach left of their panel, and the room each takes down it: seven fit the smallest screen. */
     static final int TAB_REACH = 28, TAB_STEP = 25;
@@ -52,7 +55,14 @@ final class Panel {
             rect.fill(0, 30, 3, 31, WHITE); rect.fill(3, 30, 21, 31, fill); rect.fill(21, 30, 22, 31, SHADOW); rect.fill(22, 30, 24, 31, WHITE);
             rect.fill(0, 31, 24, 32, fill);
         }
-        g.item(tab.icon(), x + 9 + s / 2, y + 4);
+        //? if >=26.1 {
+        // Minecraft gives items their data as a world loads, and none can be drawn before.
+        if (!tab.icon().asItem().builtInRegistryHolder().areComponentsBound()) {
+            Draw.blit(g, Identifier.parse(tab.texture()).withPath(path -> "textures/" + path + ".png"), x + 9 + s / 2, y + 4, 16, 16, 0, 0, 16, 16, 16, 16, -1);
+            return;
+        }
+        //?}
+        g.item(new ItemStack(tab.icon()), x + 9 + s / 2, y + 4);
     }
 
     /** Rounded black outline, white highlight, dark shadow. */

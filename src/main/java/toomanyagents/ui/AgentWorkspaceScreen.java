@@ -20,7 +20,9 @@ public final class AgentWorkspaceScreen extends Screen {
 
     /** From the first request until BB is connected, show setup and let the player return to the game. */
     @Override protected void init() {
-        if (offeredSetup || toomanyagents.BbSetup.get().view().ready()) return;
+        boolean ready = toomanyagents.BbSetup.get().view().ready();
+        if (ready) Tips.learn(Tips.Tip.START_AGENT);
+        if (offeredSetup || ready) return;
         offeredSetup = true;
         DownloadPrompt.agents(this);
     }

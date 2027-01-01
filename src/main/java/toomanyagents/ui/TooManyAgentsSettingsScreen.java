@@ -19,7 +19,6 @@ import net.minecraft.client.gui.screens.Screen;
 //? if >=1.21.9
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import toomanyagents.BbSetup;
 import toomanyagents.ModSettings;
@@ -107,15 +106,15 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
         }
         var all = ModSettings.list(access, providers());
 
-        tab(GENERAL, new ItemStack(Items.COMPASS));
+        tab(GENERAL, Items.COMPASS, "item/compass_00");
         row("Too Many Agents " + BbSetup.version(), "", button("Updates…", this::updates, true));
         bbConnection();
         keyBinds();
 
-        tab(VOICE, new ItemStack(Items.GOAT_HORN));
+        tab(VOICE, Items.GOAT_HORN, "item/goat_horn");
         voice(all);
 
-        tab(INTERFACE, new ItemStack(Items.PAINTING));
+        tab(INTERFACE, Items.PAINTING, "item/painting");
         if (steer != null) row("Messages to a working agent", "Whether messages to agents reach them immediately or wait for the turn to be over. Dictated messages and @mentions always steer.",
             dropdown(steer ? "steer" : "queue", List.of(new Choice("steer", "Steer"), new Choice("queue", "Queue")), v -> {
                 steer = v.equals("steer");
@@ -124,21 +123,21 @@ public final class TooManyAgentsSettingsScreen extends SettingsFormScreen {
             }, true));
         settings(all, ModSettings.Section.INTERFACE);
 
-        tab(SCREENS, new ItemStack(toomanyagents.screens.Screens.ITEM.get()));
+        tab(SCREENS, toomanyagents.screens.Screens.ITEM, "too_many_agents:item/screen");
         browser();
         settings(all, ModSettings.Section.SCREENS);
 
-        tab(AGENTS, new ItemStack(Items.ARMOR_STAND));
+        tab(AGENTS, Items.ARMOR_STAND, "item/armor_stand");
         settings(all, ModSettings.Section.AGENTS);
         if (access != null) row("Restore archived agents", "Restores agents as they were in the world. Their conversations stay in BB until you delete them there.", button("Open archive…", () -> minecraft.gui.setScreen(new ArchiveScreen(access, backTo(this))), true));
         if (access != null) bowSlots();
 
-        tab(PROJECT_AGENTS, new ItemStack(Items.CRAFTING_TABLE));
+        tab(PROJECT_AGENTS, Items.CRAFTING_TABLE, "block/crafting_table_front");
         note("Project agents are regular coding agents that you can manage in the game. They can't be hurt and don't interact with the world outside of screens and scripted behaviors.");
         settings(all, ModSettings.Section.PROJECT_AGENTS);
         if (access != null) projects();
 
-        tab(WORLD_AGENTS, new ItemStack(Items.GRASS_BLOCK));
+        tab(WORLD_AGENTS, Items.GRASS_BLOCK, "block/grass_block_side");
         note("World agents see and play the game. Choose World agent on a new agent's page to spawn one.");
         settings(all, ModSettings.Section.WORLD_AGENTS);
         if (access != null) {

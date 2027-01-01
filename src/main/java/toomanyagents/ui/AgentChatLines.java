@@ -59,6 +59,7 @@ public final class AgentChatLines {
     /** What an agent said to you: its reply, or the question or approval with this interaction id. Client thread. */
     public static void said(AgentUiAccess access, Who who, String text, boolean more, String interaction) {
         settleReplies(who.id());
+        text = ChatFont.shown(text);
         boolean reply = interaction.isEmpty();
         var line = from(who).append(" " + text);
         var request = reply ? null : pending(access.snapshot(who.id()), interaction);
@@ -78,7 +79,7 @@ public final class AgentChatLines {
         var said = toomanyagents.Speech.said("message", markdown);
         Minecraft.getInstance().execute(() -> {
             var line = from(from).append(" ").append(ProjectColor.tint("@" + to.name(), to.color()).withStyle(style -> opens(style, to)));
-            if (!said.text().isEmpty()) line.append(Component.literal(" " + said.text()).withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
+            if (!said.text().isEmpty()) line.append(Component.literal(" " + ChatFont.shown(said.text())).withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC));
             if (said.more() || said.text().isEmpty()) line.append(" ").append(more(to));
             add(from.color(), line);
         });
@@ -114,7 +115,7 @@ public final class AgentChatLines {
                 if (pending(agent, line.interaction) != null || AgentRequest.answering(line.interaction)) continue;
                 String answer = AgentRequest.answered(line.interaction);
                 if (answer.length() > ANSWER) answer = answer.substring(0, ANSWER - 1) + "…";
-                replace(line, from(line.who).append(Component.literal(" " + line.text + (answer.isEmpty() ? "" : " → " + answer)).withStyle(ChatFormatting.GRAY)));
+                replace(line, from(line.who).append(Component.literal(" " + line.text + (answer.isEmpty() ? "" : " → " + ChatFont.shown(answer))).withStyle(ChatFormatting.GRAY)));
             }
             each.remove();
         }
@@ -185,9 +186,9 @@ public final class AgentChatLines {
     }
 
     private static MutableComponent button(String label, ChatFormatting color, String command, String hint) {
-        return Component.literal("[" + label + "]").withStyle(style -> {
+        return Component.literal("[" + ChatFont.shown(label) + "]").withStyle(style -> {
             var clicks = style.withColor(color).withClickEvent(toomanyagents.Compat.run(command));
-            return hint.isBlank() ? clicks : clicks.withHoverEvent(toomanyagents.Compat.showText(Component.literal(hint)));
+            return hint.isBlank() ? clicks : clicks.withHoverEvent(toomanyagents.Compat.showText(Component.literal(ChatFont.shown(hint))));
         });
     }
 

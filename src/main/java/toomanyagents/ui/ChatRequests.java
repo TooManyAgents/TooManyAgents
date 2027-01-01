@@ -118,7 +118,7 @@ final class ChatRequests {
     private int labelX() { return PAD + KeyBadge.width("9") + 5; }
 
     private List<FormattedCharSequence> body(AgentRequest request) {
-        var lines = font.split(Component.literal(request.text()), inner());
+        var lines = font.split(Component.literal(ChatFont.shown(request.text())), inner());
         if (lines.size() <= MAX_BODY) return lines;
         var shown = new ArrayList<>(lines.subList(0, MAX_BODY - 1));
         shown.add(Component.literal("…").getVisualOrderText());
@@ -126,7 +126,7 @@ final class ChatRequests {
     }
 
     private List<FormattedCharSequence> descriptionLines(AgentRequest.Choice choice) {
-        return choice.description().isBlank() ? List.of() : font.split(Component.literal(choice.description()), width - labelX() - PAD - 12);
+        return choice.description().isBlank() ? List.of() : font.split(Component.literal(ChatFont.shown(choice.description())), width - labelX() - PAD - 12);
     }
 
     private int choiceHeight(AgentRequest.Choice choice) { return ROW * (1 + descriptionLines(choice).size()); }
@@ -204,7 +204,7 @@ final class ChatRequests {
             if (i < 9 && live) KeyBadge.draw(graphics, number, x0 + PAD, y + 1);
             else if (i < 9) graphics.text(font, number, x0 + PAD + (KeyBadge.width("9") - font.width(number)) / 2, y + 2, Composer.DIM, false);
             int label = x0 + labelX();
-            graphics.text(font, font.plainSubstrByWidth(choice.label(), x1 - label - PAD - 12), label, y + 2, editable ? Composer.WHITE : Composer.DIM, false);
+            graphics.text(font, font.plainSubstrByWidth(ChatFont.shown(choice.label()), x1 - label - PAD - 12), label, y + 2, editable ? Composer.WHITE : Composer.DIM, false);
             if (choice.checked()) graphics.text(font, "✔", x1 - PAD - font.width("✔"), y + 2, Composer.WHITE, false);
             int lineY = y + ROW;
             for (var line : descriptionLines(choice)) { graphics.text(font, line, label, lineY + 2, Composer.MUTED, false); lineY += ROW; }

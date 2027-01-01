@@ -466,7 +466,7 @@ public final class AgentNameTags {
             var provider = ProviderIcon.textureFor(agent.providerId());
             String name = Draw.ellipsis(agent.name().replace('\n', ' '), MAX_NAME);
             int nameWidth = font.width(name);
-            String said = agent.speechText();
+            String said = ChatFont.shown(agent.speechText());
             String title = agent.title().replace('\n', ' ');
             // The plate above the name can be turned off whole.
             List<String> lines = !toomanyagents.TooManyAgentsClientSettings.get().speechBubbles() ? List.of() : !said.isBlank()

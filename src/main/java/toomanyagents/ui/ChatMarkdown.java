@@ -244,7 +244,7 @@ final class ChatMarkdown {
             rows.add(new Row(List.of(new Run(0, FormattedCharSequence.EMPTY)), inset, "---\n", null, List.of(), null, 1, true));
             gap();
         } else if (node instanceof HtmlBlock html) {
-            paragraph(Component.literal(html.getLiteral()), inset);
+            paragraph(Component.literal(ChatFont.shown(html.getLiteral())), inset);
         } else blocks(node, inset, depth + 1);
     }
 
@@ -426,10 +426,10 @@ final class ChatMarkdown {
         var result = Component.empty();
         if (depth > 64) return result;
         for (Node node = parent.getFirstChild(); node != null; node = node.getNext()) {
-            if (node instanceof Text text) result.append(Component.literal(text.getLiteral()).withStyle(style));
-            else if (node instanceof Code code) result.append(Component.literal(code.getLiteral()).withStyle(ChatFont.code(style).withColor(0xE89A95)));
+            if (node instanceof Text text) result.append(Component.literal(ChatFont.shown(text.getLiteral())).withStyle(style));
+            else if (node instanceof Code code) result.append(Component.literal(ChatFont.shown(code.getLiteral())).withStyle(ChatFont.code(style).withColor(0xE89A95)));
             else if (node instanceof SoftLineBreak || node instanceof HardLineBreak) result.append(Component.literal("\n").withStyle(style));
-            else if (node instanceof HtmlInline html) result.append(Component.literal(html.getLiteral()).withStyle(style));
+            else if (node instanceof HtmlInline html) result.append(Component.literal(ChatFont.shown(html.getLiteral())).withStyle(style));
             else if (node instanceof TaskListItemMarker task) result.append(Component.literal(task.isChecked() ? "☑ " : "☐ ").withStyle(style));
             else if (node instanceof Image) continue;
             else {

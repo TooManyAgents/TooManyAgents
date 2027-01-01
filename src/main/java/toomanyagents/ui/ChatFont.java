@@ -41,6 +41,12 @@ final class ChatFont {
 
     private ChatFont() {}
 
+    // Minecraft takes a § in any text as formatting and hides it, so the chat draws this glyph of our own instead.
+    private static final char SECTION = '\uE0A7';
+    static String shown(String text) { return text.replace('§', SECTION); }
+    /** Shown text as it was written, to copy. */
+    static String written(String text) { return text.replace(SECTION, '§'); }
+
     /** The chat's font for text drawn at this many screen pixels per unit. Headings keep the next sizes up loaded too. */
     static Font get(int scale) {
         int s = Math.clamp(scale, 1, SCALES);

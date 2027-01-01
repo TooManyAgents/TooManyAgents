@@ -193,18 +193,21 @@ final class Composer {
     private int highlight, scroll, column, row, identityY, barTop, screenBottom, detailsX1, behaviorX;
     /** Whether who the agent is shows on a line above the message, for hosts without details beside it. */
     private BooleanSupplier inline = () -> false;
+    interface Portrait { void draw(GuiGraphicsExtractor graphics, int x, int y, int size); }
+    private final Portrait portrait;
 
     /**
      * thinks (model, reasoning, permissions) is the settings row under the message and works (project, folder) the
      * one below it; the details rows edit the mob through mob's list, the name through
      * rename, and behaviors in place, reporting each change through behaviorsChanged.
      */
-    Composer(ChatInput input, List<Control> thinks, List<Control> works, Control mob, Supplier<String> nameValue, Consumer<String> rename,
+    Composer(ChatInput input, List<Control> thinks, List<Control> works, Control mob, Portrait portrait, Supplier<String> nameValue, Consumer<String> rename,
              Supplier<Behaviors> behaviors, Runnable behaviorsChanged) {
         this.input = input;
         this.thinks = thinks;
         this.works = works;
         this.mob = mob;
+        this.portrait = portrait;
         this.nameValue = nameValue;
         this.rename = rename;
         this.behaviors = behaviors;
@@ -391,7 +394,8 @@ final class Composer {
     }
 
     private void editName() {
-        if (editingName) { commitName(true); return; }
+        // A click in the box only ends its selection.
+        if (editingName) { freshName = false; return; }
         editingName = freshName = true;
         nameDraft = nameValue.get();
     }
@@ -710,7 +714,7 @@ final class Composer {
         y = next;
         // B: a text-sized face and the mob's name.
         next = detailRow(graphics, mob, 10, x, y, x1, open == mob, clipTop, clipBottom, mouseX, mouseY);
-        AgentPortraits.render(graphics, mob.markValue.get(), at, y, 10);
+        portrait.draw(graphics, at, y, 10);
         graphics.text(font, Draw.ellipsis(mobLabel(mob.markValue.get()), x1 - at - 14), at + 14, y + 1, SOFT, false);
         y = next;
         // V: each state beside what the body does in it. A station's agent follows its station, shown with its environment.
@@ -840,7 +844,7 @@ final class Composer {
             hits.add(new Hit(x - hang - 2, y - 1, x + w + 2, y + 10, () -> press(mob), mob));
         } else tipOnly(mob, x - 2, y - 1, x + w + 2, y + 10);
         if (hang > 0) badge(graphics, "B", x - hang, y - 1);
-        AgentPortraits.render(graphics, mob.markValue.get(), x, y - 1, 10);
+        portrait.draw(graphics, x, y - 1, 10);
         x += w + 8;
         int at;
         // The game mode and modder keep their room at the end. The game mode's hidden badge goes before it, as in the settings row.

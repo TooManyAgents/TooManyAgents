@@ -234,7 +234,7 @@ public final class ModSettings {
         String level = access == null ? null : access.otherPlayers();
         if (level != null) {
             var levels = Arrays.stream(Listen.values()).map(l -> new Option(l.id, l.label)).toList();
-            all.add(new Setting("otherPlayers", Section.AGENTS, "Other players' access to your agents (multiplayer)",
+            all.add(new Setting("otherPlayers", Section.AGENTS, "Others' access to your agents",
                 "None means other players can't talk to your agents or see their chat messages. Mentions lets them @mention or dictate to your agents which starts turns but is prefixed with \"<Player> says:\"",
                 new Choice(levels),
                 new JsonPrimitive(level), new JsonPrimitive(Listen.DEFAULT.id), "", !DevelopmentClient.enabled(), true,

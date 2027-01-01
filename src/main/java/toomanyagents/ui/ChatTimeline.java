@@ -145,7 +145,7 @@ final class ChatTimeline {
     record Title(String verb, String rest, List<Part> decorations) {
         /** Titles are one line, so multi-line commands collapse to spaces. */
         Title {
-            rest = rest.strip().replaceAll("\\s+", " ");
+            rest = ChatFont.shown(rest.strip().replaceAll("\\s+", " "));
         }
 
         String plain() {

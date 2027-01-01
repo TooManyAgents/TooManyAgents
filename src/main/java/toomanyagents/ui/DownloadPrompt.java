@@ -152,7 +152,7 @@ public final class DownloadPrompt extends Screen {
             case ASK -> browser ? "The mod downloads Chromium from Maven Central to show web pages on your screens."
                 : "To run agents, the mod installs its own copies of Node.js from nodejs.org and BB from npm.";
             case FAILED, UPDATE_MOD -> message;
-            case READY -> browser ? "Chromium is ready to show pages on your screens." : "BB is connected. You can start using agents now.";
+            case READY -> browser ? "Chromium is ready to show pages on your screens." : readyText();
             case WORKING -> "";
         };
         String action = switch (state) {
@@ -232,6 +232,27 @@ public final class DownloadPrompt extends Screen {
     private void arrangeMenu() {
         menu.arrangeElements();
         FrameLayout.centerInRectangle(menu, getRectangle());
+    }
+
+    /** The key it tells the player to press works here too. */
+    //? if >=1.21.9 {
+    @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+    //?} else {
+    /*@Override public boolean keyPressed(int code, int scan, int modifiers) {
+    *///?}
+        var key = InventoryAgents.workspaceKey();
+        if (state == State.READY && !browser && key != null && toomanyagents.TooManyAgentsClient.inWorld()
+            && key.matches(/*? if >=1.21.9 {*/event/*?} else {*//*code, scan*//*?}*/)) {
+            minecraft.gui.setScreen(new AgentWorkspaceScreen(null));
+            return true;
+        }
+        return super.keyPressed(/*? if >=1.21.9 {*/event/*?} else {*//*code, scan, modifiers*//*?}*/);
+    }
+
+    private String readyText() {
+        boolean here = toomanyagents.TooManyAgentsClient.inWorld();
+        String start = back instanceof AgentWorkspaceScreen ? null : InventoryAgents.startHint(here ? "" : " in a world");
+        return start == null ? "BB is connected. You can start using agents now." : start + ".";
     }
 
     private String progressHint() {

@@ -20,8 +20,8 @@ public final class Tips {
         BREAK("Sneak and hold left-click to break"),
         STOP_TYPING("Typing on the screen, press Esc to stop"),
         ERASE("Drawing, right-click to erase"),
-        // Talking out loud. These name keys and agents, so whoever shows them writes them.
-        TALK(""), SPEAK(""), MUTE(""), STOP_TALKING("");
+        // These name keys and agents, so whoever shows them writes them.
+        START_AGENT(""), TALK(""), SPEAK(""), MUTE(""), STOP_TALKING("");
 
         final String text;
         Tip(String text) { this.text = text; }

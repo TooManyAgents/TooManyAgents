@@ -5,7 +5,7 @@
       "file": "too_many_agents:font/icons.png",
       "ascent": 7,
       "height": 8,
-      "chars": ["↵←→↑↓↗↳⌫✔✓×▸▾☐☑◇"]
+      "chars": ["↵←→↑↓↗↳⌫✔✓×▸▾☐☑◇\uE0A7"]
     }
   ]
 }

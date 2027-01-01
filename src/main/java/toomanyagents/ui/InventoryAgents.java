@@ -86,6 +86,7 @@ public final class InventoryAgents {
         instance = this;
         toomanyagents.Contained.listen(ScreenEvent.Render.Post.class, this::render);
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
+        toomanyagents.Contained.listen(net.neoforged.neoforge.client.event.RenderHudEvent.Post.class, event -> hint());
         toomanyagents.Contained.listen(ScreenEvent.MouseButtonPressed.Pre.class, this::click);
         toomanyagents.Contained.listen(ScreenEvent.MouseButtonReleased.Pre.class, this::release);
         toomanyagents.Contained.listen(ScreenEvent.MouseDragged.Pre.class, this::drag);
@@ -121,6 +122,26 @@ public final class InventoryAgents {
 
     /** Only the composer, over the world. */
     private boolean overlay() { return parent instanceof AgentComposerScreen; }
+
+    /** Which key opens agents, until the player has opened them once; null after that, or with no key bound. */
+    static String startHint(String where) {
+        var key = workspaceKey();
+        return key == null || key.isUnbound() || Tips.known(Tips.Tip.START_AGENT) ? null
+            : "Press " + key.getTranslatedKeyMessage().getString() + where + " to start your first agent";
+    }
+
+    private void hint() {
+        if (Minecraft.getInstance().gui.screen() != null || Tips.known(Tips.Tip.START_AGENT)) return;
+        var agents = access.get();
+        // Its agents load with the world, a moment after the player is in it.
+        if (agents == null || agents.worldWorkspace() == null || !toomanyagents.TooManyAgentsClient.inWorld() || !toomanyagents.BbSetup.get().view().ready()) return;
+        if (!agents.list().isEmpty()) {
+            Tips.learn(Tips.Tip.START_AGENT);
+            return;
+        }
+        String hint = startHint("");
+        if (hint != null) HudHint.add(HudHint.START_AGENT, hint);
+    }
 
     static KeyMapping workspaceKey() { return instance == null ? null : instance.workspaceKey; }
 
@@ -254,10 +275,10 @@ public final class InventoryAgents {
             details = null;
             left = null;
             if (chat != null) chat.dockDetails(null);
-            // Resting on the hotbar, and tall enough for the composer's lists to rise above it.
+            // Resting on the hotbar, or on the health and food above it, and tall enough for the composer's lists to rise above it.
             float scale = panelScale();
             int width = Math.min(screen.width - 8, Math.round(CHAT_WIDTH * scale));
-            right = front() == null ? null : layout(right, front(), (screen.width - width) / 2, 0, width, screen.height - 25, scale);
+            right = front() == null ? null : layout(right, front(), (screen.width - width) / 2, 0, width, screen.height - HudHint.barsHeight() - 1, scale);
             if (focus == null && right != null) focus = right;
             if (chat != null && right != null && composer.takeAnswering()) chat.answer();
             return true;

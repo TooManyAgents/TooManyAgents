@@ -33,7 +33,8 @@ import net.minecraft.resources.Identifier;
 //? if >=1.21.6
 import net.minecraft.util.ARGB;
 import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ItemLike;
 import org.joml.Vector2i;
 
 /**
@@ -153,7 +154,7 @@ public abstract class SettingsFormScreen extends Screen {
     protected String shownTab() { return sections.isEmpty() ? "" : sections.get(tab).tab().title(); }
 
     /** Starts a tab; rows added after it are its own. Forms without tabs don't call it. */
-    protected void tab(String title, ItemStack icon) { sections.add(new Section(new Panel.Tab(title, icon), new ArrayList<>())); }
+    protected void tab(String title, ItemLike icon, String texture) { sections.add(new Section(new Panel.Tab(title, icon, texture), new ArrayList<>())); }
     /** Explanation that runs the list's width. */
     protected void note(String text) { add(new Note(text)); }
     /** Asks the host whether a world that changed location is the moved original or a separate copy. */
@@ -181,7 +182,7 @@ public abstract class SettingsFormScreen extends Screen {
     protected void item(String name, String detail, int color, Runnable open) { add(new Item(name, detail, color, open)); }
 
     private void add(Line line) {
-        if (sections.isEmpty()) tab(heading(), ItemStack.EMPTY);
+        if (sections.isEmpty()) tab(heading(), Items.AIR, "");
         sections.getLast().lines().add(line);
     }
 
@@ -190,7 +191,7 @@ public abstract class SettingsFormScreen extends Screen {
     @Override protected void init() {
         closeDropdown(); mobPicker = null; sections.clear(); placed.clear(); widgets.clear();
         build();
-        if (sections.isEmpty()) tab(heading(), ItemStack.EMPTY);
+        if (sections.isEmpty()) tab(heading(), Items.AIR, "");
         for (int i = 0; openTab != null && i < sections.size(); i++) if (sections.get(i).tab().title().equals(openTab)) tab = i;
         openTab = null;
         tab = Math.clamp(tab, 0, sections.size() - 1);
@@ -590,7 +591,7 @@ public abstract class SettingsFormScreen extends Screen {
         g.text(font, shown, panelX + 8, panelY + 6, Panel.INK, false);
         if (!note.isEmpty() && shown.equals(title))
             g.text(font, font.plainSubstrByWidth(note, titleWidth - font.width(title) - 4), panelX + 8 + font.width(title) + 4, panelY + 6, 0xFF808080, false);
-        if (search != null) Panel.field(g, search.getX() - 2, panelY + 4, search.getX() + search.getWidth() + 2, panelY + 15);
+        if (search != null) Panel.field(g, search.getX() - 2, panelY + 4, search.getX() + search.getWidth() + 2, panelY + 16);
         Panel.recess(g, listX0, listY0, listX1, listY1);
         for (var at : placedLinks()) {
             boolean over = anchor == null && mobPicker == null && overLink(at, mouseX, mouseY);
@@ -658,10 +659,10 @@ public abstract class SettingsFormScreen extends Screen {
                     if (it.color() != 0) Draw.project(g, it.color(), labelX, ty + 1);
                     else g.text(font, "+", labelX, ty, TEXT);
                     int nameX = labelX + 11, arrow = x1 - 5 - font.width("›");
-                    String name = font.plainSubstrByWidth(it.name(), arrow - 8 - nameX);
+                    String name = Draw.ellipsis(it.name(), arrow - 8 - nameX);
                     g.text(font, name, nameX, ty, TEXT);
                     int detailX = nameX + font.width(name) + 8;
-                    String detail = font.plainSubstrByWidth(it.detail(), Math.max(0, arrow - 8 - detailX));
+                    String detail = Draw.ellipsisBefore(it.detail(), arrow - 8 - detailX);
                     g.text(font, detail, arrow - 8 - font.width(detail), ty, MUTED);
                     g.text(font, "›", arrow, ty, over ? TEXT : MUTED);
                 }

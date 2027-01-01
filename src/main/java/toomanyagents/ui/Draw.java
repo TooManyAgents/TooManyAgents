@@ -172,4 +172,12 @@ public final class Draw {
         if (available < font.width("…")) return "";
         return font.plainSubstrByWidth(value, available - font.width("…")) + "…";
     }
+
+    /** Keeps the end, such as of a path. */
+    static String ellipsisBefore(String value, int available) {
+        var font = Minecraft.getInstance().font;
+        if (font.width(value) <= available) return value;
+        int dots = font.width("…");
+        return available < dots ? "" : "…" + font.plainSubstrByWidth(value, available - dots, true);
+    }
 }

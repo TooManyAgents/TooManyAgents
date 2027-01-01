@@ -19,7 +19,7 @@ import java.util.List;
  */
 public final class HudHint {
     /** Lower orders sit nearer the hotbar. */
-    public static final int INTERACTION = 0, AREAS = 1, LOCATING = 2;
+    public static final int INTERACTION = 0, AREAS = 1, LOCATING = 2, START_AGENT = 3;
     private record Line(int order, String text) {}
     private static final List<Line> LINES = new ArrayList<>();
     // Whether hints showed last frame: the item's name draws before this frame's hints are known.
@@ -37,13 +37,25 @@ public final class HudHint {
     /** Shows text this frame. */
     public static void add(int order, String text) { LINES.add(new Line(order, text)); }
 
+    /** How far above the bottom of the screen the game would draw one more row over the health and food bars. */
+    private static int nextRow() {
+        var hud = Minecraft.getInstance().gui/*? if >=26.2 {*/.hud/*?}*/;
+        return Math.max(hud.leftHeight, hud.rightHeight);
+    }
+
+    /** How far the hotbar, and the bars over it that the player's game mode has, reach up from the bottom of the screen. */
+    static int barsHeight() {
+        var mode = Minecraft.getInstance().gameMode;
+        return mode != null && mode.canHurtPlayer() ? nextRow() - 10 : 24;
+    }
+
     private static void draw(GuiGraphicsExtractor graphics) {
         var mc = Minecraft.getInstance();
         shown = !LINES.isEmpty() && !mc.gui.hud.isHidden();
         if (shown) {
             var font = mc.font;
             // As the game places a held item's name: above the health and food bars, lower when they aren't drawn.
-            int y = graphics.guiHeight() - Math.max(Math.max(mc.gui/*? if >=26.2 {*/.hud/*?}*/.leftHeight, mc.gui/*? if >=26.2 {*/.hud/*?}*/.rightHeight), 59)
+            int y = graphics.guiHeight() - Math.max(nextRow(), 59)
                 + (mc.gameMode != null && !mc.gameMode.canHurtPlayer() ? 14 : 0);
             for (var line : LINES.stream().sorted(Comparator.comparingInt(Line::order)).toList()) {
                 graphics.text(font, line.text(), (graphics.guiWidth() - font.width(line.text())) / 2, y, 0xFFFFFFFF, true);
