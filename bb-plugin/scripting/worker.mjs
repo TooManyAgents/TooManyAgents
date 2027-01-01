@@ -49,6 +49,10 @@ runtime.setInterruptHandler(() => performance.now() > wallDeadline && threadCpuM
 const clock = vm.newFunction('__mcNow', () => vm.newNumber(performance.now()));
 vm.setProp(vm.global, '__mcNow', clock);
 clock.dispose();
+// Decoding base64 in the guest takes many times as long, and chunks arrive as megabytes of it.
+const bytes = vm.newFunction('__mcBytes', text => vm.newArrayBuffer(new Uint8Array(Buffer.from(vm.getString(text), 'base64')).buffer));
+vm.setProp(vm.global, '__mcBytes', bytes);
+bytes.dispose();
 const pending = new Map();
 let nextId = 0;
 let updateHandler, cadenceHandle;

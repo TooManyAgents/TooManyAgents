@@ -45,6 +45,8 @@ final class LocalBridge implements AutoCloseable {
         token = HexFormat.of().formatHex(bytes);
         Files.createDirectories(directory);
         discovery = directory.resolve("connection.json");
+        // Without it a small reply can wait for the one before it to be acknowledged.
+        System.setProperty("sun.net.httpserver.nodelay", "true");
         http = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 8);
         http.setExecutor(workers);
         http.createContext("/", exchange -> {

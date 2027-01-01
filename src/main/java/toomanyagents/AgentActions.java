@@ -271,7 +271,7 @@ final class AgentActions {
     private boolean frameDue() {
         long now = mob.level().getServer().getTickCount();
         boolean due = wakeTick == 0 || wakeTick > 0 && now >= wakeTick || now - lastFrameTick >= 100
-            || completedActionSequence != lastFrameSequence || !heldControls.isEmpty() || creativeFlying || mountedControls != null || ownsElytraFlight
+            || completedActionSequence != lastFrameSequence || !heldControls.isEmpty() || mountedControls != null || ownsElytraFlight
             || mob.getHealth() != lastFrameHealth || hands.getFoodData().getFoodLevel() != lastFrameFood
             || columns != null && columns.incomplete()
             // A long dig alone fills a queue with the body's own arm swings well inside five seconds.

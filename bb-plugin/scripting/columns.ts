@@ -3,7 +3,7 @@ import type { Bot, Block } from './api/index.js';
 
 import type { RawBlock, ValidBlock } from './blocks.js';
 
-// Column decoding validates every state ID against the pinned block registry.
+// Java sends state IDs of the registry the blocks come from, and column decoding checks every palette against it.
 function atPosition(raw: RawBlock, position: Vec3) {
   return Object.assign(raw as ValidBlock, { position }) satisfies Block;
 }
@@ -50,13 +50,21 @@ export function installColumns(bot: Bot, ChunkColumn: { fromSnapshot(row: Snapsh
   let minY = -64, worldHeight = 384, radius = 32, dimension: string | undefined;
   const key = (x: number, z: number) => `${x},${z}`;
   const local = (p: Vec3) => new Vec3(Math.floor(p.x) & 15, Math.floor(p.y), Math.floor(p.z) & 15);
-  const columns = new Map<string, Column>();
+  // Decoding one takes milliseconds and most are never read, so each waits as sent until it is.
+  const columns = new Map<string, Column | Snapshot>();
   const loadWaiters = new Set<() => void>();
   let more = false;
   const arrivalWaiters = new Set<() => void>();
   // Once every loaded chunk in range has arrived: a script starts with the 3x3 around the body, and the rest over the next ticks.
   const arrived = () => more ? new Promise<void>(resolve => { arrivalWaiters.add(resolve); }) : Promise.resolve();
-  const columnAt = (p: Vec3) => columns.get(key(Math.floor(p.x / 16), Math.floor(p.z / 16)));
+  function columnOf(id: string) {
+    const held = columns.get(id);
+    if (!held || !('data' in held)) return held;
+    const column = ChunkColumn.fromSnapshot(held);
+    columns.set(id, column);
+    return column;
+  }
+  const columnAt = (p: Vec3) => columnOf(key(Math.floor(p.x / 16), Math.floor(p.z / 16)));
   const methods = { waitForChunksToLoad: async () => {
     // The chunks the agent's render distance covers; those not loaded in the world may never arrive.
     const { x, z } = bot.entity.position.floored();
@@ -90,12 +98,12 @@ export function installColumns(bot: Bot, ChunkColumn: { fromSnapshot(row: Snapsh
   // Native state ID at an integer cell, or -1 outside observed columns.
   function stateId(x: number, y: number, z: number) {
     if (y < minY || y >= minY + worldHeight) return -1;
-    const column = columns.get(key(x >> 4, z >> 4));
+    const column = columnOf(key(x >> 4, z >> 4));
     return column ? column.getBlockStateId({ x: x & 15, y, z: z & 15 }) : -1;
   }
   // State IDs a 16x16x16 section may contain, or null when unknown or unpaletted.
   function sectionStates(x: number, y: number, z: number) {
-    const data = columns.get(key(x, z))?.sections[y - minY / 16]?.data;
+    const data = columnOf(key(x, z))?.sections[y - minY / 16]?.data;
     if (!data) return null;
     return 'value' in data && data.value !== undefined ? [data.value] : data.palette ?? null;
   }
@@ -108,15 +116,17 @@ export function installColumns(bot: Bot, ChunkColumn: { fromSnapshot(row: Snapsh
     minY = view.minY; worldHeight = view.worldHeight; radius = view.radius;
     for (const id of view.removed) columns.delete(id);
     for (const [id, row] of Object.entries(view.columns)) {
-      const old = columns.get(id);
+      // What changed is only worked out for a chunk sent before, and only for listeners.
+      const old = trackBlocks || trackBlockEntities ? columnOf(id) : undefined;
+      if (!old) { columns.set(id, row); continue; }
       const column = ChunkColumn.fromSnapshot(row);
       // A chunk is sent again in full after too many changes at once.
-      if (old && trackBlockEntities) for (const entry of row.blockEntities) {
+      if (trackBlockEntities) for (const entry of row.blockEntities) {
         const position = new Vec3(entry.x, entry.y, entry.z);
         if (JSON.stringify(old.getBlockEntity(position) ?? null) !== JSON.stringify(entry.nbt))
           blockEntities.push(new Vec3(row.x * 16 + entry.x, entry.y, row.z * 16 + entry.z));
       }
-      if (old && trackBlocks) {
+      if (trackBlocks) {
         for (let i = 0; i < column.sections.length; i++) {
           if (old.minY === column.minY && old.sections?.[i]?.toJson() === column.sections[i].toJson()) continue;
           for (let y = 0; y < 16; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
@@ -150,7 +160,7 @@ export function installColumns(bot: Bot, ChunkColumn: { fromSnapshot(row: Snapsh
       if (trackBlockEntities) blockEntities.push(position);
     }
     for (const entry of view.light) {
-      const column = columns.get(key(entry.x, entry.z));
+      const column = columnOf(key(entry.x, entry.z));
       if (!column) continue;
       const index = entry.y - (minY >> 4) + 1;
       column.setLightLayer('skyLight', index, entry.sky);

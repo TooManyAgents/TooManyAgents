@@ -389,10 +389,12 @@ export function registerGameApi(
           minecraft: minecraft(data.minecraft),
         });
         if (joined) {
+          const attached = worlds.session(worldId);
           // Conversations may have moved between plugin instances since this world was last open.
           worlds.identities.clear();
-          await projects.metadata(worlds.session(worldId));
-          await threads.reconnect(worldId);
+          await projects.metadata(attached);
+          // Only an agent whose start was cut off waits for its conversation to be found; finding it reads every one.
+          if ((await worlds.agents(attached)).some(agent => agent.startNonce)) await threads.reconnect(worldId);
         }
         return { protocol: PROTOCOL };
       }

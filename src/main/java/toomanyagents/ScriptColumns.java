@@ -36,7 +36,7 @@ import net.minecraft.world.level.chunk.PalettedContainer;
  * once when it comes into range, then only its block and light changes, as Minecraft does for clients.
  */
 final class ScriptColumns {
-    // A script decodes each new chunk within its 1 s CPU slice, so a frame carries at most 9 (the 3x3
+    // Writing a chunk takes up to a millisecond or two of the server's tick, so a frame carries at most 9 (the 3x3
     // around the body); the rest follow on later ticks, nearest first.
     private static final int NEW_COLUMNS_PER_FRAME = 9, CHANGES_PER_FRAME = 4096;
     private static final BitSet NONE = new BitSet(0);

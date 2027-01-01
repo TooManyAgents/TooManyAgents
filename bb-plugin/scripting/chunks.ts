@@ -25,10 +25,12 @@ function dimensions (minY: number, height: number) {
   requireValue(Number.isInteger(minY) && minY % 16 === 0 && Math.abs(minY) <= 1048576, 'invalid minY')
   requireValue(Number.isInteger(height) && height > 0 && height <= MAX_HEIGHT && height % 16 === 0, 'invalid worldHeight (16..4096, multiple of 16)')
 }
+// Kept from before the script runs, which could replace it.
+const decodeBase64 = __mcBytes
 function fromBase64 (value: string, maxBytes: number) {
   requireValue(typeof value === 'string' && value.length <= Math.ceil(maxBytes / 3) * 4, 'invalid or oversized base64 data')
-  const bytes = Buffer.from(value, 'base64')
-  requireValue(bytes.length <= maxBytes && bytes.toString('base64') === value, 'invalid base64 data')
+  const bytes = Buffer.from(decodeBase64(value))
+  requireValue(bytes.length <= maxBytes, 'invalid base64 data')
   return bytes
 }
 
@@ -105,10 +107,6 @@ export function createChunkClass<B> (registry: ChunkRegistry, Block: { fromState
     requireValue(offset === bytes.length, 'trailing column data')
     return counts
   }
-  function validateValues (data: Palette, capacity: number, known: Record<number, unknown>) {
-    if ('value' in data) return // Singleton already validated from the wire.
-    for (let i = 0; i < capacity; i++) requireValue(known[data.get(i)] !== undefined, 'unknown value or invalid palette index')
-  }
   function lightLayer (value: string | number) {
     const result = new BitArray({ bitsPerValue: 4, capacity: 4096 })
     if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 15) {
@@ -139,8 +137,6 @@ export function createChunkClass<B> (registry: ChunkRegistry, Block: { fromState
       const decoded = { numSections: this.numSections, maxBitsPerBlock: this.maxBitsPerBlock, maxBitsPerBiome: this.maxBitsPerBiome, sections: [] as Section[], biomes: [] as { data: Palette }[] }
       Upstream.prototype.load.call(decoded, bytes)
       for (let i = 0; i < this.numSections; i++) {
-        validateValues(decoded.sections[i].data, 4096, blocksByStateId)
-        validateValues(decoded.biomes[i].data, 64, biomes)
         // Singleton cave_air/void_air are nonzero IDs but have native count zero.
         decoded.sections[i].solidBlockCount = counts[i]
       }

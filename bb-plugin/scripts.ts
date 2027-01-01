@@ -1297,7 +1297,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       elapsedMs,
       bridgeOperations: context?.state.bridgeOperations ?? 0,
       ...(release ? { controlRelease: release } : {}),
-      recentActions: context?.actions ?? [],
+      recentActions: (context?.actions ?? []).map(({ id: _, ...action }) => action),
       ...idle,
       // A script that never asked the world for anything, as one with a syntax error, changed nothing in it.
       ...((failure as { requests?: number } | undefined)?.requests ? { outcome: 'Stopped. Completed mutations remain. Last observed action states may be stale; no automatic retry was attempted.' } : {}),
