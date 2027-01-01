@@ -1108,25 +1108,34 @@ final class ScreenView implements ScreenBrowser.View {
             if (source == browser) { target.upload(dirty, frame, width, height); if (!isPopup) painted(source, dirty, frame, width, height); }
             return;
         }
-        // The frame is only valid during this call, so copy it before handing it over. Only what changed is uploaded.
+        // The frame is only valid during this call, so copy what changed before handing it over.
         // While the render thread is busy, newer frames land in the copy still waiting, so copies never pile up.
         int slot = isPopup ? 1 : 0;
+        boolean uploading;
         synchronized (copies) {
             var copy = copies[slot];
+            uploading = copy != null;
             if (copy == null || copy.source != source || copy.width != width || copy.height != height) {
-                // A copy still waiting already has its upload on the way, and this one takes its place.
-                if (copy == null) Minecraft.getInstance().execute(() -> uploadCopy(target, slot));
-                else MemoryUtil.memFree(copy.pixels);
+                if (copy != null) MemoryUtil.memFree(copy.pixels);
                 copy = copies[slot] = new Copy(source, MemoryUtil.memAlloc(width * height * 4), width, height, new ArrayList<>());
             }
-            MemoryUtil.memCopy(MemoryUtil.memAddress(frame), MemoryUtil.memAddress(copy.pixels), (long) width * height * 4);
-            for (var rect : dirty) copy.dirty.add(new Rectangle(rect));
-            // Past a few dozen changes, the whole frame is uploaded.
-            if (copy.dirty.size() > 64) {
+            var bounds = new Rectangle(0, 0, width, height);
+            // A texture that isn't this size yet needs every pixel, and past a few dozen changes the whole frame goes.
+            if (target.width != width || target.height != height || copy.dirty.size() + dirty.length > 64) {
                 copy.dirty.clear();
-                copy.dirty.add(new Rectangle(0, 0, width, height));
+                dirty = new Rectangle[] {bounds};
+            }
+            // Whole rows, as the upload takes them. The copy's other pixels are undefined.
+            for (var rect : dirty) {
+                var r = rect.intersection(bounds);
+                if (r.isEmpty()) continue;
+                long start = (long) r.y * width * 4;
+                MemoryUtil.memCopy(MemoryUtil.memAddress(frame) + start, MemoryUtil.memAddress(copy.pixels) + start, (long) r.height * width * 4);
+                copy.dirty.add(r);
             }
         }
+        // A copy already waiting has its upload on the way. Queued only now, so the render thread doesn't wait for the copying.
+        if (!uploading) Minecraft.getInstance().execute(() -> uploadCopy(target, slot));
     }
 
     private record Copy(ScreenBrowser source, ByteBuffer pixels, int width, int height, List<Rectangle> dirty) {}
@@ -1298,7 +1307,8 @@ final class ScreenView implements ScreenBrowser.View {
     //?} else
     //static final class Texture extends AbstractTexture {
         final Identifier location;
-        int width, height;
+        /** Set on the render thread, and read on Chromium's to tell whether the next upload needs every pixel. */
+        volatile int width, height;
         private boolean registered, mipmapsStale;
         //? if >=26.3 {
         /** Draws Chromium's BGRA bytes, held in an RGBA texture, with red and blue back in place. */

@@ -484,7 +484,7 @@ final class Chromium {
         }
     }
 
-    private static final boolean MAC = System.getProperty("os.name", "").startsWith("Mac");
+    private static final boolean MAC = System.getProperty("os.name", "").startsWith("Mac"), LINUX = System.getProperty("os.name", "").startsWith("Linux");
     /** Render thread only. */
     private static boolean preloadTried, preloaded;
 
@@ -555,6 +555,14 @@ final class Chromium {
     }
 
     private static void startNow() {
+        String display = System.getenv("DISPLAY");
+        if (LINUX && (display == null || display.isEmpty())) {
+            // jcef ends the whole game without an X display, even on Wayland.
+            progress = "Screens need XWayland, which isn't running.";
+            LOG.error("Could not start Chromium for screens: DISPLAY is not set");
+            advance(Phase.STARTING, Phase.FAILED);
+            return;
+        }
         boolean installed = false;
         try {
             if (download() != Download.NONE) {
@@ -572,11 +580,14 @@ final class Chromium {
             // M152 soft-navigation metrics CHECK on stale NSApp timestamps from synthetic macOS input.
             // Disable only those metrics; retain native OSR input routing, including select popups.
             if (MAC) builder.addJcefArgs("--disable-features=SoftNavigationDetection");
-            if (System.getProperty("os.name", "").startsWith("Linux")) {
+            if (LINUX) {
                 // Linux first-run handling on a new profile ends CEF initialization with exit code 28.
                 builder.addJcefArgs("--no-first-run");
                 // The desktop keyring would otherwise prompt outside the game for the profile's cookie key.
                 builder.addJcefArgs("--password-store=basic");
+                // On Wayland, Chromium replaces a page's scale with its window's, and a windowless page has none, so every
+                // Screen detail would paint at 1. Without this protocol it keeps ours.
+                builder.addJcefArgs("--disable-features=WaylandFractionalScaleV1");
                 separateTempDir();
             }
             builder.setAppHandler(new MavenCefAppHandlerAdapter() {
