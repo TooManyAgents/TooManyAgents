@@ -1282,9 +1282,15 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const logs = (failure ? (failure as { logs?: string[] }).logs : result?.logs) ?? [];
     const gone = context?.gone ?? goneCode(failure);
     const away = gone !== undefined && WORLD_GONE.has(gone);
+    const error = failure ? describe(failure) : '';
+    // Recent actions that didn't work and that nothing else here tells of: a missed swing still completes, and a script can catch a failure.
+    const unsuccessful = [...new Set((context?.actions ?? [])
+      .filter(action => action.lastObserved !== 'completed' || (action.type === 'attack' && action.detail !== 'hit'))
+      .filter(action => !action.detail || !error.includes(String(action.detail)))
+      .map(action => `${action.type} ${action.detail ?? action.lastObserved}`))].slice(-5);
     const body = {
       ...(run.file ? { script: run.file } : {}),
-      scriptId: context?.scriptId, ...(failure ? { error: describe(failure) } : { result: outcome }),
+      scriptId: context?.scriptId, ...(failure ? { error } : { result: outcome }),
       ...(context?.broke.length ? { broke: context.broke } : {}),
       ...(failure instanceof Error && 'requests' in failure ? {
         execution: {
@@ -1297,10 +1303,10 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       elapsedMs,
       bridgeOperations: context?.state.bridgeOperations ?? 0,
       ...(release ? { controlRelease: release } : {}),
-      recentActions: (context?.actions ?? []).map(({ id: _, ...action }) => action),
+      ...(unsuccessful.length ? { unsuccessful } : {}),
       ...idle,
       // A script that never asked the world for anything, as one with a syntax error, changed nothing in it.
-      ...((failure as { requests?: number } | undefined)?.requests ? { outcome: 'Stopped. Completed mutations remain. Last observed action states may be stale; no automatic retry was attempted.' } : {}),
+      ...((failure as { requests?: number } | undefined)?.requests ? { outcome: 'Stopped. What it had already done stays done, and nothing was retried.' } : {}),
       ...(away ? { next: WORLD_AWAY } : {}),
     };
     const said = `Your script${run.file ? ` ${run.file}` : ''} `

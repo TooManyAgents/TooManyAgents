@@ -794,7 +794,7 @@ final class AgentActions {
                 case "creative_slot" -> finish("completed", "creative_slot_set", hands.creativeSlot(
                     integer(args, "menuId", -1), menuGeneration(), integer(args, "slot", -1), args.get("stack") instanceof JsonObject stack ? stack : null));
                 case "attack" -> {
-                    // The detail says how the swing went (hit, no_damage, cooldown, missed_out_of_reach, denied), so recent actions show it.
+                    // The detail says how the swing went (hit, no_damage, cooldown, missed_out_of_reach, denied), which a script's result tells of when it isn't a hit.
                     foughtAt = mob.tickCount;
                     var result = hands.attackTarget(entity(), !args.has("swing") || args.get("swing").getAsBoolean());
                     finish("completed", text(result, "status"), result);
