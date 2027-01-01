@@ -34,6 +34,7 @@ final class ScreenBezel {
     private static final Identifier STONE = Identifier.fromNamespaceAndPath("too_many_agents", "screen/bezel");
     /** Each crack texel's strength, 0 to 1, from the 16x16 tile that veins glow through. */
     private static final float[] CRACK = new float[256];
+    private static final Stroke[] NO_STROKES = {};
     private static boolean loaded;
 
     private ScreenBezel() {}
@@ -89,6 +90,7 @@ final class ScreenBezel {
         var regions = front(view);
         var address = ScreenView.Part.ADDRESS;
         float addressLight = ScreenInput.fieldText(view, address) != null ? 1.6F : 1;
+        boolean carved = carved(view);
         canvas.quads(pose, ScreenRenderer.textType(STONE), (p, stone) -> {
             for (var r : regions) face(stone, p, r[0], r[1], r[2], r[3], FRONT, gray(r[4] * FACING), light);
             // The outer sides and back.
@@ -100,7 +102,7 @@ final class ScreenBezel {
             // The page's recess, then the address's, whose walls light while it's typed in.
             recess(stone, p, 1, 1, pageRight, ledge, GLASS, 1, light);
             recess(stone, p, column(view.start(address)), bandTop, column(view.end(address)), bandBottom, FRONT + view.relief, addressLight, light);
-            for (var part : KEYS) key(stone, p, view, part, icon(view, part).strokes, light);
+            for (var part : KEYS) key(stone, p, view, part, carved ? icon(view, part).strokes : NO_STROKES, light);
         });
         // The Color key's frame holds the pen's color.
         var color = ScreenView.Part.COLOR;
@@ -198,6 +200,20 @@ final class ScreenBezel {
         wall(out, p, left, bottom, right, bottom, FRONT, floor, gray(UP * lift), light);
         wall(out, p, left, top, left, bottom, FRONT, floor, gray(SIDE * lift), light);
         wall(out, p, right, top, right, bottom, FRONT, floor, gray(SIDE * lift), light);
+    }
+
+    /** Whether the keys are more than a pixel or so tall from the camera, for what is carved in them to show. */
+    private static boolean carved(ScreenView view) {
+        var mc = Minecraft.getInstance();
+        //? if >=26.3 {
+        var camera = mc.gameRenderer.mainCamera();
+        var eye = camera.position();
+        double zoom = 1 / Math.tan(Math.toRadians(camera.getFov()) / 2);
+        //?} else {
+        /*var eye = mc.gameRenderer.getMainCamera().getPosition();
+        double zoom = com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix().m11();
+        *///?}
+        return view.band * zoom * mc.getWindow().getHeight() / 2 > 1.5 * eye.distanceTo(view.center());
     }
 
     /**

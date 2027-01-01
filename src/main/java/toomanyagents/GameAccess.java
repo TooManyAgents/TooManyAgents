@@ -2348,6 +2348,7 @@ final class GameAccess {
                     // Worked out once for its whole tick: agentState answers this for it until the tick ends.
                     var state = agentState(mob);
                     AgentPresence.observe(mob, state);
+                    CameraCapture.prepare(mob);
                     ticking = mob;
                     tickingState = state;
                     mob.setNoAi(true);

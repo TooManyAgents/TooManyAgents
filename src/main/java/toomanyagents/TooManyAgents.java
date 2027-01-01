@@ -218,7 +218,6 @@ public final class TooManyAgents {
     private static void serverStarted(ServerStartedEvent event) {
         session.set(new WorldSession(event.getServer(), UUID.randomUUID().toString()));
         if (ClientAssets.off()) LOG.warn(ClientAssets.OFF);
-        else CameraCapture.prepare(event.getServer().overworld());
     }
 
     /** Drops everything the mod keeps of a server outside it, so a stopped one isn't held until the next. */

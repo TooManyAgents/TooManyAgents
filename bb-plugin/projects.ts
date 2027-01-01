@@ -25,6 +25,15 @@ export async function localHost(bb: BbPluginApi) {
 
 export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   const creating = new Map<string, Promise<string>>();
+  // Each folder's extra folders, by its source. The game asks for the projects every five seconds, and BB lists these a folder at a time.
+  const extraFolders = new Map<string, { at: number; folders: { id: string; path: string }[] }>();
+  async function extraFoldersOf(projectId: string, sourceId: string) {
+    const known = extraFolders.get(sourceId);
+    if (known && Date.now() - known.at < 30_000) return known.folders;
+    const folders = (await bb.sdk.projects.sources.experimental_folders.list({ projectId, sourceId })).map(({ id, path }) => ({ id, path }));
+    extraFolders.set(sourceId, { at: Date.now(), folders });
+    return folders;
+  }
 
   function color(value: unknown): string | undefined {
     if (value === undefined) return undefined;
@@ -86,12 +95,14 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     const out = new Set(strings(removed, "removed folders")), paths = strings(added, "added folders");
     if (!out.size && !paths.length) return;
     const folders = bb.sdk.projects.sources.experimental_folders;
-    const current = await folders.list({ projectId, sourceId });
-    for (const folder of current)
-      if (out.has(folder.id)) await folders.remove({ projectId, sourceId, folderId: folder.id });
-    for (const path of paths)
-      if (!current.some((folder) => !out.has(folder.id) && samePath(folder.path, path)))
-        await folders.add({ projectId, sourceId, path });
+    try {
+      const current = await folders.list({ projectId, sourceId });
+      for (const folder of current)
+        if (out.has(folder.id)) await folders.remove({ projectId, sourceId, folderId: folder.id });
+      for (const path of paths)
+        if (!current.some((folder) => !out.has(folder.id) && samePath(folder.path, path)))
+          await folders.add({ projectId, sourceId, path });
+    } finally { extraFolders.delete(sourceId); }
   }
 
   /**
@@ -463,8 +474,7 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
       bb.sdk.hosts.list().then((all) => new Map(all.map((host) => [host.id, host.name]))),
       // Each folder's extra folders. One BB couldn't list is left out, so saving the project leaves them as they are.
       Promise.all(rows.map((project) => Promise.all(project.sources.map((source) =>
-        bb.sdk.projects.sources.experimental_folders.list({ projectId: project.id, sourceId: source.id })
-          .then((folders) => folders.map(({ id, path }) => ({ id, path })), () => undefined))))),
+        extraFoldersOf(project.id, source.id).catch(() => undefined))))),
     ]);
     const colors = new Map<string, string>();
     for (const [index, project] of rows.entries()) {

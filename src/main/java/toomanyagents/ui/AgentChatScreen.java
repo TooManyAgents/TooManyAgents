@@ -243,7 +243,7 @@ public final class AgentChatScreen extends PlainInputScreen {
     private String callLaidOut = "";
     private List<String> draftImages = new ArrayList<>();
     private boolean importingImages;
-    private long loadedSequence = -1, nextTranscriptPoll;
+    private long loadedSequence = -1, nextTranscriptPoll, busyAt;
     private boolean transcriptLoading, preserveScroll;
     private static final int LINE_HEIGHT = 12;
     private record TextPosition(int line,int character) {}
@@ -2046,7 +2046,9 @@ public final class AgentChatScreen extends PlainInputScreen {
     private void requestTranscript() {
         if (draft() || !backendAvailable() || AgentModels.text(state,"threadId").isBlank()) return;
         long now=System.currentTimeMillis();
-        if(transcriptLoading || now<nextTranscriptPoll) return;
+        if(working() || leaving!=null) busyAt=now;
+        // A conversation with nothing going on for a few seconds, enough for the last of a turn to arrive, is read less often.
+        if(transcriptLoading || now<nextTranscriptPoll+(now-busyAt<5_000?0:2_250)) return;
         transcriptLoading=true; nextTranscriptPoll=now+750;
         String thread = AgentModels.text(state, "threadId");
         if (!thread.equals(transcriptThread)) {

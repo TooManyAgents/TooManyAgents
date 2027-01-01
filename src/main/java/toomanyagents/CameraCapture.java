@@ -28,6 +28,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.decoration.ItemFrame;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -149,23 +150,20 @@ final class CameraCapture {
     }
 
     /**
-     * Loads the resources and draws pictures of the spawn nobody sees, from above, at eye height and square on, so an
+     * Loads the resources and draws pictures around a body that nobody sees, from above, at eye height and square on, so an
      * agent's first picture comes from compiled code instead of a cold start that is many times slower.
      */
-    static void prepare(ServerLevel level) {
-        resources();
-        // The code stays compiled across worlds, so only the first world of a launch warms it up.
-        if (warmed) return;
+    static void prepare(Mob body) {
+        // The code stays compiled across worlds, so only the first body of a launch warms it up.
+        if (warmed || ClientAssets.off()) return;
         warmed = true;
-        var spawn = Vec3.atCenterOf(level./*? if >=1.21.9 {*/getRespawnData().pos()/*?} else {*//*getSharedSpawnPos()*//*?}*/);
-        var views = List.of(new View(spawn.add(-24, 16, -24), spawn, 70, 0, false, 960, 540, null, true),
-            new View(spawn.add(0, 1.2, 0), spawn.add(10, 0.5, 4), 70, 0, false, 960, 540, null, true),
-            new View(spawn.add(30, 30, 30), spawn, 70, 40, false, 960, 540, null, true));
+        resources();
+        var level = (ServerLevel) body.level();
+        var at = body.position();
+        var views = List.of(new View(at.add(-24, 16, -24), at, 70, 0, false, 960, 540, null, true),
+            new View(at.add(0, 1.2, 0), at.add(10, 0.5, 4), 70, 0, false, 960, 540, null, true),
+            new View(at.add(30, 30, 30), at, 70, 40, false, 960, 540, null, true));
         try {
-            //? if >=1.21.9 {
-            // Spawn chunks aren't kept loaded, so load what the views look at.
-            for (var view : views) level.getChunk(BlockPos.containing(view.at()));
-            //?}
             for (var view : views) {
                 var scene = copy(level, null, view, null);
                 WORKER.execute(() -> {

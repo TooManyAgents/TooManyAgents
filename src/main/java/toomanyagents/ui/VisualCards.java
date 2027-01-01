@@ -95,7 +95,7 @@ final class VisualCards {
     /** Called before the cards are drawn each frame. */
     void beginFrame() {
         hits.clear();
-        if (!fetching && System.currentTimeMillis() - fetchedAt > 2000) refresh();
+        if (menu != null && !fetching && System.currentTimeMillis() - fetchedAt > 2000) refresh();
     }
 
     private void refresh() {
