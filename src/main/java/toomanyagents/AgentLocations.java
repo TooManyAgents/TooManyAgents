@@ -36,6 +36,8 @@ final class AgentLocations extends SavedTag {
     final java.util.Set<UUID> lost = new java.util.LinkedHashSet<>();
     /** The most lost bodies one player's agents keep recorded here; past this, and the archived bodies rule, the oldest are forgotten. */
     static final int MAX_LOST = 64;
+    /** What a body that died has for when it is made again: its hands and its variant. Saved, as the world can close first. */
+    final Map<UUID, CompoundTag> died = new LinkedHashMap<>();
     /** Bodies taken out of the world while their owner is away, saved whole, to come back into it as they were. */
     final Map<UUID, CompoundTag> away = new LinkedHashMap<>();
     /** Archived bodies, saved whole and oldest first, to come back into the world when their agents are restored. */
@@ -83,6 +85,7 @@ final class AgentLocations extends SavedTag {
         for (var id : java.util.List.copyOf(entries.keySet())) {
             var location = entries.get(id);
             if (!location.agent.equals(agent) || !location.ownedBy(owner)) continue;
+            died.remove(id);
             if (lost.remove(id) | archived.remove(id) != null) entries.remove(id);
             else gone.add(id);
             setDirty();
@@ -90,7 +93,7 @@ final class AgentLocations extends SavedTag {
     }
 
     /** A removed agent's body was dealt with. */
-    void forgotten(UUID id) { if (gone.remove(id) | entries.remove(id) != null) setDirty(); }
+    void forgotten(UUID id) { if (gone.remove(id) | died.remove(id) != null | entries.remove(id) != null) setDirty(); }
 
     /** An owner's bodies in this world: not lost, archived or gone. */
     int bodies(UUID owner, String world) {
@@ -108,6 +111,18 @@ final class AgentLocations extends SavedTag {
                 && !lost.contains(entry.getKey()) && !archived.containsKey(entry.getKey()) && !gone.contains(entry.getKey())) return entry.getKey();
         return null;
     }
+
+    /** A body died, with these hands and variant. */
+    void died(UUID id, CompoundTag hands, String variant) {
+        var left = new CompoundTag();
+        left.put("hands", hands);
+        left.putString("variant", variant);
+        died.put(id, left);
+        setDirty();
+    }
+
+    /** A body that died is alive again, with what it had. */
+    void lives(UUID id) { if (died.remove(id) != null) setDirty(); }
 
     /** A body was lost, or exists again. */
     void lost(UUID id, boolean waiting) {
@@ -137,6 +152,7 @@ final class AgentLocations extends SavedTag {
         // Oldest first; a rule lowered since forgets as many as it must.
         for (var old : owned.subList(0, Math.max(0, owned.size() - max))) {
             ids.remove(old);
+            died.remove(old);
             entries.remove(old);
         }
     }
@@ -166,6 +182,7 @@ final class AgentLocations extends SavedTag {
         });
         tag.put("bodies", rows);
         tag.put("lost", ids(lost));
+        tag.put("died", bodies(died));
         tag.put("away", bodies(away));
         tag.put("archived", bodies(archived));
         tag.put("gone", ids(gone));
@@ -186,6 +203,7 @@ final class AgentLocations extends SavedTag {
         result.key = Nbt.bytes(tag, "key");
         // A malformed id is skipped: a throw here would replace the whole record with an empty one.
         for (var value : Nbt.list(tag, "lost")) if (Nbt.uuid(value) instanceof UUID id) result.lost.add(id);
+        loadBodies(Nbt.list(tag, "died"), result.died);
         loadBodies(Nbt.list(tag, "away"), result.away);
         loadBodies(Nbt.list(tag, "archived"), result.archived);
         for (var value : Nbt.list(tag, "gone")) if (Nbt.uuid(value) instanceof UUID id) result.gone.add(id);

@@ -937,6 +937,7 @@ final class GameAccess {
                 if (typeId == null || !BuiltInRegistries.ENTITY_TYPE.containsKey(typeId)) throw error("unknown_entity_type");
                 var type = BuiltInRegistries.ENTITY_TYPE.getOptional(typeId).orElseThrow();
                 if (!bodyType(type, mob.level().enabledFeatures()) || !(Compat.create(type, mob.level()) instanceof Mob replacement)) throw error("invalid_mob");
+                leaveBed(mob);
                 replacement.snapTo(mob.getX(),mob.getY(),mob.getZ(),mob.getYRot(),mob.getXRot());
                 // Initialized before the fit is checked, since it may change the mob's size.
                 Variants.initialize(replacement, Nbt.string(mob.getPersistentData(), "too_many_agents_agent"), replacement.position());
@@ -1772,10 +1773,7 @@ final class GameAccess {
                 throw error("Go to the agent's dimension to restore it.");
             var mob = createBody((ServerLevel) player.level(), player, null, string(saved,"name",80), string(saved, "mob", 200), agentId, actor);
             mob.setUUID(UUID.fromString(ref.entityUuid()));
-            // A body that died and couldn't respawn keeps what its death left it.
-            var death = deaths.get(mob.getUUID());
-            if (death != null) mob.getPersistentData().put("too_many_agents_hands", death.hands());
-            Variants.apply(mob, death != null ? death.variant() : variant(saved));
+            asItDied(current, mob, saved);
             if (!addNewBody((ServerLevel) player.level(), mob)) throw error("character_recovery_spawn_rejected");
             deaths.remove(mob.getUUID());
             cacheBody(ref, mob);
@@ -2204,6 +2202,7 @@ final class GameAccess {
         playerFloors(mob);
         var locations = AgentLocations.get(level.getServer());
         locations.observe(mob);
+        if (mob.isAlive()) locations.lives(mob.getUUID());
         // It exists again, so it is no longer lost, and a later loss is told anew.
         if (locations.lost.contains(mob.getUUID())) {
             locations.lost(mob.getUUID(), false);
@@ -2628,7 +2627,7 @@ final class GameAccess {
         boolean perches = mob instanceof net.minecraft.world.entity.animal.parrot.Parrot;
         mob.setNoGravity(!perches);
         // Rises most of a block against the air's drag.
-        if (!perches && mob.onGround()) mob.setDeltaMovement(mob.getDeltaMovement().add(0, 0.1, 0));
+        if (!perches && mob.onGround() && !mob.isSleeping()) mob.setDeltaMovement(mob.getDeltaMovement().add(0, 0.1, 0));
     }
 
     /** How far a body position is outside its box, ignoring depth below it so the body can still fall. */
@@ -2820,6 +2819,9 @@ final class GameAccess {
         }));
     }
 
+    /** A bed stays taken until its sleeper gets up, so a body does before it goes. */
+    private static void leaveBed(Mob mob) { if (mob.isSleeping()) mob.stopSleeping(); }
+
     private void removeBody(Mob mob, MinecraftServer current) { removeBody(mob,current,true); }
 
     private void removeBody(Mob mob, MinecraftServer current, boolean dropItems) {
@@ -2831,6 +2833,7 @@ final class GameAccess {
         bodySnapshots.remove(ref);
         sights.keySet().removeIf(seen -> seen.entityUuid().equals(ref.entityUuid()));
         controller.close("agent_removed");
+        leaveBed(mob);
         if (dropItems) dropInventory(mob, controller.hands);
         AgentLocations.get(current).remove(mob.getUUID());
         RemoteChunks.get(current).release("body:" + mob.getStringUUID());
@@ -2853,6 +2856,7 @@ final class GameAccess {
         // Minecraft doesn't save a rider, and saves a vehicle with its riders, so the body goes alone.
         mob.stopRiding();
         mob.ejectPassengers();
+        leaveBed(mob);
         var saved = Nbt.saveEntity(mob);
         if (saved == null) throw error("character_save_failed");
         var locations = AgentLocations.get(current);
@@ -3171,11 +3175,10 @@ final class GameAccess {
     }
 
     /**
-     * Whose agent's body died, what it held and its variants, where it comes back (a null dimension: next to its owner), and what its agent is told about
+     * Whose agent's body died, where it comes back (a null dimension: next to its owner), and what its agent is told about
      * the death. Kept only while its server runs.
      */
-    private record Death(UUID owner, String agent, CompoundTag hands, String variant, ResourceKey<net.minecraft.world.level.Level> dimension,
-                         Vec3 respawn, String where, String notice) {}
+    private record Death(UUID owner, String agent, ResourceKey<net.minecraft.world.level.Level> dimension, Vec3 respawn, String where, String notice) {}
     // Oldest first: each player keeps at most MAX_LOST, as for lost bodies.
     private final Map<UUID, Death> deaths = new java.util.LinkedHashMap<>();
     /**
@@ -3201,8 +3204,9 @@ final class GameAccess {
         if (AgentRules.SHOW_DEATH_MESSAGES.on(server)) server.getPlayerList().broadcastSystemMessage(message, false);
         String told = "You died: " + message.getString() + " at " + mob.getBlockX() + ", " + mob.getBlockY() + ", " + mob.getBlockZ() + ". "
             + (keep ? "You kept your inventory" + worn(hands) : "You dropped what you carried there");
+        AgentLocations.get(server).died(mob.getUUID(), Nbt.compound(mob.getPersistentData(), "too_many_agents_hands").copy(), Variants.of(mob));
         deaths.put(mob.getUUID(), new Death(ownerId(mob), Nbt.string(mob.getPersistentData(), "too_many_agents_agent"),
-            Nbt.compound(mob.getPersistentData(), "too_many_agents_hands").copy(), Variants.of(mob), respawn == null ? null : respawn.newLevel().dimension(),
+            respawn == null ? null : respawn.newLevel().dimension(),
             respawn == null ? null : respawn./*? if >=1.21.2 {*/position()/*?} else {*//*pos()*//*?}*/, where, told));
         // An agent that killed another, which looks like any mob of its kind, is told whom it killed; its script's hits and shots come from its hands.
         Entity credit = mob.getKillCredit() instanceof AgentHands its ? its.body() : mob.getKillCredit();
@@ -3232,10 +3236,20 @@ final class GameAccess {
     }
 
     /** Server thread: whether this lost body died as a mortal body, so it respawns. */
-    boolean died(Body ref) { return deaths.containsKey(UUID.fromString(ref.entityUuid())); }
+    boolean died(Body ref) {
+        var id = UUID.fromString(ref.entityUuid());
+        return deaths.containsKey(id) || AgentLocations.get(server.get()).died.containsKey(id);
+    }
 
     /** A body given back, respawned, recovered or restored, which may be in another dimension, and what to tell its agent: blank for nothing. */
     record Respawn(Body body, String notice) {}
+
+    /** Gives a body made again what it had when it died, if it did. Its owner's record may not know how it looked: a sheep dyed since, a villager given a trade. */
+    private static void asItDied(MinecraftServer current, Mob mob, JsonObject settings) {
+        var left = AgentLocations.get(current).died.get(mob.getUUID());
+        if (left != null) mob.getPersistentData().put("too_many_agents_hands", Nbt.compound(left, "hands").copy());
+        Variants.apply(mob, left != null ? Nbt.string(left, "variant") : variant(settings));
+    }
 
     /** Brings a dead body back right away: next to its owner, or at its spawn point or the world spawn (AgentRules). */
     CompletableFuture<Respawn> respawnBody(UUID actor, Body ref, String agentId, JsonObject settings, String expectedSession) {
@@ -3259,9 +3273,7 @@ final class GameAccess {
             var mob = createBody(level, at == null ? player : null, at == null ? null : BlockPos.containing(death.respawn()),
                 string(saved, "name", 80), string(saved, "mob", 200), agentId, actor);
             mob.setUUID(uuid);
-            if (death != null) mob.getPersistentData().put("too_many_agents_hands", death.hands());
-            // As it died, which its owner's record may not have: a sheep dyed since, a villager given a trade.
-            Variants.apply(mob, death != null ? death.variant() : variant(saved));
+            asItDied(current, mob, saved);
             if (!addNewBody(level, mob)) throw error("character_respawn_rejected");
             deaths.remove(uuid);
             var body = new Body(ref.entityUuid(), ref.world(), level.dimension().identifier().toString());

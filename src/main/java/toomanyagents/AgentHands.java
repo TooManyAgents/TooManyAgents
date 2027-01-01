@@ -2214,9 +2214,14 @@ public final class AgentHands extends FakePlayer {
         shown = stack;
     }
 
+    /** Whether the hands dress this slot of the body. An animal's own armour and a saddle are the body's. */
+    static boolean dresses(EquipmentSlot slot) {
+        return slot.getType() == EquipmentSlot.Type.HAND || slot.getType() == EquipmentSlot.Type.HUMANOID_ARMOR;
+    }
+
     private void syncEquipment() {
         for (var slot : EquipmentSlot.values()) {
-            if (slot == EquipmentSlot.BODY) continue;
+            if (!dresses(slot)) continue;
             var current = getItemBySlot(slot);
             var old = previousEquipment.getOrDefault(slot, ItemStack.EMPTY);
             if (!ItemStack.matches(old, current)) {

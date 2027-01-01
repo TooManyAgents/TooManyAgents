@@ -32,7 +32,14 @@ import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.BeaconBeamBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.HalfTransparentBlock;
+import net.minecraft.world.level.block.TintedGlassBlock;
+import net.minecraft.world.level.block.TransparentBlock;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
@@ -129,6 +136,8 @@ final class VariantRenderer<T extends VariantMob> extends MobRenderer<T, Variant
         state.rightLoose = looseHand(mob, -1, partialTick);
         state.leftLoose = looseHand(mob, 1, partialTick);
         state.duck = duck(mob, partialTick);
+        // One drawn for a picture isn't in the level, and nothing is in front of it.
+        state.behindGlass = state.look.clear != null && mob.level().getEntity(mob.getId()) == mob && behindGlass(mob);
     }
 
     @Override
@@ -149,6 +158,7 @@ final class VariantRenderer<T extends VariantMob> extends MobRenderer<T, Variant
         private boolean rightShield, leftShield;
         private @Nullable Vec3 rightLoose, leftLoose;
         private float duck;
+        private boolean behindGlass;
         private Quaternionf camera = new Quaternionf();
         private Vector3f viewer = new Vector3f();
     }
@@ -171,6 +181,25 @@ final class VariantRenderer<T extends VariantMob> extends MobRenderer<T, Variant
 
     private static float duck(VariantMob mob, float partialTick) {
         return mob instanceof Wisp wisp ? wisp.duck(partialTick) : 0;
+    }
+
+    /** Whether water or glass may be between the viewer and it. They hide what is drawn after them, so its see-through parts can't wait. */
+    private boolean behindGlass(T mob) {
+        var camera = entityRenderDispatcher.camera;
+        if (camera == null) return false;
+        var level = mob.level();
+        var from = camera/*? if >=26.3 {*/.position()/*?} else {*//*.getPosition()*//*?}*/;
+        boolean bothUnderWater = mob.isEyeInFluid(FluidTags.WATER) && level.getFluidState(BlockPos.containing(from)).is(FluidTags.WATER);
+        return BlockGetter.traverseBlocks(from, mob.getEyePosition(), level, (blocks, pos) -> {
+            var state = blocks.getBlockState(pos);
+            return tints(state.getBlock()) || !bothUnderWater && state.getFluidState().is(FluidTags.WATER) ? true : null;
+        }, blocks -> false);
+    }
+
+    /** Whether a block is see-through as stained glass is, rather than with holes as clear glass is, which hide nothing. */
+    private static boolean tints(Block block) {
+        return block instanceof BeaconBeamBlock || block instanceof TintedGlassBlock
+            || block instanceof HalfTransparentBlock && !(block instanceof TransparentBlock);
     }
 
     /** The turn that faces a part of the model to the viewer, for a model drawn at this pose. */
@@ -197,7 +226,7 @@ final class VariantRenderer<T extends VariantMob> extends MobRenderer<T, Variant
             mob.viewer = toward(mob.camera, pose);
             var type = RenderTypes.entityTranslucentCull(mob.look.clear);
             // Drawn after water and stained glass, as see-through particles are, or it would hide them.
-            if (collector.order(1) instanceof SubmitNodeCollection nodes) {
+            if (!mob.behindGlass && collector.order(1) instanceof SubmitNodeCollection nodes) {
                 nodes.afterTerrain.submit(new ModelFeatureRenderer.Submit<>(type, pose.last().copy(), getParentModel(), mob, light, getOverlayCoords(mob, 0), -1, null, null));
             } else {
                 draw(pose, collector, light, mob, type);
@@ -224,7 +253,7 @@ final class VariantRenderer<T extends VariantMob> extends MobRenderer<T, Variant
             getParentModel().face(toward(entityRenderDispatcher.cameraOrientation(), pose));
             // In a GUI they are drawn at once, and in a shader pack's shadows, which it draws with buffers of its own.
             var game = Minecraft.getInstance();
-            boolean wait = inLevel && game.levelRenderer.renderBuffers == game.renderBuffers();
+            boolean wait = inLevel && game.levelRenderer.renderBuffers == game.renderBuffers() && !behindGlass(mob);
             draw(pose, wait ? CLEAR : buffers, light, mob, RenderType.entityTranslucentCull(look.clear));
         }
 

@@ -5,9 +5,12 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import java.util.Set;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.Relative;
 import net.minecraft.world.level.portal.TeleportTransition;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import toomanyagents.AgentRules;
 import toomanyagents.ScriptForcedMoveEvent;
 
 @Mixin(Entity.class)
@@ -41,6 +44,7 @@ abstract class EntityTeleportMixin {
     private boolean observeSameLevel(ServerLevel level, double x, double y, double z,
                                      Set<Relative> relative, float yaw, float pitch, boolean resetCamera, Operation<Boolean> original) {
         var entity = (Entity) (Object) this;
+        wake(entity);
         if (entity.level() != level) return original.call(level, x, y, z, relative, yaw, pitch, resetCamera);
         return ScriptForcedMoveEvent.observe(entity, () -> original.call(level, x, y, z, relative, yaw, pitch, resetCamera));
     }
@@ -49,8 +53,15 @@ abstract class EntityTeleportMixin {
     private boolean observeSameLevel(ServerLevel level, double x, double y, double z,
                                      Set<Relative> relative, float yaw, float pitch, Operation<Boolean> original) {
         var entity = (Entity) (Object) this;
+        wake(entity);
         if (entity.level() != level) return original.call(level, x, y, z, relative, yaw, pitch);
         return ScriptForcedMoveEvent.observe(entity, () -> original.call(level, x, y, z, relative, yaw, pitch));
     }
     *///?}
+
+    /** An agent's sleeping body wakes, as a player does, so it isn't left asleep where it goes and its bed taken. */
+    @Unique
+    private static void wake(Entity entity) {
+        if (entity instanceof Mob mob && mob.isSleeping() && AgentRules.isAgent(mob)) mob.stopSleeping();
+    }
 }

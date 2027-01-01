@@ -17,6 +17,7 @@ import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.Pose;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
+import toomanyagents.mobs.Mobs;
 
 /** Lays an animal down in the middle of its bed with its head to the pillow, for those AnimalsSleepMixin keeps from vanilla's pose. */
 @Mixin(LivingEntityRenderer.class)
@@ -43,25 +44,30 @@ abstract class AnimalsInBedMixin {
     private static void lie(PoseStack pose, EntityType<?> type, float width, float height, float scale) {
         // A sleeper is kept over the pillow, an eighth of a block above the mattress.
         pose.translate(0, -0.125F / scale, 0.5F / scale);
-        if (type == EntityTypes.PIG || type == EntityTypes.PANDA) {
+        if (type == Mobs.CLAWD.get()) {
+            // On its back, its eyes to the ceiling.
+            turn(pose, Axis.YP, 180);
+            pose.translate(0, 0.25F, 0.2F - height / 2);
+            turn(pose, Axis.XP, 90);
+        } else if (type == EntityTypes.PIG || type == EntityTypes.PANDA) {
             pose.translate(0, height, 0);
-            roll(pose, 180);
+            turn(pose, Axis.ZP, 180);
         } else if (type == EntityTypes.CHICKEN) {
             // Its legs go into the mattress, as if tucked under it.
             pose.translate(0, -0.3F, 0);
         } else if (type != EntityTypes.CAT && type != EntityTypes.FOX && type != EntityTypes.PARROT && type != EntityTypes.BEE && width < height * 1.2F) {
             // On its side. A body is narrower than its box, and no animal's is much wider than a cow's.
             pose.translate(0, Math.min(width * 0.4F, 0.36F), 0);
-            roll(pose, 90);
+            turn(pose, Axis.ZP, 90);
             pose.translate(0, -height / 2, 0);
         }
     }
 
     @Unique
-    private static void roll(PoseStack pose, float degrees) {
+    private static void turn(PoseStack pose, Axis axis, float degrees) {
         //? if >=26.3 {
-        pose.rotateDegrees(Axis.ZP, degrees);
+        pose.rotateDegrees(axis, degrees);
         //?} else
-        //pose.mulPose(Axis.ZP.rotationDegrees(degrees));
+        //pose.mulPose(axis.rotationDegrees(degrees));
     }
 }

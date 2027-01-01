@@ -70,8 +70,8 @@ public final class Variants {
         finalizeSpawn(body, agentId);
         if (body.getVehicle() instanceof Entity mount) { body.stopRiding(); mount.discard(); }
         for (var rider : List.copyOf(body.getPassengers())) { rider.stopRiding(); rider.discard(); }
-        // The hands dress every slot but the body's, which stays as the mod made it.
-        for (var slot : EquipmentSlot.values()) if (slot != EquipmentSlot.BODY) body.setItemSlot(slot, ItemStack.EMPTY);
+        // What the hands don't dress stays as the mod made it.
+        for (var slot : EquipmentSlot.values()) if (AgentHands.dresses(slot)) body.setItemSlot(slot, ItemStack.EMPTY);
     }
 
     /**

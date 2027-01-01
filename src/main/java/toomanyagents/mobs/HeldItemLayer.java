@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.function.Predicate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.ArmedModel;
 import net.minecraft.client.model.EntityModel;
@@ -13,6 +14,7 @@ import net.minecraft.client.model.geom.ModelPart;
 import com.google.common.reflect.TypeToken;
 import java.util.HashSet;
 import java.util.Set;
+import net.minecraft.client.model.animal.bee.BeeModel;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
 import net.minecraft.client.renderer.entity.state.IllagerRenderState;
@@ -26,7 +28,11 @@ import net.neoforged.neoforge.client.renderstate.RegisterRenderStateModifiersEve
 //?} else {
 /*import java.lang.reflect.Method;
 import net.minecraft.client.model.AgeableListModel;
+import net.minecraft.client.model.AxolotlModel;
+import net.minecraft.client.model.BeeModel;
 import net.minecraft.client.model.HierarchicalModel;
+import net.minecraft.client.model.LlamaModel;
+import net.minecraft.client.model.RabbitModel;
 import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.neoforged.fml.util.ObfuscationReflectionHelper;
@@ -245,34 +251,47 @@ final class HeldItemLayer<S extends LivingEntityRenderState, M extends EntityMod
 
     /** Where the mouth of the head is this frame, or null if the model has no head. */
     private Holder holder(PoseStack pose) {
-        //? if >=26.3 {
-        ModelPart from = getParentModel().root();
-        String within = "/head";
-        //?} else {
-        /*ModelPart from;
-        String within;
-        if (getParentModel() instanceof HierarchicalModel<?> model) {
-            from = model.root();
-            within = "/head";
-        } else if (getParentModel() instanceof AgeableListModel<?> model) {
-            try {
-                var heads = ((Iterable<?>) HEAD_PARTS.invoke(model)).iterator();
-                if (!heads.hasNext()) return null;
-                from = (ModelPart) heads.next();
-                within = "";
-            } catch (ReflectiveOperationException error) {
-                throw new IllegalStateException(error);
-            }
-        } else {
-            return null;
-        }
-        *///?}
+        ModelPart from;
+        // Which of the model's boxes, by path, are its head's.
+        Predicate<String> head = path -> path.endsWith("/head") || path.contains("/head/");
+        pose.pushPose();
         // Model space faces -z with y down.
         var model = new Matrix4f(pose.last().pose()).invert();
+        //? if >=26.3 {
+        from = getParentModel().root();
+        //?} else {
+        /*switch (getParentModel()) {
+            case HierarchicalModel<?> hierarchical -> from = hierarchical.root();
+            case AxolotlModel<?> axolotl -> from = axolotl.body;
+            case BeeModel<?> bee -> from = bee.bone;
+            case LlamaModel<?> llama -> { from = llama.head; head = path -> true; }
+            case RabbitModel<?> rabbit -> {
+                from = rabbit.head;
+                head = path -> true;
+                // As the model draws itself.
+                pose.scale(0.6F, 0.6F, 0.6F);
+                pose.translate(0, 1, 0);
+            }
+            case AgeableListModel<?> ageable -> {
+                try {
+                    var heads = ((Iterable<?>) HEAD_PARTS.invoke(ageable)).iterator();
+                    from = heads.hasNext() ? (ModelPart) heads.next() : null;
+                    head = path -> true;
+                } catch (ReflectiveOperationException error) {
+                    throw new IllegalStateException(error);
+                }
+            }
+            default -> from = null;
+        }
+        *///?}
+        // A bee's face is the front of its body.
+        if (getParentModel() instanceof BeeModel) head = path -> path.endsWith("/body");
         var boxes = new ArrayList<Box>();
-        from.visit(pose, (at, path, index, cube) -> {
-            if (within.isEmpty() || path.endsWith(within) || path.contains(within + "/")) boxes.add(Box.of(model, at, cube));
+        var inHead = head;
+        if (from != null) from.visit(pose, (at, path, index, cube) -> {
+            if (inHead.test(path)) boxes.add(Box.of(model, at, cube));
         });
+        pose.popPose();
         // A pose that can't be undone, as when another mod scales the mob to nothing, leaves no box to hold the item by.
         boxes.removeIf(box -> !box.front.isFinite());
         if (boxes.isEmpty()) return null;
