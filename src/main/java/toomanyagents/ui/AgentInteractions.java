@@ -37,6 +37,15 @@ public final class AgentInteractions {
         return AgentModels.text(questions.get(page).getAsJsonObject(), "prompt");
     }
 
+    /** The question with its options, for a voice that would otherwise make some up. */
+    public static String saidAloud(JsonObject interaction) {
+        var options = AgentModels.array(questions(interaction).get(0).getAsJsonObject(), "options").asList().stream().map(each -> AgentModels.text(each.getAsJsonObject(), "label")).toList();
+        String asked = said(interaction);
+        if (options.isEmpty()) return asked;
+        int last = options.size() - 1;
+        return asked + " " + (last == 0 ? "" : String.join(", ", options.subList(0, last)) + " or ") + options.get(last) + "?";
+    }
+
     /** A pending question's normalized questions; empty for anything else. */
     static JsonArray questions(JsonObject interaction) {
         var payload = AgentModels.object(interaction, "payload");

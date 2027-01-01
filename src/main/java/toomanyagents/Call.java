@@ -42,6 +42,8 @@ final class Call implements WebSocket.Listener {
     // The game thread's from here: what the call last said of itself.
     private String heard = "", said = "", voice = "";
     private boolean saying;
+    // When the agent last gave the voice something to say, or the voice last finished saying something.
+    private long busyAt;
 
     /**
      * Starts a call with the agent of this name. about is a sentence or two on who the agent is, history the latest of its
@@ -72,6 +74,8 @@ final class Call implements WebSocket.Listener {
     /** The voice's line, as far as it has said it, and whether it is still saying it. */
     String said() { return said; }
     boolean saying() { return saying; }
+    /** Whether the voice has said all it was given: it begins on its next line within this long, or never. */
+    boolean done(long now) { return !saying && now - busyAt > 3_500; }
     /** The voice the call got, or empty when Mouthpiece didn't say. */
     String voice() { return voice; }
 
@@ -80,6 +84,7 @@ final class Call implements WebSocket.Listener {
 
     /** What the agent did: a step, note, reply, asks, failed or stopped, as the protocol names them. */
     void agent(String event, String text) {
+        if (!text.isBlank()) busyAt = System.currentTimeMillis();
         if (phase != Phase.ENDED) send(JsonState.object("type", "agent", "event", event, "text", text).toString());
     }
 
@@ -195,6 +200,7 @@ final class Call implements WebSocket.Listener {
             case "voice" -> client.execute(() -> {
                 said = JsonState.text(message, "text");
                 saying = !JsonState.flag(message, "done");
+                if (!saying) busyAt = System.currentTimeMillis();
             });
             // Also from a call Mouthpiece has just ended: your last words come right before it says so.
             case "request" -> client.execute(() -> calls.request(this, JsonState.text(message, "text"), JsonState.text(message, "note")));

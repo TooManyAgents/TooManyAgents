@@ -79,6 +79,8 @@ public final class Calls {
     private static final long KEEPS_FLOOR_MS = 1500;
     // Mouthpiece gives the agent your words within a few seconds. Words it hasn't given after this long, it won't: they leave chat.
     private static final long UNSENT_MS = 6_000;
+    // What you say is transcribed within this long.
+    private static final long UNDERSTOOD_MS = 1_500;
     // How many messages of an agent's conversation Mouthpiece is given as it starts.
     private static final int HISTORY = 8;
     // Bars of sound on a nametag.
@@ -130,6 +132,8 @@ public final class Calls {
         final boolean wasMuted;
         // Without echo cancellation you and the voice take turns: when it began to sound, and when you were last heard speaking with none sounding.
         long soundingSince, spokeAt;
+        // When its voice last heard you speaking.
+        long voicedAt;
         // The voice's volume, down to 0 while you dictate.
         float hush = 1;
         // What you are saying that the agent hasn't been given, as chat shows it while it fills in, and when it last changed.
@@ -230,8 +234,8 @@ public final class Calls {
         var waiting = AgentInteractions.pending(agent);
         if (waiting == null || JsonState.text(waiting, "id").equals(line.asked)) return;
         line.asked = JsonState.text(waiting, "id");
-        line.call.agent("asks", AgentInteractions.kind(waiting).equals("approval") ? "I need your OK in chat."
-            : AgentInteractions.answeredAloud(waiting) ? AgentInteractions.said(waiting) : "I have some questions for you in chat.");
+        line.call.agent("asks", AgentInteractions.kind(waiting).equals("approval") ? "I need your OK. Press the button in chat, I can't take a yes out loud."
+            : AgentInteractions.answeredAloud(waiting) ? AgentInteractions.saidAloud(waiting) : "I have some questions for you in chat.");
     }
 
     /** Whether you're dictating now, which has the microphone. */
@@ -411,8 +415,9 @@ public final class Calls {
         double distance = Nearby.distance(body, client.player);
         line.far = !Nearby.reaches(distance);
         // A voice holds for a whole call, so one chosen for the agent while you talk starts the call again with it,
-        // once the voice has finished what it is saying.
-        if (line.live() && !line.call.saying() && !TooManyAgentsClientSettings.get().agentVoice(line.agent).equals(line.chosen)) {
+        // once you and the voice have finished what you are saying.
+        if (line.micOn && audio.speaking()) line.voicedAt = now;
+        if (line.live() && line.call.done(now) && !saying(line, now) && !TooManyAgentsClientSettings.get().agentVoice(line.agent).equals(line.chosen)) {
             giveUnsent(line);
             var before = line.call;
             line.call = null;
@@ -717,12 +722,13 @@ public final class Calls {
         var client = Minecraft.getInstance();
         var entity = body == null ? null : client.level.getEntities().get(body);
         String who = client.player.getName().getString(), mob = entity == null ? "" : entity.getType().getDescription().getString().toLowerCase(java.util.Locale.ROOT);
-        String as = mob.isEmpty() ? "" : " as a " + mob, project = JsonState.text(agent, "projectName"), task = toomanyagents.ui.AgentUiAccess.task(agent);
+        String as = mob.isEmpty() ? "" : " as a " + mob, project = JsonState.text(agent, "projectName"), title = JsonState.text(agent, "taskTitle");
         return (JsonState.flag(agent, "minecraftAccess")
                 ? "You are an AI agent playing in " + who + "'s Minecraft world" + as + ", with a body of your own: you see the world, move, build, mine and fight."
                 : "You are an AI coding agent" + (project.isBlank() ? "" : " working on the project " + project) + ", and you have a body in " + who + "'s Minecraft world" + as + ".")
             + " " + who + " is the player, standing near you in the game and talking to you out loud."
-            + (task.isBlank() ? "" : " Your current task: " + task + (task.matches(".*[.!?]$") ? "" : "."));
+            // Called its task, the voice would set about it by itself: greet, or tell the joke once more.
+            + (title.isBlank() ? "" : " Your conversation with them is titled \"" + title + "\".");
     }
 
     /**
@@ -734,6 +740,11 @@ public final class Calls {
         if (line == null) return;
         giveUnsent(line);
         end("Stopped talking", null);
+    }
+
+    /** Whether you are saying something that Mouthpiece hasn't given the agent yet. Its first words take a moment to be understood. */
+    private static boolean saying(Line line, long now) {
+        return now - line.voicedAt < UNDERSTOOD_MS || !line.call.heard().isBlank() && now - line.heardAt < UNSENT_MS;
     }
 
     /** Gives the agent what you said that Mouthpiece hasn't given it yet. */
@@ -778,7 +789,6 @@ public final class Calls {
         line.awaiting = true;
         line.worked = false;
         line.askedAt = System.currentTimeMillis();
-        line.note = "";
         var game = Minecraft.getInstance();
         line.given = line.given.handle((before, failure) -> null).thenComposeAsync(before -> give(agents, line, text, note), game).whenCompleteAsync((given, failure) -> {
             if (failure == null) return;
@@ -797,7 +807,7 @@ public final class Calls {
         return agents.sendMention(line.agent, text, line.untold).thenRunAsync(() -> {
             line.untold = "";
             // It got your words, but they were no answer, and it is still held up.
-            if (waiting != null && line.call != null) line.call.agent("asks", AgentInteractions.kind(waiting).equals("approval") ? "I still need your OK in chat." : "I still need your answer in chat.");
+            if (waiting != null && line.call != null) line.call.agent("asks", AgentInteractions.kind(waiting).equals("approval") ? "I still need you to press the button in chat." : "I still need your answer in chat.");
         }, Minecraft.getInstance());
     }
 
