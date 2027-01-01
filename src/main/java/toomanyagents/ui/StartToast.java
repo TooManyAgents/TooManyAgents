@@ -15,11 +15,11 @@ final class StartToast implements Toast {
     private static final Identifier ICON = Identifier.fromNamespaceAndPath("too_many_agents", "textures/item/screen.png");
     private static final int TIME = 30_000;
 
-    private final Component title;
+    private final Component text;
     private Visibility visibility = Visibility.SHOW;
 
     private StartToast(KeyMapping key) {
-        title = Component.empty().append("Press ").append(key.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.BOLD)).append(" to get started");
+        text = Component.empty().append("Press ").append(key.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.BOLD)).append(" to get started with agents");
     }
 
     static StartToast show(KeyMapping key) {
@@ -47,8 +47,9 @@ final class StartToast implements Toast {
     private void draw(GuiGraphicsExtractor graphics, Font font, long shown) {
         Draw.sprite(graphics, CARD, 0, 0, width(), height(), -1);
         Draw.blit(graphics, ICON, 8, 8, 16, 16, 0, 0, 16, 16, 16, 16, -1);
-        graphics.text(font, title, 30, 7, 0xFF500050, false);
-        graphics.text(font, Component.literal("with agents"), 30, 18, 0xFF000000, false);
+        var lines = font.split(text, 126);
+        graphics.text(font, lines.get(0), 30, 7, 0xFF500050, false);
+        if (lines.size() > 1) graphics.text(font, lines.get(1), 30, 18, 0xFF000000, false);
         int left = Math.round((width() - 6) * Math.max(0, 1 - (float) shown / TIME));
         graphics.fill(3, height() - 4, 3 + left, height() - 3, 0xFF500050);
     }

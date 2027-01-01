@@ -161,7 +161,7 @@ final class CameraCapture {
         var level = (ServerLevel) body.level();
         var at = body.position();
         var views = List.of(new View(at.add(-24, 16, -24), at, 70, 0, false, 960, 540, null, true),
-            new View(at.add(0, 1.2, 0), at.add(10, 0.5, 4), 70, 0, false, 960, 540, null, true),
+            new View(at.add(-10, 1.2, -4), at.add(0, 0.5, 0), 70, 0, false, 960, 540, null, true),
             new View(at.add(30, 30, 30), at, 70, 40, false, 960, 540, null, true));
         try {
             for (var view : views) {

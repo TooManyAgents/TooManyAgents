@@ -1428,8 +1428,11 @@ final class GameAccess {
     private static boolean addBody(ServerLevel level, Mob mob) {
         var locations = AgentLocations.get(level.getServer());
         var before = locations.entries.get(mob.getUUID());
+        var died = locations.died.get(mob.getUUID());
         locations.observe(mob);
         if (level.addFreshEntity(mob)) return true;
+        // Joining forgets what it died with, even when another mod then keeps it out.
+        if (died != null) locations.died.put(mob.getUUID(), died);
         if (before == null) locations.remove(mob.getUUID());
         else locations.entries.put(mob.getUUID(), before);
         return false;

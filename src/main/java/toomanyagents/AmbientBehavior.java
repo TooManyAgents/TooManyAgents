@@ -89,7 +89,7 @@ final class AmbientBehavior {
         // A waiting script is left where it is until the creature is on top of it or has hurt it, and given its body back
         // once clear of it, rather than run on from everything that notices it.
         if (closeOnly && threat.distanceToSqr(mob) > (reacting ? 10 * 10 : 6 * 6) && mob.tickCount - mob.getLastHurtByMobTimestamp() > 100) return stopReacting();
-        if (!reacting) { reacting = true; armed = false; replan = replanFlight = 0; }
+        if (!reacting) { reacting = true; armed = fleeing = false; replan = replanFlight = 0; }
         foe = threat;
         reactedAt = mob.tickCount;
         // The behavior starts over once the threat is gone.
@@ -263,7 +263,8 @@ final class AmbientBehavior {
     /** The nearest creature within 16 blocks that targets this body, or hurt it in the last five seconds. Never a player or an agent. */
     private LivingEntity findThreat() {
         LivingEntity nearest = null;
-        var hunters = mob.level().getEntitiesOfClass(Mob.class, mob.getBoundingBox().inflate(16), other -> other.isAlive() && other.getTarget() == mob);
+        // A zombie that is hit sets the others near on its attacker, and an agent that is a zombie on itself.
+        var hunters = mob.level().getEntitiesOfClass(Mob.class, mob.getBoundingBox().inflate(16), other -> other != mob && other.isAlive() && other.getTarget() == mob);
         for (var hunter : hunters) if (nearest == null || hunter.distanceToSqr(mob) < nearest.distanceToSqr(mob)) nearest = hunter;
         if (nearest != null) return nearest;
         return mob.getLastHurtByMob() instanceof Mob attacker && attacker.isAlive() && mob.tickCount - mob.getLastHurtByMobTimestamp() < 100
@@ -295,7 +296,8 @@ final class AmbientBehavior {
         var navigation = mob.getNavigation();
         if (--replanFlight <= 0 || navigation.isDone() && !cornered) {
             replanFlight = 10;
-            cornered = true;
+            // With no new way out, one it is still running along will do.
+            cornered = !fleeing || navigation.isDone();
             var away = mob.position().subtract(threat.position()).multiply(1, 0, 1);
             away = away.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : away.normalize();
             double from = Math.sqrt(threat.distanceToSqr(mob));
@@ -317,6 +319,8 @@ final class AmbientBehavior {
         mob.getLookControl().setLookAt(threat, 30, 30);
         if (hands.canReach(threat)) {
             GameAccess.stopFollowingMotion(mob);
+            // Knocked back out of reach, it is followed at once.
+            replan = 0;
             mob.getLookControl().tick();
             // Busy hands simply don't swing this tick.
             try { if (hands.attackTarget(threat, false).get("damaged").getAsBoolean()) Compat.swing(mob, net.minecraft.world.InteractionHand.MAIN_HAND); }
