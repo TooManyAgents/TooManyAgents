@@ -19,7 +19,7 @@ import java.util.List;
  */
 public final class HudHint {
     /** Lower orders sit nearer the hotbar. */
-    public static final int INTERACTION = 0, AREAS = 1, LOCATING = 2, START_AGENT = 3;
+    public static final int INTERACTION = 0, AREAS = 1, LOCATING = 2;
     private record Line(int order, String text) {}
     private static final List<Line> LINES = new ArrayList<>();
     // Whether hints showed last frame: the item's name draws before this frame's hints are known.

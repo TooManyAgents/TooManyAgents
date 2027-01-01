@@ -73,6 +73,8 @@ public final class InventoryAgents {
     /** Where the chat's details sit outside it, in screen coordinates, or null. */
     private int[] details;
 
+    private StartToast startToast;
+
     private record Pane(Screen screen, int x, int y, int width, int height, float scale) {
         boolean contains(double px, double py) { return px >= x && px < x + width && py >= y && py < y + height; }
         double localX(double px) { return (px - x) / scale; }
@@ -86,7 +88,7 @@ public final class InventoryAgents {
         instance = this;
         toomanyagents.Contained.listen(ScreenEvent.Render.Post.class, this::render);
         toomanyagents.Contained.listen(ClientTickEvent.Post.class, this::tick);
-        toomanyagents.Contained.listen(net.neoforged.neoforge.client.event.RenderHudEvent.Post.class, event -> hint());
+        toomanyagents.Contained.listen(ClientTickEvent.Post.class, event -> offerStart());
         toomanyagents.Contained.listen(ScreenEvent.MouseButtonPressed.Pre.class, this::click);
         toomanyagents.Contained.listen(ScreenEvent.MouseButtonReleased.Pre.class, this::release);
         toomanyagents.Contained.listen(ScreenEvent.MouseDragged.Pre.class, this::drag);
@@ -127,20 +129,25 @@ public final class InventoryAgents {
     static String startHint(String where) {
         var key = workspaceKey();
         return key == null || key.isUnbound() || Tips.known(Tips.Tip.START_AGENT) ? null
-            : "Press " + key.getTranslatedKeyMessage().getString() + where + " to start your first agent";
+            : "Press " + key.getTranslatedKeyMessage().getString() + where + " to get started with agents";
     }
 
-    private void hint() {
-        if (Minecraft.getInstance().gui.screen() != null || Tips.known(Tips.Tip.START_AGENT)) return;
+    /** Names that key in the corner for a while in each world the player enters, until they have opened agents. */
+    private void offerStart() {
+        if (Tips.known(Tips.Tip.START_AGENT) || !toomanyagents.TooManyAgentsClient.inWorld()) {
+            if (startToast != null) startToast.hide();
+            startToast = null;
+            return;
+        }
         var agents = access.get();
         // Its agents load with the world, a moment after the player is in it.
-        if (agents == null || agents.worldWorkspace() == null || !toomanyagents.TooManyAgentsClient.inWorld() || !toomanyagents.BbSetup.get().view().ready()) return;
+        if (startToast != null || workspaceKey.isUnbound() || Minecraft.getInstance().gui.screen() != null
+            || agents == null || agents.worldWorkspace() == null || !toomanyagents.BbSetup.get().view().ready()) return;
         if (!agents.list().isEmpty()) {
             Tips.learn(Tips.Tip.START_AGENT);
             return;
         }
-        String hint = startHint("");
-        if (hint != null) HudHint.add(HudHint.START_AGENT, hint);
+        startToast = StartToast.show(workspaceKey);
     }
 
     static KeyMapping workspaceKey() { return instance == null ? null : instance.workspaceKey; }
