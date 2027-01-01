@@ -1331,6 +1331,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
                     return CompletableFuture.supplyAsync(() -> {
                         try {
                             String folder=Files.createDirectories(path).toString();
+                            // Where agents are told to look before they write one.
+                            for(String shared : List.of("scripts","builds","tmp")) Files.createDirectories(path.resolve(shared));
                             // The notebook starts with what it is for, where agents see it as they write.
                             Path memory=path.resolve("memory.md");
                             if(Files.notExists(memory)) Files.writeString(memory,MEMORY);

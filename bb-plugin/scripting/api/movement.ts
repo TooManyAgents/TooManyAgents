@@ -39,4 +39,6 @@ export interface Gathered {
   collected: { name: string; count: number }[];
   /** @core */
   missed: { name: string; count?: number; position: Vec3; reason: string }[];
+  /** said when collecting blocks left you below with no walk back up @core */
+  note?: string;
 }

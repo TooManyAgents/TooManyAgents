@@ -163,6 +163,7 @@ interface Game {
 interface Gathered {
   collected: { name: string; count: number }[];   // net inventory gains
   missed: { name: string; count?: number; position: Vec3; reason: string }[];
+  note?: string;   // said when collecting blocks left you below with no walk back up
 }
 
 interface Block {

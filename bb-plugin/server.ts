@@ -12,7 +12,7 @@ import { describe } from "./protocol.js";
 import { intro } from "./notices.js";
 import { gameSetup, loadDevelopment, REPOSITORY } from "./setup.js";
 import { namespace } from "./stage-development.mjs";
-import { minecraftScripts } from "./scripts.js";
+import { minecraftScripts, WORLD_AWAY, worldGone } from "./scripts.js";
 import { screenTools } from "./screens.js";
 import { sessionTools, toolsOverMcp } from "./sessions/mcp.js";
 import { agentSessions } from "./sessions/sessions.js";
@@ -76,12 +76,13 @@ export default async function tma(bb: BbPluginApi) {
           arguments: args,
         })) as PluginAgentToolResult;
       } catch (error) {
-        if ((error as { code?: string }).code === "world_disconnected") void scripts.cutOff(ctx.threadId);
+        const away = worldGone(error);
+        if (away) void scripts.cutOff(ctx.threadId);
         return {
           content: [
             {
               type: "text",
-              text: `${describe(error)}. No automatic retry was attempted.`,
+              text: `${describe(error)}. No automatic retry was attempted.${away ? ` ${WORLD_AWAY}` : ""}`,
             },
           ],
           isError: true,

@@ -295,7 +295,7 @@ export function installActions(bot: Bot, { request, waitForActionState, action, 
     need(boat || egg || /^(armor_stand|end_crystal|(\w+_)?minecart|(glow_)?item_frame|painting)$/.test(name), 'InvalidEntityItem', 'Item does not place a supported entity');
     const ids = await place(block, face, { ...options, swingArm: options.swingArm ?? (options.offhand ? 'left' : 'right') }, false, true);
     const matches = Object.values(bot.entities).filter(entity => ids.includes(entity.uuid) &&
-      (boat ? ['boat', 'chest_boat'].includes(entity.name) : egg ? entity.name === held.spawnEggMobName : entity.name === name));
+      (boat ? ['boat', 'chest_boat', name].includes(entity.name) : egg ? entity.name === held.spawnEggMobName : entity.name === name));
     need(matches.length === 1, 'EntityPlacementNotVerified', 'Native placement did not expose exactly one matching new entity');
     return matches[0];
   };

@@ -232,6 +232,8 @@ const WORLD_GONE = new Set(['world_disconnected', 'world_session_changed', 'loca
 const CHARACTER_GONE = new Set(['character_dead', 'character_unloaded', 'character_missing_or_unloaded', 'script_no_longer_controls_character', ...WORLD_GONE]);
 const goneCode = (error: unknown) => error instanceof ApiError
   ? [error.nativeCode, error.code].find(code => code !== undefined && CHARACTER_GONE.has(code)) : undefined;
+export const WORLD_AWAY = "If you need the world to go on, end your turn now instead of waiting: you're told when it's open again.";
+export const worldGone = (error: unknown) => WORLD_GONE.has(goneCode(error) ?? '');
 // The game's word for a script it ended for its player's Stop, which reaches the game before the plugin hears of it:
 // the code of its stream's end, or the message of a call it refused.
 const interrupted = (error: unknown) => error instanceof ApiError && (error.nativeCode === 'interrupted' || error.message === explain('interrupted'));
@@ -457,13 +459,15 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     let gone: string | undefined;
     // The game ended it for its player's Stop.
     let stoppedByPlayer = false;
-    const observe = (error: unknown) => { gone ??= goneCode(error); stoppedByPlayer ||= interrupted(error); };
+    // The world going outlasts the body's own end: only then is its agent told when the world is back.
+    const lose = (code: string | undefined) => { if (code !== undefined && (gone === undefined || WORLD_GONE.has(code))) gone = code; };
+    const observe = (error: unknown) => { lose(goneCode(error)); stoppedByPlayer ||= interrupted(error); };
     const observeAction = (state: Record<string, unknown>) => {
       const record = actions.find(action => action.id === state.id);
       if (!record) return;
       // A detail starts with its code, as in "character_dead: You died: ...".
       const code = typeof state.detail === 'string' ? state.detail.split(':')[0] : undefined;
-      if (code !== undefined && CHARACTER_GONE.has(code)) gone ??= code;
+      if (code !== undefined && CHARACTER_GONE.has(code)) lose(code);
       // An action is seen more than once; each break is counted once.
       // Frames can arrive out of order, so only a longer list has news.
       const counted = brokeCounts.get(record) ?? 0;
@@ -836,24 +840,20 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
   const acted = new Set<string>();
 
   // An agent is marked while a script of its is running. A mark left behind means the script was cut off: the world went
-  // away, or this plugin restarted. Once the world is connected again that agent is told, so it doesn't wait for a
-  // message that never comes; cut off more than ten minutes ago, it hears with whatever next starts its turn.
+  // away, or this plugin restarted. Once its character is back and its turn is over that agent is told, so it doesn't wait
+  // for a message that never comes; cut off more than ten minutes ago, it hears with whatever next starts its turn.
   const cutKey = (threadId: string) => `cut-off:${threadId}`;
   const cutOff = (threadId: string) => bb.storage.kv.set(cutKey(threadId), Date.now()).catch(() => undefined);
-  const back = new Set<string>();
-  async function worldBack(live: Session, rows: Agent[]) {
-    const connection = `${live.connectionId}:${live.worldSessionId}`;
-    if (back.has(connection)) return;
-    back.add(connection);
-    for (const agent of rows) {
-      if (!agent.threadId || !agent.minecraftAccess || agent.conversation !== 'active') continue;
-      const at = await bb.storage.kv.get<number>(cutKey(agent.threadId));
-      if (at == null) continue;
-      // Forgotten before it is sent: an unknown outcome must not tell it twice.
-      await bb.storage.kv.delete(cutKey(agent.threadId));
-      await (Date.now() - at < 600_000 ? agents.notice(agent, [WORLD_BACK], 'queue-if-active') : agents.quietNotice(agent, [WORLD_BACK]))
-        .catch(error => bb.log.warn(`Could not tell agent ${agent.agentId} the world is back: ${describe(error)}`));
-    }
+  const notCutOff = (threadId: string) => bb.storage.kv.delete(cutKey(threadId)).catch(() => undefined);
+  async function worldBack(agent: Agent) {
+    const { threadId } = agent;
+    if (!threadId || !agent.minecraftAccess || agent.conversation !== 'active' || agent.bodyState !== 'present') return;
+    for (const run of runs.values()) if (run.agent.threadId === threadId && !run.report) return;
+    const at = await bb.storage.kv.get<number>(cutKey(threadId));
+    if (at == null || working((await bb.sdk.threads.get({ threadId })).status)) return;
+    // Forgotten before it is sent: an unknown outcome must not tell it twice.
+    await bb.storage.kv.delete(cutKey(threadId));
+    await (Date.now() - at < 600_000 ? agents.notice(agent, [WORLD_BACK], 'queue-if-active') : agents.quietNotice(agent, [WORLD_BACK]));
   }
   // How the thread's last finished turn ended, as 'completed' or 'interrupted'.
   async function lastTurn(threadId: string) {
@@ -889,8 +889,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
         for (const key of idleScripts.keys()) if (key.startsWith(`${live.worldSessionId}:`)) current.add(key);
         continue;
       }
-      await worldBack(live, rows);
       for (const agent of rows) {
+        await worldBack(agent).catch(error => bb.log.warn(`Could not tell agent ${agent.agentId} the world is back: ${describe(error)}`));
         const key = `${live.worldSessionId}:${agent.agentId}`;
         const file = agent.minecraftAccess && agent.threadId && agent.conversation === 'active' ? String(agent.settings.idleScript ?? '') : '';
         let state = idleScripts.get(key);
@@ -1116,7 +1116,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     acted.add(ctx.threadId);
     void cutOff(ctx.threadId);
     run.done = runScript(run, key, live, ctx.threadId, source, imports, input.args ?? {}, deadlineMs, onOpen).then(report => {
-      if (!report.worldGone && !stopping.signal.aborted) void bb.storage.kv.delete(cutKey(ctx.threadId)).catch(() => undefined);
+      void (report.worldGone || stopping.signal.aborted ? cutOff : notCutOff)(ctx.threadId);
       run.report = report;
       run.context = undefined;
       // A call waiting on it reads the report before this looks again.
@@ -1198,6 +1198,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
 
   /** The player stopped this agent: so ends its script, and between turns turns off its idle script if that has the body. */
   async function stopped(threadId: string) {
+    void notCutOff(threadId);
     // One that has already ended unread is told with the agent's next message too, so the Stop doesn't wake it.
     for (const run of runs.values()) if (run.agent.threadId === threadId) {
       run.stopped = 'player';
@@ -1279,6 +1280,8 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const outcome = result && (({ pending: _, ...rest }) => rest)(result);
     const elapsedMs = Math.round(performance.now() - started);
     const logs = (failure ? (failure as { logs?: string[] }).logs : result?.logs) ?? [];
+    const gone = context?.gone ?? goneCode(failure);
+    const away = gone !== undefined && WORLD_GONE.has(gone);
     const body = {
       ...(run.file ? { script: run.file } : {}),
       scriptId: context?.scriptId, ...(failure ? { error: describe(failure) } : { result: outcome }),
@@ -1298,14 +1301,14 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
       ...idle,
       // A script that never asked the world for anything, as one with a syntax error, changed nothing in it.
       ...((failure as { requests?: number } | undefined)?.requests ? { outcome: 'Stopped. Completed mutations remain. Last observed action states may be stale; no automatic retry was attempted.' } : {}),
+      ...(away ? { next: WORLD_AWAY } : {}),
     };
     const said = `Your script${run.file ? ` ${run.file}` : ''} `
       + (failure ? `stopped (${describe(failure)})` : `returned ${JSON.stringify(result?.value ?? null)}`) + ` after ${duration(elapsedMs)}.`
       + (context?.broke.length ? ` Worn out, these broke and are gone: ${context.broke.join(', ')}.` : '')
       + (logs.length ? `\nIts last logs:\n${logs.slice(-10).join('\n')}` : '');
-    const gone = context?.gone ?? goneCode(failure);
     if (context?.stoppedByPlayer || interrupted(failure)) run.stopped ??= 'player';
-    return { body, failed: failure !== undefined, said, worldGone: gone !== undefined && WORLD_GONE.has(gone) };
+    return { body, failed: failure !== undefined, said, worldGone: away };
   }
   return Object.assign(execute, { idle, idleStatus, stopped, cutOff });
 }
