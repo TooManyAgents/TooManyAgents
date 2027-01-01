@@ -14,7 +14,7 @@ import static toomanyagents.JsonState.*;
  */
 public final class MouthpiecePlugin {
     /** The releases this mod works with. A later mod that needs a newer Mouthpiece raises this, and the update brings it. */
-    private static final String PACKAGE = "bb-plugin-mouthpiece", RELEASES = "^0.1.3";
+    private static final String PACKAGE = "bb-plugin-mouthpiece", RELEASES = "^0.1.4";
     // Long enough for a slow connection. BB goes on by itself after that, and Mouthpiece appears once it is there.
     private static final int SECONDS = 300;
     private static final org.slf4j.Logger LOG = com.mojang.logging.LogUtils.getLogger();
