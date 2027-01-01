@@ -26,12 +26,15 @@ export async function localHost(bb: BbPluginApi) {
 export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   const creating = new Map<string, Promise<string>>();
   // Each folder's extra folders, by its source. The game asks for the projects every five seconds, and BB lists these a folder at a time.
-  const extraFolders = new Map<string, { at: number; folders: { id: string; path: string }[] }>();
+  const extraFolders = new Map<string, { at: number; folders: Promise<{ id: string; path: string }[]> }>();
   async function extraFoldersOf(projectId: string, sourceId: string) {
     const known = extraFolders.get(sourceId);
     if (known && Date.now() - known.at < 30_000) return known.folders;
-    const folders = (await bb.sdk.projects.sources.experimental_folders.list({ projectId, sourceId })).map(({ id, path }) => ({ id, path }));
-    extraFolders.set(sourceId, { at: Date.now(), folders });
+    // Kept before it is answered, so that a change meanwhile drops it along with its old answer.
+    const folders = bb.sdk.projects.sources.experimental_folders.list({ projectId, sourceId }).then((list) => list.map(({ id, path }) => ({ id, path })));
+    const entry = { at: Date.now(), folders };
+    extraFolders.set(sourceId, entry);
+    folders.catch(() => { if (extraFolders.get(sourceId) === entry) extraFolders.delete(sourceId); });
     return folders;
   }
 

@@ -426,6 +426,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
     }
     return null;
   }
+  const readsAsRock = (block: Block) => ['stone', 'deepslate', 'netherrack', 'end_stone'].includes(block.name);
   const fluid = (cell: Vec3) => /water|lava/.test(bot.blockAt(cell)?.name ?? '');
 
   // Walk into reach of a block, digging toward it, a block at a time, when it is buried with nowhere to stand.
@@ -439,10 +440,16 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
           (error as Error).message += ` - it is ${above} blocks overhead`;
         if (!missedMove(error) || !/nowhere (near|(you know of )?to stand)/.test((error as Error).message) || dug >= 16) throw error;
         const wall = inTheWay(block);
-        if (!wall?.diggable || SIDES.some(([x, y, z]) => fluid(wall.position.offset(x, y, z)))) throw error;
+        const wet = (at: Vec3) => SIDES.some(([x, y, z]) => fluid(at.offset(x, y, z)));
+        if (!wall?.diggable || wet(wall.position)) throw error;
         // Told of the block that was asked for, not of one on the way to it.
         try { await bot.approach(wall); } catch (other) { throw missedMove(other) ? error : other; }
-        await dig(bot.blockAt(wall.position)!);
+        const there = bot.blockAt(wall.position);
+        if (!there || fluid(wall.position) || wet(wall.position)) throw error;
+        if (there.boundingBox !== 'block') continue;
+        // Someone may have put something else there meanwhile. Ore that read as rock from afar is no change.
+        if (there.name !== wall.name && !(readsAsRock(wall) && bot.game.gameMode !== 'creative')) throw error;
+        await dig(there);
       }
     }
   }
@@ -471,7 +478,7 @@ export function installPorcelain(bot: Bot, transferStack: ReturnType<typeof inst
         try {
           if (hasDroppedItem(target)) { missed.push(...(await collect(target)).missed); continue; }
           // Ground not yet reached reads as rock, and shows what it is a few ticks after it is reached; that may not be what was asked for.
-          const rock = ['stone', 'deepslate', 'netherrack', 'end_stone'].includes(target.name);
+          const rock = readsAsRock(target);
           // A block that isn't what was asked for any more is missed, saying what it is now, unless this call dug it on the way.
           const changed = () => {
             const now = bot.blockAt(target.position);

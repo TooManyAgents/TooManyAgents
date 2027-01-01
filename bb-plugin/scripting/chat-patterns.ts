@@ -70,5 +70,5 @@ export function installChatPatterns(bot: Bot, emit: (event: string, ...args: unk
     for (const event of emissions) emit(...event);
     for (const waiter of [...waiters]) waiter(message);
   }
-  return { dispatchMessage, methods };
+  return { dispatchMessage, methods, awaiting: () => waiters.size > 0 };
 }

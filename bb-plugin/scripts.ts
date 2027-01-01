@@ -1116,7 +1116,7 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     acted.add(ctx.threadId);
     void cutOff(ctx.threadId);
     run.done = runScript(run, key, live, ctx.threadId, source, imports, input.args ?? {}, deadlineMs, onOpen).then(report => {
-      void (report.worldGone || stopping.signal.aborted ? cutOff : notCutOff)(ctx.threadId);
+      void (run.stopped !== 'player' && (report.worldGone || stopping.signal.aborted) ? cutOff : notCutOff)(ctx.threadId);
       run.report = report;
       run.context = undefined;
       // A call waiting on it reads the report before this looks again.
@@ -1284,10 +1284,12 @@ export function minecraftScripts(bb: BbPluginApi, worlds: MinecraftWorlds, agent
     const away = gone !== undefined && WORLD_GONE.has(gone);
     const error = failure ? describe(failure) : '';
     // Recent actions that didn't work and that nothing else here tells of: a missed swing still completes, and a script can catch a failure.
+    // One the script itself stopped, as give does its walk, did.
     const unsuccessful = [...new Set((context?.actions ?? [])
       .filter(action => action.lastObserved !== 'completed' || (action.type === 'attack' && action.detail !== 'hit'))
+      .filter(action => action.detail !== 'movement_stopped' && action.detail !== 'cancelled')
       .filter(action => !action.detail || !error.includes(String(action.detail)))
-      .map(action => `${action.type} ${action.detail ?? action.lastObserved}`))].slice(-5);
+      .map(action => `${action.type} ${action.detail ?? (action.lastObserved === 'running' ? 'was still going, so check whether it happened' : action.lastObserved)}`))].slice(-5);
     const body = {
       ...(run.file ? { script: run.file } : {}),
       scriptId: context?.scriptId, ...(failure ? { error } : { result: outcome }),

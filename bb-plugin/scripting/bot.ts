@@ -128,7 +128,7 @@ export function createBot(initial: InitialFrame) {
     for (const wait of tickWaits) wake = Math.min(wake, wait.tick);
     const everyTick = stateWaits.size > 0 || wake - now <= 2
       || ['physicsTick', 'move', 'entityMoved'].some(name => events.listenerCount(name) > 0);
-    return { wakeTick: everyTick ? 0 : wake === Infinity ? -1 : wake, listening: events.eventNames().length > 0 };
+    return { wakeTick: everyTick ? 0 : wake === Infinity ? -1 : wake, listening: events.eventNames().length > 0 || awaitingMessage() };
   }
   const { attributesByName, biomesByName, blockLoot, blocksByName, effects, effectsByName, enchantmentsByName,
     entitiesByName, entityLoot, foodsByName, items, itemsByName, particles } = registry;
@@ -565,7 +565,7 @@ export function createBot(initial: InitialFrame) {
         throw new Error('Your character or the world session changed');
     },
   });
-  const { dispatchMessage, methods: patternMethods } = installChatPatterns(bot, emit);
+  const { dispatchMessage, methods: patternMethods, awaiting: awaitingMessage } = installChatPatterns(bot, emit);
   update(initial);
   const actions = installActions(bot, { request, action, digTime, waitForActionState, snapshot: () => snapshot,
     enqueueControl: inventory.enqueueControl, drainControls: inventory.drainControls,
