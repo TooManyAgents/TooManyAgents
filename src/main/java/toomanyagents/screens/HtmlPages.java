@@ -44,6 +44,7 @@ final class HtmlPages {
 
     /** A page address, whose path this computer can also represent: any other is a page that can't be shown. */
     static boolean location(String url) {
+        if (!Screen.builtin(url)) return false;
         try {
             var uri = URI.create(url);
             return Builtin.SCHEME.equalsIgnoreCase(uri.getScheme()) && HOST.equalsIgnoreCase(uri.getRawAuthority())

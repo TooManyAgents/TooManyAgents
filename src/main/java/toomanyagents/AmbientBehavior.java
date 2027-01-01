@@ -17,7 +17,10 @@ final class AmbientBehavior {
     private String running = "";
     private int lastTick = -2, wait, walking, returning;
     private Vec3 home;
-    private int replan;
+    // Ticks until the way to a threat, and away from one, is planned again.
+    private int replan, replanFlight;
+    // Whether the last look for somewhere to run found nowhere.
+    private boolean cornered;
     boolean failed;
     // A flyer following its player: the flight under way, and how long it waits after finding no way.
     private final Flight flight;
@@ -86,7 +89,7 @@ final class AmbientBehavior {
         // A waiting script is left where it is until the creature is on top of it or has hurt it, and given its body back
         // once clear of it, rather than run on from everything that notices it.
         if (closeOnly && threat.distanceToSqr(mob) > (reacting ? 10 * 10 : 6 * 6) && mob.tickCount - mob.getLastHurtByMobTimestamp() > 100) return stopReacting();
-        if (!reacting) { reacting = true; armed = false; }
+        if (!reacting) { reacting = true; armed = false; replan = replanFlight = 0; }
         foe = threat;
         reactedAt = mob.tickCount;
         // The behavior starts over once the threat is gone.
@@ -290,8 +293,9 @@ final class AmbientBehavior {
     /** Sprints to somewhere farther from the threat, planning again as both move. False when there is nowhere to run. */
     private boolean runFrom(LivingEntity threat) {
         var navigation = mob.getNavigation();
-        if (--replan <= 0 || navigation.isDone()) {
-            replan = 10;
+        if (--replanFlight <= 0 || navigation.isDone() && !cornered) {
+            replanFlight = 10;
+            cornered = true;
             var away = mob.position().subtract(threat.position()).multiply(1, 0, 1);
             away = away.lengthSqr() < 1e-4 ? new Vec3(1, 0, 0) : away.normalize();
             double from = Math.sqrt(threat.distanceToSqr(mob));
@@ -300,10 +304,10 @@ final class AmbientBehavior {
                 var path = spot == null ? null : navigation.createPath(spot, 1);
                 var end = path == null ? null : path.getEndNode();
                 // A route that stops short still helps, as long as it ends farther from the threat than here.
-                if (end != null && Math.sqrt(threat.distanceToSqr(end.x + 0.5, end.y, end.z + 0.5)) > from + 3 && navigation.moveTo(path, 1.0)) break;
+                if (end != null && Math.sqrt(threat.distanceToSqr(end.x + 0.5, end.y, end.z + 0.5)) > from + 3 && navigation.moveTo(path, 1.0)) { cornered = false; break; }
             }
-            if (navigation.isDone()) return false;
         }
+        if (cornered) return false;
         GameAccess.steer(mob, Gait.SPRINT);
         return true;
     }
@@ -319,7 +323,9 @@ final class AmbientBehavior {
             catch (RuntimeException busy) { }
             return;
         }
-        if (--replan <= 0 || mob.getNavigation().isDone()) { replan = 10; mob.getNavigation().moveTo(threat, 1.0); }
+        // A path that fell short of it waits before being planned again, as no better one is likely yet.
+        var path = mob.getNavigation().getPath();
+        if (--replan <= 0 || path != null && path.isDone() && path.canReach()) { replan = 10; mob.getNavigation().moveTo(threat, 1.0); }
         GameAccess.steer(mob, Gait.travel(mob));
     }
 
@@ -430,7 +436,8 @@ final class AmbientBehavior {
         wait = 20;
         var spot = randomSpot(box);
         if (spot == null) return;
-        var path = navigation.createPath(spot, 0);
+        // A spot much farther on foot than it is away isn't worth searching all around for.
+        var path = navigation.createPath(spot, 0, (int) Math.sqrt(spot.distSqr(mob.blockPosition())) + 6);
         if (path != null && path.canReach() && GameAccess.staysInside(path, box) && navigation.moveTo(path, 1.0)) walking = 200;
     }
 

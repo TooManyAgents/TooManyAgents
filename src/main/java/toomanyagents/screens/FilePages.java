@@ -83,6 +83,7 @@ final class FilePages {
     }
 
     static boolean location(String url) {
+        if (!Screen.builtin(url)) return false;
         try { var uri = URI.create(url); return "tma".equalsIgnoreCase(uri.getScheme()) && "files".equalsIgnoreCase(uri.getHost()) && !uri.getPath().startsWith("/_app/") && !uri.getPath().startsWith("/_api/"); }
         catch (IllegalArgumentException | NullPointerException ignored) { return false; }
     }

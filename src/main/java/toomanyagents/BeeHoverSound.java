@@ -29,10 +29,10 @@ final class BeeHoverSound extends AbstractTickableSoundInstance {
         // As BeeSoundInstance sets the bee's own volume.
         float speed = (float) bee.getDeltaMovement().horizontalDistance();
         float own = speed < 0.01F ? 0 : 1.2F * Math.min(speed, 0.5F);
-        // Only a body has no AI.
-        volume = bee.isNoAi() && !bee.onGround() ? Math.max(0, HUM - own) : 0;
+        volume = !bee.onGround() ? Math.max(0, HUM - own) : 0;
     }
 
     @Override public boolean canStartSilent() { return true; }
-    @Override public boolean canPlaySound() { return !bee.isSilent(); }
+    /** Only a body has no AI. Asked before the sound starts, so other bees take none of the game's sound channels. */
+    @Override public boolean canPlaySound() { return bee.isNoAi() && !bee.isSilent(); }
 }

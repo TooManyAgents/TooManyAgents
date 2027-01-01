@@ -1217,7 +1217,10 @@ public final class AgentChatScreen extends PlainInputScreen {
         String provider = AgentModels.text(state, "providerId");
         return provider.isBlank() ? catalogProvider : provider;
     }
-    String mob() { return AgentModels.text(draft() ? creationSettings : AgentModels.settings(state), "mob"); }
+    String mob() {
+        var settings = draft() ? creationSettings : AgentModels.object(state, "settings");
+        return AgentModels.text(draft() || settings.has("mob") ? settings : state, "mob");
+    }
 
     private Composer.Behaviors behaviors() {
         if (behaviors == null) {
@@ -2434,6 +2437,8 @@ public final class AgentChatScreen extends PlainInputScreen {
         lines.add(new Line(Component.empty().getVisualOrderText(),0,0));
     }
 
+    // The reply that reading the chat marks as read, set as the transcript is laid out.
+    private String lastReply="";
     private String lastReplyId() {
         String id="";
         for(var value:AgentModels.array(transcript,"rows")) {
@@ -2480,7 +2485,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         if(AgentModels.text(row,"role").equals("user") && ChatTimeline.fromGame(AgentModels.text(row,"text"))) { gameNote(row,inset); return; }
         if(AgentModels.text(row,"role").equals("user")) { userMessage(row); messageSpans.add(new MessageSpan(first,lines.size(),seq)); return; }
         // Collapsed activity and off-page replies are never marked as read.
-        long reply=inset==0 && AgentModels.text(row,"id").equals(lastReplyId())
+        long reply=inset==0 && AgentModels.text(row,"id").equals(lastReply)
             && !(row.has("truncated")&&row.get("truncated").getAsBoolean())?number(state,"latestAttentionAt"):0;
         String text=AgentModels.text(row,"text");
         markdown(text,0xEEEEEE,reply,inset,contentWidth-24-inset);
@@ -2743,6 +2748,7 @@ public final class AgentChatScreen extends PlainInputScreen {
         rows.addAll(earlier);
         rows.addAll(AgentModels.array(transcript, "rows"));
         doneReplies = doneReplies(rows);
+        lastReply = lastReplyId();
         rows.asList().removeIf(row -> doneReplies.contains(AgentModels.text(row.getAsJsonObject(), "id")));
         timelineRows(rows,false,working(),0,false);
         if (leaving != null && leaving.row() != null) conversationRow(leaving.row(), 0);
@@ -3368,12 +3374,14 @@ public final class AgentChatScreen extends PlainInputScreen {
     }
 
     private static void contextRing(GuiGraphicsExtractor graphics, int x, int y, double fraction, int used, int rest) {
-        for (int py = 0; py < CONTEXT_RING.length; py++) for (int px = 0; px < CONTEXT_RING.length; px++) {
-            if (CONTEXT_RING[py].charAt(px) != '#') continue;
-            double angle = Math.atan2(px - 3.5, 3.5 - py);
-            if (angle < 0) angle += Math.PI * 2;
-            graphics.fill(x + px, y + py, x + px + 1, y + py + 1, angle < fraction * Math.PI * 2 ? used : rest);
-        }
+        Draw.shape(graphics, shape -> {
+            for (int py = 0; py < CONTEXT_RING.length; py++) for (int px = 0; px < CONTEXT_RING.length; px++) {
+                if (CONTEXT_RING[py].charAt(px) != '#') continue;
+                double angle = Math.atan2(px - 3.5, 3.5 - py);
+                if (angle < 0) angle += Math.PI * 2;
+                shape.fill(x + px, y + py, x + px + 1, y + py + 1, angle < fraction * Math.PI * 2 ? used : rest);
+            }
+        });
     }
 
 

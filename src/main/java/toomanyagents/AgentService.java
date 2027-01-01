@@ -67,6 +67,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     // The agent lists and nametags as last built, or null to build them when next read: once a client tick and after each saved change,
     // rather than copying every agent's BB view for each of the panels that read them every tick.
     private JsonArray listed, worldListed;
+    // What projects() gives, and the world info it was built from.
+    private JsonObject projects, projectsFrom;
     private Map<UUID, NameTag> tagged;
 
     /** Where an agent's body is. Present and lost bodies belong in the world; a stored one is kept in the world's data while archived. */
@@ -398,7 +400,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     private synchronized CompletableFuture<Void> save() {
         // A screen rebuilt once a change completes reads the lists as they are now.
-        listed=null; worldListed=null; tagged=null;
+        listed=null; worldListed=null; tagged=null; projects=null;
         if(records==null) return CompletableFuture.completedFuture(null);
         var rows=new JsonArray();
         for(var agent:agents.values()) {
@@ -436,7 +438,7 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
         });
     }
     private void projectRows(JsonArray rows) {
-        projectRows=rows;
+        projectRows=rows; projects=null;
         var labels = new HashMap<String, ProjectLabel>();
         for (var item : rows) {
             var row = item.getAsJsonObject();
@@ -586,8 +588,8 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
             || !Set.of("idle","error").contains(text(view,"status"))) return 0;
         return JsonState.time(view,"observedAt");
     }
-    /** Client thread, each tick: the agent lists and nametags are built afresh when next read. */
-    synchronized void tick() { listed=null; worldListed=null; tagged=null; }
+    /** Client thread, each tick: the agent lists, nametags and projects are built afresh when next read. */
+    synchronized void tick() { listed=null; worldListed=null; tagged=null; projects=null; }
     @Override public synchronized JsonArray list() {
         if(listed==null) { listed=new JsonArray(); if(currentSession(loadedSession)) for(var agent:agents.values()) if(!agent.deleted()) listed.add(snapshot(agent.id)); }
         return listed;
@@ -771,7 +773,11 @@ final class AgentService implements AgentUiAccess, AutoCloseable {
     }
     @Override public CompletableFuture<JsonObject> blockAction(JsonObject request) { return game.get().blockUi(request.deepCopy(),worldSession.get()); }
 
-    @Override public synchronized JsonObject projects() { return object("projects",projectRows,"world",worldView()); }
+    @Override public synchronized JsonObject projects() {
+        var info=TooManyAgentsClient.worldInfo();
+        if(projects==null || projectsFrom!=info) { projects=object("projects",projectRows,"world",worldView()); projectsFrom=info; }
+        return projects;
+    }
     @Override public CompletableFuture<JsonObject> projectCommand(JsonObject request) { return guarded(() -> {
         String operation=text(request,"operation");
         if(operation.equals("world-remove-unowned")) return game.get().worldCommand(request.deepCopy(),worldSession.get());

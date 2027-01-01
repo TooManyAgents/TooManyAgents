@@ -22,8 +22,18 @@ final class JsonState {
     static boolean flag(JsonObject row,String key) { return row.get(key) instanceof JsonPrimitive value && value.getAsBoolean(); }
     static JsonObject object(Object... pairs) {
         var result=new JsonObject();
-        for(int i=0;i<pairs.length;i+=2) result.add((String)pairs[i],nonFinite(pairs[i+1])?JsonNull.INSTANCE:JSON.toJsonTree(pairs[i+1]));
+        for(int i=0;i<pairs.length;i+=2) result.add((String)pairs[i],json(pairs[i+1]));
         return result;
+    }
+    private static JsonElement json(Object value) {
+        return switch(value) {
+            case null -> JsonNull.INSTANCE;
+            case String text -> new JsonPrimitive(text);
+            case Boolean flag -> new JsonPrimitive(flag);
+            case Number number -> nonFinite(number)?JsonNull.INSTANCE:new JsonPrimitive(number);
+            // A JsonElement too, which copies it.
+            default -> JSON.toJsonTree(value);
+        };
     }
     /** Compact JSON for BB, whose JSON.parse rejects NaN and Infinity: any left in the tree go as null. */
     static void wire(JsonElement value,Writer out) {

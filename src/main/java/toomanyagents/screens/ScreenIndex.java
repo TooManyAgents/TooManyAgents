@@ -325,6 +325,7 @@ final class ScreenIndex extends SavedTag {
 
     /** Drops leases whose time is up. */
     void expire(MinecraftServer server) {
+        if (uses.isEmpty() && leases.isEmpty()) return;
         long now = System.currentTimeMillis();
         uses.values().forEach(owners -> {
             owners.forEach((thread, use) -> { if (activeThreads.contains(thread)) use.until = now + Lease.AFTER_MILLIS; });

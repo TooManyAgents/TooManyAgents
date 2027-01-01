@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.IntUnaryOperator;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -204,7 +205,7 @@ public final class AgentAvatars {
     /** A "+N" cell standing in for folded faces. */
     private static void more(GuiGraphicsExtractor graphics, int y, int count) {
         var font = Minecraft.getInstance().font;
-        outline(graphics, EDGE, y, 0x66FFFFFF);
+        Draw.shape(graphics, shape -> outline(shape, EDGE, y, 0x66FFFFFF));
         String more = "+" + count;
         graphics.text(font, more, EDGE + (CELL - font.width(more)) / 2 + 1, y + 5, 0xFFDDDDDD, true);
     }
@@ -251,22 +252,31 @@ public final class AgentAvatars {
         return (AgentModels.flag(agent, "idleRunning") || AgentModels.flag(agent, "scriptRunning")) && !activity.equals("working") && !activity.equals("wants_you") ? "scripted" : activity;
     }
 
-    /** A pixel drawn at an offset from a mark's corner, with its alpha. */
-    interface Shade { void at(int x, int y, int alpha); }
+    /** A rectangle at an offset from a mark's corner, with its alpha. */
+    interface Shade { void at(int x0, int y0, int x1, int y1, int alpha); }
 
     /** The script mark, seven pixels square: the face's breathing border in miniature. */
-    static void scriptMark(long now, Shade pixel) {
+    static void scriptMark(long now, Shade out) {
         int alpha = breath(now);
-        for (int i = 0; i < 24; i++) { int[] point = perimeter(i, 6); pixel.at(point[0], point[1], alpha); }
+        ring(6, i -> alpha, out);
     }
 
     /** The working mark, the same square: the face's circling border in miniature. */
-    static void workingMark(long now, Shade pixel) {
+    static void workingMark(long now, Shade out) {
         int head = (int) (now / 80 % 24);
-        for (int i = 0; i < 24; i++) {
+        ring(6, i -> {
             int behind = Math.floorMod(head - i, 24);
-            int[] point = perimeter(i, 6);
-            pixel.at(point[0], point[1], behind < 10 ? 255 - behind * 14 : 110);
+            return behind < 10 ? 255 - behind * 14 : 110;
+        }, out);
+    }
+
+    /** A one-pixel border, side + 1 pixels across, whose alpha goes by the place clockwise from the top left. Pixels alike in a row are one rectangle. */
+    private static void ring(int side, IntUnaryOperator alpha, Shade out) {
+        for (int i = 0; i < 4 * side; ) {
+            int first = i, shade = alpha.applyAsInt(i);
+            do i++; while (i % side != 0 && alpha.applyAsInt(i) == shade);
+            int[] from = perimeter(first, side), to = perimeter(i - 1, side);
+            out.at(Math.min(from[0], to[0]), Math.min(from[1], to[1]), Math.max(from[0], to[0]) + 1, Math.max(from[1], to[1]) + 1, shade);
         }
     }
 
@@ -276,37 +286,34 @@ public final class AgentAvatars {
     /** One face as the strip draws it; the sidebar draws its faces with this too, so they line up exactly. */
     static void face(GuiGraphicsExtractor graphics, JsonObject agent, String activity, int color, int x, int y, long now) {
         int rgb = color & 0xFFFFFF;
-        // The border pixel by pixel, drawn together rather than a draw each.
-        Draw.managed(graphics, () -> border(graphics, activity, rgb, x, y, now));
+        Draw.shape(graphics, shape -> border(shape, activity, rgb, x, y, now));
         AgentPortraits.render(graphics, agent, x + 1, y + 1, CELL - 2);
-        Draw.managed(graphics, () -> vitals(graphics, AgentModels.object(agent, "vitals"), x, y));
+        Draw.shape(graphics, shape -> vitals(shape, AgentModels.object(agent, "vitals"), x, y));
     }
 
     /** A face's border in the project's color: circling while it works, breathing while a script runs. */
-    private static void border(GuiGraphicsExtractor graphics, String activity, int rgb, int x, int y, long now) {
+    private static void border(Draw.Rects shape, String activity, int rgb, int x, int y, long now) {
         if (activity.equals("working")) {
             int head = (int) (now / 40 % PERIMETER);
-            for (int i = 0; i < PERIMETER; i++) {
+            ring(CELL - 1, i -> {
                 int behind = Math.floorMod(head - i, PERIMETER);
-                int alpha = behind < 10 ? 255 - behind * 20 : 64;
-                int[] point = perimeter(i, CELL - 1);
-                graphics.fill(x + point[0], y + point[1], x + point[0] + 1, y + point[1] + 1, alpha << 24 | rgb);
-            }
+                return behind < 10 ? 255 - behind * 20 : 64;
+            }, (x0, y0, x1, y1, alpha) -> shape.fill(x + x0, y + y0, x + x1, y + y1, alpha << 24 | rgb));
         } else if (activity.equals("scripted")) {
-            outline(graphics, x, y, breath(now) << 24 | rgb);
+            outline(shape, x, y, breath(now) << 24 | rgb);
         } else {
-            outline(graphics, x, y, 0xFF000000 | rgb);
+            outline(shape, x, y, 0xFF000000 | rgb);
         }
     }
 
     /** A mortal body's food as the face's bottom edge, with its health just above. */
-    private static void vitals(GuiGraphicsExtractor graphics, JsonObject vitals, int x, int y) {
+    private static void vitals(Draw.Rects shape, JsonObject vitals, int x, int y) {
         if (!vitals.has("health")) return;
         float health = vitals.get("health").getAsFloat() / Math.max(1, vitals.get("maxHealth").getAsFloat());
         float food = vitals.get("food").getAsFloat() / 20;
-        graphics.fill(x, y + CELL - 2, x + CELL, y + CELL, 0xFF1A1A1A);
-        graphics.fill(x, y + CELL - 2, x + Math.round(CELL * Math.clamp(health, 0, 1)), y + CELL - 1, 0xFFE0413A);
-        graphics.fill(x, y + CELL - 1, x + Math.round(CELL * Math.clamp(food, 0, 1)), y + CELL, 0xFFD39B4A);
+        shape.fill(x, y + CELL - 2, x + CELL, y + CELL, 0xFF1A1A1A);
+        shape.fill(x, y + CELL - 2, x + Math.round(CELL * Math.clamp(health, 0, 1)), y + CELL - 1, 0xFFE0413A);
+        shape.fill(x, y + CELL - 1, x + Math.round(CELL * Math.clamp(food, 0, 1)), y + CELL, 0xFFD39B4A);
     }
 
     /** Two darker cells behind a face, standing for the child threads folded under it. */
@@ -314,7 +321,8 @@ public final class AgentAvatars {
         int dim = 0xFF000000 | (color >> 17 & 0x7F) << 16 | (color >> 9 & 0x7F) << 8 | (color >> 1 & 0x7F);
         for (int offset = 4; offset > 0; offset -= 2) {
             graphics.fill(x + offset, y + offset, x + offset + CELL, y + offset + CELL, 0xFF1A1A1A);
-            outline(graphics, x + offset, y + offset, dim);
+            int at = offset;
+            Draw.shape(graphics, shape -> outline(shape, x + at, y + at, dim));
         }
     }
 
@@ -326,10 +334,10 @@ public final class AgentAvatars {
         return new int[] {0, side - (i - 3 * side)};
     }
 
-    private static void outline(GuiGraphicsExtractor graphics, int x, int y, int color) {
-        graphics.fill(x, y, x + CELL, y + 1, color);
-        graphics.fill(x, y + CELL - 1, x + CELL, y + CELL, color);
-        graphics.fill(x, y + 1, x + 1, y + CELL - 1, color);
-        graphics.fill(x + CELL - 1, y + 1, x + CELL, y + CELL - 1, color);
+    private static void outline(Draw.Rects shape, int x, int y, int color) {
+        shape.fill(x, y, x + CELL, y + 1, color);
+        shape.fill(x, y + CELL - 1, x + CELL, y + CELL, color);
+        shape.fill(x, y + 1, x + 1, y + CELL - 1, color);
+        shape.fill(x + CELL - 1, y + 1, x + CELL, y + CELL - 1, color);
     }
 }

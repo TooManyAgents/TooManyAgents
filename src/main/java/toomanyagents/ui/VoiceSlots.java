@@ -231,10 +231,10 @@ public final class VoiceSlots {
 
     /** A red stroke from the top left, size pixels each way. */
     private static void slash(GuiGraphicsExtractor graphics, int x, int y, int size) {
-        Draw.managed(graphics, () -> {
+        Draw.shape(graphics, shape -> {
             for (int i = 0; i < size; i++) {
-                graphics.fill(x + i + 2, y + i, x + i + 3, y + i + 1, 0xFF1A1A1A);
-                graphics.fill(x + i, y + i, x + i + 2, y + i + 1, RED);
+                shape.fill(x + i + 2, y + i, x + i + 3, y + i + 1, 0xFF1A1A1A);
+                shape.fill(x + i, y + i, x + i + 2, y + i + 1, RED);
             }
         });
     }

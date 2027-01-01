@@ -6,6 +6,12 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.resources.Identifier;
 import org.joml.Quaternionf;
+//? if >=1.21.6 {
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.render.TextureSetup;
+import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
+//?}
 //? if >=26.4 {
 import net.minecraft.client.gui.GuiPipeline;
 //?} else if >=1.21.6 {
@@ -129,13 +135,63 @@ public final class Draw {
     /** The worktree mark: a branch splitting off, nine pixels square at scale 1. */
     static void worktree(GuiGraphicsExtractor graphics, float x, float y, float scale, int color) { pattern(graphics, WORKTREE, x, y, scale, color); }
 
-    /** Runs draws as one batch, where the GUI doesn't already batch them. */
-    static void managed(GuiGraphicsExtractor g, Runnable draws) {
+    /** Takes rectangles as the GUI's own fill does. */
+    interface Rects { void fill(int x0, int y0, int x1, int y1, int color); }
+
+    /**
+     * Draws a shape made of many rectangles as one. Newer Minecraft versions compare each thing drawn with all that is
+     * on screen so far, so a few icons made of pixels cost more than the rest of a screen.
+     */
+    static void shape(GuiGraphicsExtractor g, java.util.function.Consumer<Rects> draws) {
         //? if >=1.21.6 {
-        draws.run();
+        var shape = new Shape(new org.joml.Matrix3x2f(g.pose()), g.peekScissorStack());
+        draws.accept(shape);
+        if (shape.size > 0) g.submitGuiElementRenderState(shape);
         //?} else
-        //g.drawManaged(draws);
+        //g.drawManaged(() -> draws.accept(g::fill));
     }
+
+    //? if >=1.21.6 {
+    private static final class Shape implements GuiElementRenderState, Rects {
+        private final org.joml.Matrix3x2f pose;
+        private final ScreenRectangle scissor;
+        // Five numbers a rectangle, as fill takes them.
+        private int[] rects = new int[5 * 32];
+        private int size, left = Integer.MAX_VALUE, top = Integer.MAX_VALUE, right = Integer.MIN_VALUE, bottom = Integer.MIN_VALUE;
+
+        Shape(org.joml.Matrix3x2f pose, ScreenRectangle scissor) {
+            this.pose = pose;
+            this.scissor = scissor;
+        }
+
+        @Override public void fill(int x0, int y0, int x1, int y1, int color) {
+            if (size == rects.length) rects = java.util.Arrays.copyOf(rects, size * 2);
+            rects[size++] = x0; rects[size++] = y0; rects[size++] = x1; rects[size++] = y1; rects[size++] = color;
+            left = Math.min(left, x0); top = Math.min(top, y0); right = Math.max(right, x1); bottom = Math.max(bottom, y1);
+        }
+
+        @Override public void buildVertices(VertexConsumer out) {
+            for (int i = 0; i < size; i += 5) {
+                int x0 = rects[i], y0 = rects[i + 1], x1 = rects[i + 2], y1 = rects[i + 3], color = rects[i + 4];
+                out.addVertexWith2DPose(pose, x0, y0).setColor(color);
+                out.addVertexWith2DPose(pose, x0, y1).setColor(color);
+                out.addVertexWith2DPose(pose, x1, y1).setColor(color);
+                out.addVertexWith2DPose(pose, x1, y0).setColor(color);
+            }
+        }
+
+        @Override public ScreenRectangle bounds() {
+            var whole = new ScreenRectangle(left, top, right - left, bottom - top).transformMaxBounds(pose);
+            return scissor == null ? whole : scissor.intersection(whole);
+        }
+
+        @Override public /*? if >=26.4 {*/GuiPipeline/*?} else {*//*com.mojang.blaze3d.pipeline.RenderPipeline*//*?}*/ pipeline() {
+            return /*? if >=26.4 {*/GuiPipeline.DEFAULT/*?} else {*//*RenderPipelines.GUI*//*?}*/;
+        }
+        @Override public TextureSetup textureSetup() { return TextureSetup.noTexture(); }
+        @Override public ScreenRectangle scissorArea() { return scissor; }
+    }
+    //?}
 
     /** Draws what is batched so far, so later draws land on top of it, where the GUI doesn't already order them. */
     static void flush(GuiGraphicsExtractor g) {
@@ -145,18 +201,18 @@ public final class Draw {
 
     /** A pixel icon from rows of '#', each pixel scale units square. Each run of pixels across a row is one rectangle. */
     static void pattern(GuiGraphicsExtractor graphics, String[] rows, float x, float y, float scale, int color) {
-        managed(graphics, () -> {
-            graphics.pose().pushMatrix();
-            translate(graphics, x, y);
-            scale(graphics, scale);
+        graphics.pose().pushMatrix();
+        translate(graphics, x, y);
+        scale(graphics, scale);
+        shape(graphics, shape -> {
             for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++) {
                 if (rows[row].charAt(col) != '#') continue;
                 int start = col;
                 while (col + 1 < rows[row].length() && rows[row].charAt(col + 1) == '#') col++;
-                graphics.fill(start, row, col + 1, row + 1, color);
+                shape.fill(start, row, col + 1, row + 1, color);
             }
-            graphics.pose().popMatrix();
         });
+        graphics.pose().popMatrix();
     }
 
     static int background() { return Minecraft.getInstance().options.getBackgroundColor(0.25F); }

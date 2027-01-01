@@ -442,13 +442,13 @@ public final class AgentNameTags {
             int rgb = layout.color();
             long now = System.currentTimeMillis();
             switch (layout.mark()) {
-                case WORKING -> AgentAvatars.workingMark(now, (px, py, alpha) -> out.mark(mark, px, py, px + 1, py + 1, alpha << 24 | rgb));
+                case WORKING -> AgentAvatars.workingMark(now, (x0, y0, x1, y1, alpha) -> out.mark(mark, x0, y0, x1, y1, alpha << 24 | rgb));
                 case UNREAD -> {
                     // The strip's dot, four pixels square with its corners cut, in the middle of the square.
                     out.mark(mark, 2.5F, 1.5F, 4.5F, 5.5F, WHITE);
                     out.mark(mark, 1.5F, 2.5F, 5.5F, 4.5F, WHITE);
                 }
-                case SCRIPTED -> AgentAvatars.scriptMark(now, (px, py, alpha) -> out.mark(mark, px, py, px + 1, py + 1, alpha << 24 | rgb));
+                case SCRIPTED -> AgentAvatars.scriptMark(now, (x0, y0, x1, y1, alpha) -> out.mark(mark, x0, y0, x1, y1, alpha << 24 | rgb));
                 default -> {}
             }
         }

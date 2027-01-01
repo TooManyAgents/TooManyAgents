@@ -31,9 +31,9 @@ abstract class AgentVillageDefenceMixin {
 
     @Inject(method = "canUse", at = @At("RETURN"), cancellable = true)
     private void orAgent(CallbackInfoReturnable<Boolean> callback) {
-        if (callback.getReturnValue()) return;
-        var box = golem.getBoundingBox().inflate(10, 8, 10);
         var level = (ServerLevel) golem.level();
+        if (callback.getReturnValue() || AgentPresence.standIns(level).isEmpty()) return;
+        var box = golem.getBoundingBox().inflate(10, 8, 10);
         var villagers = level.getNearbyEntities(Villager.class, attackTargeting, golem, box);
         if (villagers.isEmpty()) return;
         for (var agent : AgentPresence.standIns(level)) {

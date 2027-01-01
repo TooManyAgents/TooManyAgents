@@ -18,6 +18,7 @@ final class TerminalPages {
     private TerminalPages() {}
 
     static boolean location(String value) {
+        if (!Screen.builtin(value)) return false;
         try { return !id(value).isEmpty(); }
         catch (RuntimeException invalid) { return false; }
     }

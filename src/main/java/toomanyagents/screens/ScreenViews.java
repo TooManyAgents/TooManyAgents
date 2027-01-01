@@ -106,8 +106,22 @@ public final class ScreenViews {
         view.sync(view.entry.screen());
         // An idle screen, or one showing the native file picker, needs no browser, so it never starts Chromium.
         if (view.owned && !view.url.isBlank() && !FilePages.picker(view.url)) Chromium.start();
-        view.lastSeen = System.nanoTime();
+        if (inSight(screen, view)) view.lastSeen = System.nanoTime();
         return view;
+    }
+
+    /** Whether the player can see a screen's page. Shader packs also draw what is behind the camera, for its shadow. */
+    private static boolean inSight(ScreenEntity screen, ScreenView view) {
+        var mc = Minecraft.getInstance();
+        //? if >=26.3 {
+        var camera = mc.gameRenderer.mainCamera();
+        var eye = camera.position();
+        var frustum = camera.getCullFrustum();
+        //?} else {
+        /*var eye = mc.gameRenderer.getMainCamera().getPosition();
+        var frustum = mc.levelRenderer.getFrustum();
+        *///?}
+        return eye.subtract(view.topLeft).dot(view.normal) > 0 && frustum.isVisible(screen.getBoundingBox());
     }
 
     /** A screen as its entity has it: id, name and owner, with no page. */

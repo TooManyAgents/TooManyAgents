@@ -23,8 +23,8 @@ final class MicrophoneMeter {
         if (level <= 0) return;
         int inside = width - 2, reach = Math.min(inside, 3 + Math.round(level * (width - 8)));
         boolean heard = VoiceAudio.get().speaking();
-        Draw.managed(g, () -> {
-            for (int i = 0; i < reach; i++) g.fill(x + 1 + i, y + 1, x + 2 + i, y + height - 1, color(i / (float) inside, heard ? 1 : 0.4F));
+        Draw.shape(g, shape -> {
+            for (int i = 0; i < reach; i++) shape.fill(x + 1 + i, y + 1, x + 2 + i, y + height - 1, color(i / (float) inside, heard ? 1 : 0.4F));
         });
     }
 

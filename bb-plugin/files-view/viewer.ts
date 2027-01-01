@@ -139,8 +139,8 @@ function mount(element: HTMLElement, state: State) {
     searchTimer = 0,
     refreshTimer = 0,
     treeRequest = 0,
-    treeScanMs = 0,
-    treeScanEnded = 0;
+    scanMs = 0,
+    scanEnded = 0;
   let pendingRefresh: Invalidation | undefined;
   let refreshing = false;
   let contentScrollVersion = 0;
@@ -961,8 +961,8 @@ function mount(element: HTMLElement, state: State) {
       // A newer tree request replaced this one, so its failure no longer matters.
       if (request === treeRequest) throw error;
     } finally {
-      treeScanEnded = performance.now();
-      treeScanMs = treeScanEnded - started;
+      scanEnded = performance.now();
+      scanMs = scanEnded - started;
     }
   }
   async function rescanTree(request: number) {
@@ -1612,7 +1612,7 @@ function mount(element: HTMLElement, state: State) {
   function queueRefresh() {
     if (disposed || refreshing || refreshTimer || !pendingRefresh) return;
     const rescan =
-      mode !== "changes" &&
+      mode === "changes" ||
       Boolean(
         pendingRefresh.reconcile ||
           pendingRefresh.structure ||
@@ -1620,7 +1620,7 @@ function mount(element: HTMLElement, state: State) {
           pendingRefresh.git,
       );
     // A folder that never stops changing is rescanned at most half the time.
-    const rest = rescan ? treeScanMs - (performance.now() - treeScanEnded) : 0;
+    const rest = rescan ? scanMs - (performance.now() - scanEnded) : 0;
     // Do not reset this timer: continuous writes must still produce updates.
     refreshTimer = window.setTimeout(() => {
       refreshTimer = 0;
@@ -1644,7 +1644,11 @@ function mount(element: HTMLElement, state: State) {
             row.request = undefined;
           }
         }
-        work = loadChanges(true);
+        const started = performance.now();
+        work = loadChanges(true).finally(() => {
+          scanEnded = performance.now();
+          scanMs = scanEnded - started;
+        });
       } else {
         const tasks: Promise<unknown>[] = [];
         if (full || change.git) tasks.push(refreshTree());
