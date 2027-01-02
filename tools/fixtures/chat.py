@@ -192,7 +192,7 @@ def interactions():
                  decisions=('allow_once', 'deny')),
         approval('powershell', {'kind': 'permission_grant', 'itemId': 'call-powershell', 'toolName': 'PowerShell',
                                 'permissions': {'network': None, 'fileSystem': {'read': [], 'write': ['C:\\Users\\agent\\project\\saplings']}}},
-                 reason='Remove-Item saplings\\dead.json', decisions=('allow_once', 'deny')),
+                 decisions=('allow_once', 'deny')),
         approval('plan', {'kind': 'plan', 'plan': '1. Plant birches\n2. Bone meal them\n3. Report back'}, decisions=('allow_once', 'deny')),
         approval('tool', {'kind': 'tool_use', 'tool': 'minecraft_break_block',
                           'presentation': {'title': 'Break block', 'detail': 'minecraft:oak_log at 12 64 -30'}}),

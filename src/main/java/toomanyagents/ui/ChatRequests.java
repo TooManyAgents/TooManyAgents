@@ -39,6 +39,8 @@ final class ChatRequests {
     // The request whose long text is shown whole, how many of its lines fit, the first of them, and where they are drawn.
     private String whole = "";
     private int rows, first, textTop, textBottom;
+    private String wrapped;
+    private List<FormattedCharSequence> wrappedLines = List.of();
 
     /**
      * @param respond sends a resolution; the future settles when the agent's state has it
@@ -56,6 +58,7 @@ final class ChatRequests {
     int layout(Font font, JsonArray interactions, int width, int room) {
         this.font = font;
         this.width = width;
+        wrapped = null;
         var waiting = new ArrayList<JsonObject>();
         for (var item : interactions) {
             var interaction = item.getAsJsonObject();
@@ -126,7 +129,15 @@ final class ChatRequests {
 
     private int labelX() { return PAD + KeyBadge.width("9") + 5; }
 
-    private List<FormattedCharSequence> text(AgentRequest request) { return font.split(Component.literal(ChatFont.shown(request.text())), inner()); }
+    /** Kept between layouts, as a command can be a whole file. */
+    private List<FormattedCharSequence> text(AgentRequest request) {
+        String asked = request.text();
+        if (!asked.equals(wrapped)) {
+            wrapped = asked;
+            wrappedLines = font.split(Component.literal(ChatFont.shown(asked)), inner());
+        }
+        return wrappedLines;
+    }
 
     /** Long text shows its start and a row that opens the rest. */
     private static boolean clamped(List<FormattedCharSequence> text) { return text.size() > MAX_BODY; }

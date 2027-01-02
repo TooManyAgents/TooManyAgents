@@ -202,10 +202,13 @@ public final class AgentInteractions {
         return switch (AgentModels.text(subject, "kind")) {
             case "command" -> unwrapShell(AgentModels.text(subject, "command"));
             case "file_change" -> "Edit files" + (AgentModels.text(subject, "writeScope").isBlank() ? "" : " in " + AgentModels.text(subject, "writeScope"));
-            // Claude Code gives a PowerShell call's command as its reason; that shows alone, as a Bash call's command does.
-            case "permission_grant" -> ChatTimeline.shellTool(AgentModels.text(subject, "toolName"))
-                && !AgentModels.text(AgentModels.object(interaction, "payload"), "reason").isBlank() ? ""
-                : permissionsText(AgentModels.object(subject, "permissions"));
+            case "permission_grant" -> {
+                String tool = AgentModels.text(subject, "toolName"), reason = AgentModels.text(AgentModels.object(interaction, "payload"), "reason");
+                String granted = permissionsText(AgentModels.object(subject, "permissions"));
+                // Claude Code may give a PowerShell call's command as its reason; that shows alone, as a Bash call's command does.
+                if (!reason.isBlank()) yield ChatTimeline.shellTool(tool) ? "" : granted;
+                yield "Use " + (tool.isBlank() ? "a tool" : tool) + (granted.isBlank() ? "" : "\n" + granted);
+            }
             case "plan" -> "Approve the plan";
             case "tool_use" -> AgentModels.text(AgentModels.object(subject, "presentation"), "title").isBlank()
                 ? AgentModels.text(subject, "tool") : AgentModels.text(AgentModels.object(subject, "presentation"), "title");
@@ -213,9 +216,9 @@ public final class AgentInteractions {
         };
     }
 
-    /** {@code /bin/zsh -lc 'curl example.com'} as {@code curl example.com}. */
+    /** {@code /bin/zsh -lc 'curl example.com'} as {@code curl example.com}. Only for an installed shell: ./sh could be anything. */
     private static String unwrapShell(String command) {
-        var match = java.util.regex.Pattern.compile("^\\S*/(?:ba|z)?sh -l?c '(.*)'$", java.util.regex.Pattern.DOTALL).matcher(command);
+        var match = java.util.regex.Pattern.compile("^/[\\w./-]*bin/(?:ba|z)?sh -l?c '(.*)'$", java.util.regex.Pattern.DOTALL).matcher(command);
         return match.matches() ? match.group(1).replace("'\\''", "'") : command;
     }
 

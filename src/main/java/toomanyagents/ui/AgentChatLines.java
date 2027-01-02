@@ -63,8 +63,9 @@ public final class AgentChatLines {
         boolean reply = interaction.isEmpty();
         var line = from(who).append(" " + text);
         var request = reply ? null : pending(access.snapshot(who.id()), interaction);
+        if (more) line.append(" ").append(more(who));
         if (request != null) line.append("\n").append(buttons(access, who, request));
-        else if (reply && more) line.append(" ").append(more(who)).append(" ")
+        else if (reply && more) line.append(" ")
             .append(button("mark read", ChatFormatting.GRAY, "/agents read " + who.id(), "Mark " + who.name() + "'s reply read"));
         var entry = new Waiting(who, text, interaction, more);
         entry.message = add(who.color(), line);
