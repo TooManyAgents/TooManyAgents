@@ -9,7 +9,6 @@
 Spawn any coding agents you already run on your computer as mobs you can actually interact with in game. Works with your Claude/ChatGPT/Google subscriptions and dozens more providers.
 
 - Uncompromising agentic development environment inside Minecraft complete with orchestration and placeable browsers
-
 - Or have them play (even modify) the game just like a player would, in any game mode, with the fully-featured built-in harness
 
 This is designed first and foremost to be the ultimate sandbox for interacting with agents, thus you can use it however you want: as a model testbed, spending an entire workday playing Minecraft, etc. The only thing you shouldn't do is take it too seriously.
