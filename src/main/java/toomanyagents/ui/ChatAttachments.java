@@ -92,17 +92,17 @@ final class ChatAttachments {
             throw new Errors.Told("Unsupported image format.");
     }
 
-    /** What the clipboard holds besides text: copied files (Finder, Explorer) or image data (a screenshot, browsers). */
+    /** What the clipboard holds besides text: copied files (Finder, Explorer, Dolphin) or image data (a screenshot, browsers). */
     record Pasted(List<Path> files, String image) {}
 
     /**
-     * Finder and browsers put bare file names or a URL beside the real files or image; other text is just text.
+     * Finder, Linux file managers and browsers put bare file names or a URL beside the real files or image; other text is just text.
      * Windows puts no text beside copied files or a screenshot, and reading its clipboard is too slow to try for text.
      */
     static boolean mayHoldFiles(String clipboard) {
         String value = clipboard.strip();
         if (value.isEmpty()) return true;
-        if (!MAC) return false;
+        if (WINDOWS) return false;
         String[] lines = value.split("\\R");
         if (lines.length > 20) return false;
         for (String line : lines)
@@ -148,14 +148,66 @@ final class ChatAttachments {
         'image'
         """;
 
+    //? if >=26.3 {
+    /** On Linux only the focused window may read the clipboard, so Minecraft's own does, on the client thread as SDL asks. */
+    private static Pasted linuxClipboard() {
+        var files = new ArrayList<Path>();
+        byte[] list = clipboardData("text/uri-list");
+        if (list != null) for (String line : new String(list, java.nio.charset.StandardCharsets.UTF_8).split("\\R")) {
+            try { if (line.startsWith("file:")) files.add(Path.of(java.net.URI.create(line.strip()))); }
+            catch (IllegalArgumentException notHere) { /* A file on another computer. */ }
+        }
+        byte[] png = files.isEmpty() ? clipboardData("image/png") : null;
+        if (png == null) return new Pasted(files, null);
+        try {
+            Path image = temporaryImage(".png");
+            try { validate(Files.write(image, png)); }
+            catch (IOException failure) { Files.deleteIfExists(image); throw failure; }
+            return new Pasted(files, image.toString());
+        } catch (IOException failure) { throw new java.util.concurrent.CompletionException(failure); }
+    }
+
+    private static byte[] clipboardData(String type) {
+        if (!org.lwjgl.sdl.SDLClipboard.SDL_HasClipboardData(type)) return null;
+        var data = org.lwjgl.sdl.SDLClipboard.SDL_GetClipboardData(type);
+        if (data == null) return null;
+        try {
+            byte[] bytes = new byte[data.remaining()];
+            data.get(0, bytes); // Keeps its position, which SDL_free frees from.
+            return bytes;
+        } finally { org.lwjgl.sdl.SDLStdinc.SDL_free(data); }
+    }
+    //?} else {
+    /*/^* GLFW reads only text, so on Linux this runs in a Java of its own, as AWT can't share the game's. It loads nothing else of the mod. ^/
+    static final class LinuxClipboard {
+        public static void main(String[] image) throws Exception {
+            var clipboard = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard();
+            var files = java.awt.datatransfer.DataFlavor.javaFileListFlavor;
+            var png = new java.awt.datatransfer.DataFlavor("image/png;class=java.io.InputStream");
+            if (clipboard.isDataFlavorAvailable(files))
+                for (Object file : (List<?>) clipboard.getData(files)) System.out.println("file\t" + file);
+            else if (clipboard.isDataFlavorAvailable(png)) {
+                try (var data = (java.io.InputStream) clipboard.getData(png)) { Files.copy(data, Path.of(image[0]), StandardCopyOption.REPLACE_EXISTING); }
+                System.out.println("image");
+            } else System.out.println("none");
+        }
+    }
+    *///?}
+
     static Pasted pasteboard() throws Exception {
-        if (!MAC && !WINDOWS) return new Pasted(List.of(), null);
+        //? if >=26.3
+        if (!MAC && !WINDOWS) return net.minecraft.client.Minecraft.getInstance().submit(ChatAttachments::linuxClipboard).get();
         Path image = temporaryImage(".png");
         Path output = Files.createTempFile("too-many-agents-pasteboard-", ".txt");
         boolean keep = false;
         try {
             // Encoded, since a command line can't carry the script's quotes and line breaks to PowerShell as written.
-            var reader = MAC ? new ProcessBuilder("/usr/bin/osascript", "-l", "JavaScript", "-e", PASTEBOARD, image.toString())
+            var reader =
+                //? if <26.3 {
+                /*!MAC && !WINDOWS ? new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-Xmx128m", "-Dstdout.encoding=UTF-8", "-cp",
+                    net.neoforged.fml.ModList.get().getModFileById("too_many_agents").getFile().getFilePath().toString(), LinuxClipboard.class.getName(), image.toString()) :
+                *///?}
+                MAC ? new ProcessBuilder("/usr/bin/osascript", "-l", "JavaScript", "-e", PASTEBOARD, image.toString())
                 : new ProcessBuilder(Path.of(System.getenv().getOrDefault("SystemRoot", "C:\\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe").toString(),
                     "-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand",
                     java.util.Base64.getEncoder().encodeToString(CLIPBOARD.getBytes(java.nio.charset.StandardCharsets.UTF_16LE)));

@@ -672,7 +672,7 @@ final class Chromium {
                 // Chromium takes settings only on this thread.
                 String refused = browser.getRequestContext().setPreference("printing.enabled", false);
                 if (refused != null && !refused.isEmpty()) LOG.warn("Could not turn off printing on a screen: {}", refused);
-                ((ScreenBrowser) browser).initialize(CAPTURE_SCRIPT + ScreenAudio.SCRIPT + ScreenDrawing.SCRIPT).exceptionally(error -> {
+                ((ScreenBrowser) browser).initialize(CAPTURE_SCRIPT + ScreenAudio.SCRIPT + ScreenDrawing.SCRIPT + ScreenClipboard.SCRIPT).exceptionally(error -> {
                     LOG.error("Could not initialize screen input", error);
                     var view = views.get(browser);
                     if (view != null) view.crashed((ScreenBrowser) browser);
@@ -710,7 +710,7 @@ final class Chromium {
                     if (frame.isMain()) ((ScreenBrowser) browser).startPageDone();
                     return;
                 }
-                frame.executeJavaScript(PAGE_SCRIPT + CAPTURE_SCRIPT, "", 0);
+                frame.executeJavaScript(PAGE_SCRIPT + CAPTURE_SCRIPT + ScreenClipboard.SCRIPT, "", 0);
                 var view = views.get(browser);
                 if (view != null && frame.isMain()) view.loadFinished((ScreenBrowser) browser, frame.getURL());
             }
@@ -903,6 +903,12 @@ final class Chromium {
                 if (request.startsWith("screen-sound:")) {
                     var view = views.get(browser);
                     if (view != null && frame != null) ScreenShare.sound(view, (ScreenBrowser) browser, frame.getIdentifier(), request.substring("screen-sound:".length()));
+                    callback.success("");
+                    return true;
+                }
+                if (request.startsWith("screen-copied:")) {
+                    var view = views.get(browser);
+                    if (view != null) Minecraft.getInstance().execute(() -> ScreenClipboard.copied(view, request.substring("screen-copied:".length())));
                     callback.success("");
                     return true;
                 }

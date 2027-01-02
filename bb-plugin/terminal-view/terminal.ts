@@ -203,7 +203,7 @@ term.attachCustomKeyEventHandler((event) => {
   return key !== "v";
 });
 
-const marks = ["keydown", "keypress", "keyup", "beforeinput", "input", "paste", "compositionend", "mousedown", "mouseup", "mousemove", "wheel", "touchstart", "touchend"];
+const marks = ["keydown", "keypress", "keyup", "input", "paste", "compositionend", "mousedown", "mouseup", "mousemove", "wheel", "touchstart", "touchend"];
 const markUser = (event: Event) => {
   if (!event.isTrusted) return;
   lastUserInput = performance.now();
@@ -211,6 +211,15 @@ const markUser = (event: Event) => {
   userEvent = event;
 };
 for (const type of marks) host.addEventListener(type, markUser, { capture: true, passive: true });
+
+// Under X11 the game puts a paste in as one edit. Hand it over as a paste, so the shell doesn't run its lines.
+host.addEventListener("beforeinput", (event) => {
+  const typed = userEvent?.type === "keypress";
+  markUser(event);
+  if (typed || event.inputType !== "insertText" || !event.data) return;
+  event.preventDefault();
+  term.paste(event.data);
+}, { capture: true });
 
 let inputQueue: Uint8Array[] = [];
 let sendingInput = false;

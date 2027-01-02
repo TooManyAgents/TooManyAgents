@@ -853,7 +853,7 @@ public final class ScreenInput {
         if (frame == null) return false;
         switch (key) {
             case InputConstants.KEY_C -> frame.copy();
-            case InputConstants.KEY_V -> frame.paste();
+            case InputConstants.KEY_V -> ScreenClipboard.paste(view, frame);
             case InputConstants.KEY_X -> frame.cut();
             default -> { return false; }
         }

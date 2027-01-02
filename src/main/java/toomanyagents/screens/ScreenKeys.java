@@ -152,16 +152,22 @@ final class ScreenKeys {
     }
     //?}
 
+    /** Puts text in as one edit, however long, without any key. */
+    static void insert(ScreenView view, String text) {
+        var params = new JsonObject();
+        params.addProperty("text", text);
+        view.playerInput("Input.insertText", params);
+    }
+
     static void text(ScreenView view, String text) {
         // Half a surrogate pair is no character, and Chromium refuses it.
         if (text.length() == 1 && Character.isSurrogate(text.charAt(0))) return;
-        var params = new JsonObject();
         // Chromium's char event rejects supplementary Unicode; IME-style insertion handles those code points.
         if (text.length() > 1) {
-            params.addProperty("text", text);
-            view.playerInput("Input.insertText", params);
+            insert(view, text);
             return;
         }
+        var params = new JsonObject();
         params.addProperty("type", "char");
         params.addProperty("key", text);
         params.addProperty("text", text);

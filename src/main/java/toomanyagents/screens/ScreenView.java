@@ -947,13 +947,7 @@ final class ScreenView implements ScreenBrowser.View {
         if (browser == null || crashed || !browser.ready()) return;
         playerInput();
         var source = browser;
-        // Keep surrogate pairs escaped in JSON: JCEF's JNI string conversion otherwise corrupts emoji.
-        var json = new StringBuilder();
-        for (char c : params.toString().toCharArray()) {
-            if (Character.isSurrogate(c)) json.append(String.format("\\u%04x", (int) c));
-            else json.append(c);
-        }
-        browser.devTools(method, json.toString()).exceptionally(error -> {
+        browser.devTools(method, escaped(params)).exceptionally(error -> {
             onRender(() -> {
                 if (browser == source) ScreenInput.closing(this);
                 // Once per browser: a page that stops answering fails every key after.
@@ -963,6 +957,16 @@ final class ScreenView implements ScreenBrowser.View {
             });
             return null;
         });
+    }
+
+    /** DevTools parameters with surrogate pairs escaped: JCEF's JNI string conversion otherwise corrupts emoji. */
+    static String escaped(com.google.gson.JsonObject params) {
+        var json = new StringBuilder();
+        for (char c : params.toString().toCharArray()) {
+            if (Character.isSurrogate(c)) json.append(String.format("\\u%04x", (int) c));
+            else json.append(c);
+        }
+        return json.toString();
     }
 
     /** Runs one DevTools method on the page. */
