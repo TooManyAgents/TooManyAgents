@@ -249,32 +249,48 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
     return { primaryHostId, hosts: hosts.sort((a, b) => Number(b.id === primaryHostId) - Number(a.id === primaryHostId)) };
   }
 
+  /** What BB takes a while to find out about a machine. An answer serves for five minutes, and a failed read is asked again. */
+  function remembered<T>(read: (hostId: string) => Promise<T>) {
+    const known = new Map<string, { at: number; answer: Promise<T> }>();
+    return {
+      ask(hostId: string, fresh = false) {
+        const last = known.get(hostId);
+        if (last && !fresh && Date.now() - last.at < 300_000) return last.answer;
+        const answer = read(hostId);
+        known.set(hostId, { at: Date.now(), answer });
+        answer.catch(() => { if (known.get(hostId)?.answer === answer) known.delete(hostId); });
+        return answer;
+      },
+      forget: () => known.clear(),
+    };
+  }
+
+  // Each read runs several npm commands for every provider. BB says when one is installed or updated, or an answer has changed.
+  const clis = remembered((hostId) => bb.sdk.hosts.providerCliStatus({ hostId }));
+  bb.onDispose(bb.sdk.subscribe({
+    event: "host:changed",
+    callback: ({ changes }) => { if (changes.some((change) => change.startsWith("provider-cli-"))) clis.forget(); },
+  }));
+  /** The provider CLIs on a machine, and whether each has an update. */
+  const providerClis = (hostId: string) => clis.ask(hostId);
+
   /**
    * The providers a machine can run: all of them but those BB finds missing there, or too old to run. Pickers offer these.
    * Whether each is signed in takes BB most of a second to find out, which providerStates asks ahead of a spawn.
    */
   async function installedProviders(hostId: string) {
-    const [{ providers }, status] = await Promise.all([bb.sdk.system.executionOptions({ hostId }), bb.sdk.hosts.providerCliStatus({ hostId })]);
+    const [{ providers }, status] = await Promise.all([bb.sdk.system.executionOptions({ hostId }), providerClis(hostId)]);
     return providers.filter((row) => row.available).map((row) => row.id)
       .filter((id) => !status[id] || (status[id].installed && !status[id].versionUnsupported));
   }
 
-  const readiness = new Map<string, { at: number; providers: Promise<ProviderState[]> }>();
-
+  const readiness = remembered((hostId) => bb.sdk.system.providerStates({ hostId }).then(({ providers }) => providers));
   /**
    * Each provider on a machine as BB's settings show it: ready, or what it needs, such as a sign-in; none while it's
-   * disconnected. BB takes most of a second to find out, so an open draft asks ahead of its spawn and an answer serves
-   * for five minutes: a provider signed out in that time is found out only when its thread starts. fresh asks again.
+   * disconnected. An open draft asks ahead of its spawn: a provider signed out within the five minutes an answer serves
+   * is found out only when its thread starts. fresh asks again.
    */
-  async function providerStates(hostId: string, fresh = false) {
-    const known = readiness.get(hostId);
-    if (known && !fresh && Date.now() - known.at < 300_000) return known.providers;
-    const providers = bb.sdk.system.providerStates({ hostId }).then(({ providers }) => providers);
-    readiness.set(hostId, { at: Date.now(), providers });
-    // A failed read is asked again.
-    providers.catch(() => { if (readiness.get(hostId)?.providers === providers) readiness.delete(hostId); });
-    return providers;
-  }
+  const providerStates = (hostId: string, fresh = false) => readiness.ask(hostId, fresh);
 
   /** Every machine with its installed providers, for choices that aren't tied to a project. */
   async function machineList() {
@@ -513,6 +529,6 @@ export function minecraftProjects(bb: BbPluginApi, worlds: MinecraftWorlds) {
   }
 
   bb.onDispose(() => creating.clear());
-  return { selection, ownFolder, list, metadata, creationOptions, machineList, installedProviders, providerStates, hostOf, propose, create, moveExtraFolders, discover, importRepos, configure };
+  return { selection, ownFolder, list, metadata, creationOptions, machineList, providerClis, installedProviders, providerStates, hostOf, propose, create, moveExtraFolders, discover, importRepos, configure };
 }
 export type MinecraftProjects = ReturnType<typeof minecraftProjects>;

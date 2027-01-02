@@ -337,7 +337,7 @@ export function registerGameApi(
         const hosts = (await bb.sdk.hosts.list()).filter((host) => host.type !== "ephemeral" && host.status === "connected");
         const providers = new Set<string>();
         for (const host of hosts) {
-          const status = await bb.sdk.hosts.providerCliStatus({ hostId: host.id }).catch(() => ({}));
+          const status = await projects.providerClis(host.id).catch(() => ({}));
           for (const [id, cli] of Object.entries(status))
             if (cli.installed && (cli.needsUpdate || cli.versionUnsupported)) providers.add(id);
         }
