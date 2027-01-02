@@ -195,7 +195,7 @@ public final class ConfinedFiles {
 
     /** Where {@code path} (absolute, or relative to the root) leads, following links. */
     public static Info info(Root root, String path) throws IOException {
-        try (var handle = openInside(root, path)) {
+        try (var handle = lookInside(root, path)) {
             var info = info(root, path, handle);
             checkInside(root, path, handle);
             return info;
@@ -209,7 +209,7 @@ public final class ConfinedFiles {
             if (part.isEmpty()) continue;
             if (part.startsWith(".")) return true;
             walked = walked.isEmpty() ? part : walked + "/" + part;
-            if (Platform.isWindows()) try (var handle = openInside(root, walked)) {
+            if (Platform.isWindows()) try (var handle = lookInside(root, walked)) {
                 checkInside(root, walked, handle);
                 if (handle.hidden()) return true;
             } catch (NoSuchFileException missing) { /* Nothing there to hide; the caller's own read says so. */ }
@@ -307,16 +307,18 @@ public final class ConfinedFiles {
         }
     }
 
-    private static Handle openInside(Root root, String path) throws IOException {
+    private static Handle openInside(Root root, String path) throws IOException { return os().open(full(root, path)); }
+
+    private static Handle lookInside(Root root, String path) throws IOException { return os().look(full(root, path)); }
+
+    private static String full(Root root, String path) throws IOException {
         if (path.indexOf('\0') >= 0) throw new NoSuchFileException(path);
         cancelled();
-        String full;
         try {
-            full = Path.of(root.path).resolve(path).toString();
+            return Path.of(root.path).resolve(path).toString();
         } catch (InvalidPathException e) {
             throw new NoSuchFileException(path);
         }
-        return os().open(full);
     }
 
     /** Type and size come from the handle, so they describe the file whose real path was just checked. */
@@ -360,6 +362,9 @@ public final class ConfinedFiles {
 
     private interface Os {
         Handle open(String path) throws IOException;
+
+        /** For what a file is, never its contents. */
+        default Handle look(String path) throws IOException { return open(path); }
     }
 
     private interface Handle extends AutoCloseable {
@@ -650,12 +655,18 @@ public final class ConfinedFiles {
     }
 
     private static final Os WINDOWS = new Os() {
+        @Override
+        public Handle open(String path) throws IOException { return open(path, WinNT.GENERIC_READ); }
+
+        /** Antivirus scans a file as it's opened to be read, which for a whole project takes many seconds. */
+        @Override
+        public Handle look(String path) throws IOException { return open(path, WinNT.FILE_READ_ATTRIBUTES); }
+
         /**
          * Only local drive paths, opened in the \\?\ form: no length limit, and names like CON or COM1 stay files.
          * Network and device paths are refused before CreateFile can contact anything.
          */
-        @Override
-        public Handle open(String requested) throws IOException {
+        private Handle open(String requested, int access) throws IOException {
             String path;
             try {
                 var normalized = Path.of(requested).normalize();
@@ -668,7 +679,7 @@ public final class ConfinedFiles {
             }
             // BACKUP_SEMANTICS lets CreateFile open folders. The SQOS flags stop a named pipe reached through a
             // link from impersonating us. Sharing everything means we never block the user's own edits.
-            var handle = Kernel32.INSTANCE.CreateFile(path, WinNT.GENERIC_READ,
+            var handle = Kernel32.INSTANCE.CreateFile(path, access,
                 WinNT.FILE_SHARE_READ | WinNT.FILE_SHARE_WRITE | WinNT.FILE_SHARE_DELETE, null, WinNT.OPEN_EXISTING,
                 WinNT.FILE_FLAG_BACKUP_SEMANTICS | 0x00100000 /* SECURITY_SQOS_PRESENT */ | 0x00010000 /* SECURITY_IDENTIFICATION */,
                 null);
