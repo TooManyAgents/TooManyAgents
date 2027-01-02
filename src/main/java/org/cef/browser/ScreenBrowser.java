@@ -249,7 +249,8 @@ public class ScreenBrowser extends CefBrowser_N implements CefRenderHandler {
         var failure = new CefDevToolsClient.DevToolsException("The browser closed.");
         started.completeExceptionally(failure);
         for (var call : unanswered) call.completeExceptionally(failure);
-        super.close(force);
+        // jcef asks Chromium to close only once, which does nothing before the browser exists; Chromium.onAfterCreated closes it then.
+        if (getNativeRef("CefBrowser") != 0) super.close(force);
     }
 
     /**

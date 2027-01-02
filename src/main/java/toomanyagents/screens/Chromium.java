@@ -668,6 +668,8 @@ final class Chromium {
     private static void handle(CefClient client) {
         client.addLifeSpanHandler(new CefLifeSpanHandlerAdapter() {
             @Override public void onAfterCreated(CefBrowser browser) {
+                // Closed while Chromium was still creating it. Left open, it would also keep the game from quitting.
+                if (((ScreenBrowser) browser).closing()) { closeLater((ScreenBrowser) browser); return; }
                 // A page's print() opens the system's print dialog, which stops the whole game until someone answers it.
                 // Chromium takes settings only on this thread.
                 String refused = browser.getRequestContext().setPreference("printing.enabled", false);
@@ -996,6 +998,10 @@ final class Chromium {
     static void close(ScreenBrowser browser) {
         shared.remove(browser);
         if (views.remove(browser) == null && !hearing.remove(browser)) return;
+        closeLater(browser);
+    }
+
+    private static void closeLater(ScreenBrowser browser) {
         closing.add(browser);
         Minecraft.getInstance().schedule(() -> { if (closing.remove(browser)) browser.close(true); });
     }
@@ -1014,12 +1020,13 @@ final class Chromium {
         hearing.forEach(browser -> browser.close(true));
         hearing.clear();
         shared.clear();
-        closing.forEach(browser -> browser.close(true));
-        closing.clear();
         client.dispose();
         app.dispose();
         // Chromium's shutdown finishes on the main thread, so keep its run loop turning until it does.
-        while (CefApp.getState() != CefApp.CefAppState.TERMINATED && System.nanoTime() < deadline) pump();
+        while (CefApp.getState() != CefApp.CefAppState.TERMINATED && System.nanoTime() < deadline) {
+            closing.removeIf(browser -> { browser.close(true); return true; });
+            pump();
+        }
         LOG.debug("Chromium stopped: {}", CefApp.getState());
     }
 

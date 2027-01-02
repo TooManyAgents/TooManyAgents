@@ -283,7 +283,6 @@ public final class ScreenEntity extends HangingEntity {
 
     private void read(CompoundTag tag) {
         newer = toomanyagents.TooManyAgents.newer(tag) ? tag.copy() : null;
-        Screen.CODEC.parse(NbtOps.INSTANCE, tag.get("screen")).ifSuccess(this::setRecord);
         setOwner(Nbt.uuid(tag, "owner"));
         // Vanilla rejects an anchor more than 16 blocks from the entity's center, which a large screen's corner can be.
         var tile = new BlockPos(Nbt.integer(tag, "TileX", 0), Nbt.integer(tag, "TileY", 0), Nbt.integer(tag, "TileZ", 0));
@@ -300,6 +299,8 @@ public final class ScreenEntity extends HangingEntity {
         if (up == null || up.getAxis() == face.getAxis()) up = face.getAxis().isHorizontal() ? Direction.UP : Direction.NORTH;
         entityData.set(UP, up);
         setDirection(face);
+        // Last, as it also puts the size and place read above in the world's index.
+        Screen.CODEC.parse(NbtOps.INSTANCE, tag.get("screen")).ifSuccess(this::setRecord);
     }
 
     // Like a painting, a screen never moves once placed.
@@ -307,6 +308,13 @@ public final class ScreenEntity extends HangingEntity {
     //? if <26.3
     //@Override public void lerpTo(double x, double y, double z, float yRot, float xRot, int steps) { setPos(x, y, z); }
     @Override public Vec3 trackingPosition() { return Vec3.atLowerCornerOf(pos); }
+
+    /** Commands such as /tp still move one, and the world's index has to follow. */
+    @Override public void setPos(double x, double y, double z) {
+        var from = getPos();
+        super.setPos(x, y, z);
+        if (level() instanceof ServerLevel server && isAddedToLevel() && !getPos().equals(from)) ScreenIndex.get(server.getServer()).update(this);
+    }
 
     @Override public Packet<ClientGamePacketListener> getAddEntityPacket(ServerEntity entity) {
         // Carry both axes so the first rendered frame already has its orientation.

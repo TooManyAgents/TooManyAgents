@@ -72,7 +72,8 @@ public final class AgentKey {
     /** Sees every key, before anything can take it, so a release is never missed. */
     public static void track(long window, int key, int scanCode, int action) {
         if (instance == null || window != Minecraft.getInstance().getWindow().handle()) return;
-        if (matches(instance.key, key, scanCode)) {
+        if (matches(instance.key, key, scanCode)
+                || instance.rightAlt(key) && (action == InputConstants.RELEASE ? down() : Minecraft.getInstance().gui.screen() == null)) {
             if (action == InputConstants.PRESS) instance.chorded = false;
             if (action == InputConstants.RELEASE && instance.chorded) dropAccent(window);
             instance.down = action == InputConstants.RELEASE ? null : instance.key.getKey();
@@ -115,7 +116,7 @@ public final class AgentKey {
     private boolean key(long window, int code, int scanCode, int action) {
         var client = Minecraft.getInstance();
         if (window != client.getWindow().handle() || !playing()) return false;
-        if (matches(key, code, scanCode)) {
+        if (matches(key, code, scanCode) || rightAlt(code)) {
             agentKey(action);
             return false;
         }
@@ -150,6 +151,16 @@ public final class AgentKey {
             held = false;
             if (choosing != null) { open.accept(choosing); choosing = null; }
         }
+    }
+
+    /**
+     * Whether this is Right Alt standing in for Left Alt, unless it has a use of its own. Some key remappers, such as
+     * Toshy, hold it in place of Left Alt while a letter is down. Only in the world: in chats it types characters like @.
+     */
+    private boolean rightAlt(int code) {
+        var right = InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RALT);
+        return code == InputConstants.KEY_RALT && key.getKey().equals(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_LALT))
+            && java.util.Arrays.stream(Minecraft.getInstance().options.keyMappings).noneMatch(mapping -> mapping.getKey().equals(right));
     }
 
     private static boolean matches(KeyMapping mapping, int code, int scanCode) {

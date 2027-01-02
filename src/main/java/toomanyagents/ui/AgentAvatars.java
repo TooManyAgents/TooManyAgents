@@ -118,8 +118,7 @@ public final class AgentAvatars {
     private void render(GuiGraphicsExtractor graphics) {
         var client = Minecraft.getInstance();
         numberedIds = List.of();
-        if (faces.isEmpty() || client.gui.hud.isHidden() || client.player == null || !visibleOver(client.gui.screen())
-            || focus == null && !numbered && !TooManyAgentsClientSettings.get().agentFaces()) return;
+        if (faces.isEmpty() || client.gui.hud.isHidden() || client.player == null || !visibleOver(client.gui.screen())) return;
         float scale = InventoryAgents.faceScale();
         int available = (int) ((graphics.guiHeight() - BOTTOM) / scale) - TOP;
         // Choosing tries every count of faces, so it runs again only when what it chooses from has changed.
@@ -130,7 +129,9 @@ public final class AgentAvatars {
             chosenShown = shown;
         }
         var visible = chosen;
+        // Before the faces show, as a number can come in the same frame as the agent key.
         numberedIds = visible.stream().map(Face::id).toList();
+        if (focus == null && !numbered && !TooManyAgentsClientSettings.get().agentFaces()) return;
         int above = 0, below = faces.size() - visible.size(), y = TOP;
         int focusAt = order().indexOf(focus);
         if (focusAt >= 0 && visible.stream().noneMatch(face -> face.id.equals(focus))) {
