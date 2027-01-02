@@ -27,7 +27,7 @@ final class AgentSearchScreen extends PlainInputScreen {
     static final String[] ICON = {".###...", "#...#..", "#...#..", "#...#..", ".###...", "....##.", ".....##"};
     static final String[] TICK = {".......", "......#", ".....#.", "#...#..", ".#.#...", "..#....", "......."};
     private static final int WHITE = Composer.WHITE, TEXT = 0xFFAEB6B5, DIM = Composer.DIM;
-    private static final int WIDTH = 320, FIELD = 18, LINE = 14, TALL = 26, ICONS = 22;
+    private static final int WIDTH = 320, FIELD = 18, LINE = 14, TALL = 26, ICONS = 24;
 
     /** An agent, or else a session. detail: the task or what was said, below its name; blank for a row of one line. */
     private record Row(JsonObject agent, JsonObject session, String detail) {
@@ -345,8 +345,7 @@ final class AgentSearchScreen extends PlainInputScreen {
             tooltip = ProjectScreen.home(folder);
         int room = placeX - 8;
         if (agent != null) {
-            int color = 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor"));
-            AgentAvatars.face(g, agent, AgentAvatars.activity(agent), color, x0, y + (TALL - AgentAvatars.CELL) / 2, System.currentTimeMillis());
+            AgentItem.draw(g, agent, x0, y + (TALL - AgentItem.CELL) / 2, System.currentTimeMillis(), AgentItem.Extra.NONE);
             String name = Draw.ellipsis(font, AgentModels.text(agent, "name"), room - x), task = AgentModels.text(agent, "taskTitle");
             g.text(font, name, x, line, WHITE, false);
             if (!task.equals(row.detail())) g.text(font, Draw.ellipsis(font, task, room - x - font.width(name) - 6), x + font.width(name) + 6, line, lit ? WHITE : TEXT, false);

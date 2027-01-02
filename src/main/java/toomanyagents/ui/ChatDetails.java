@@ -37,7 +37,6 @@ final class ChatDetails {
     private static final int TOP = 24, LINE = 12, ROW = 16;
 
     private static final String[] MACHINE = {"#######", "#.....#", "#.....#", "#.....#", "#######", "...#...", ".#####."};
-    private static final String[] FOLDER = {".......", "###....", "#######", "#.....#", "#.....#", "#.....#", "#######"};
     private static final String[] STATION = {"..###..", ".#####.", ".##.##.", ".#####.", "..###..", "...#...", "...#..."};
     private static final String[] BRANCH = {".#...#.", ".#...#.", ".#..#..", ".#.#...", ".##....", ".#.....", ".#....."};
     private static final String[] CHANGES = {"...#...", "...#...", ".#####.", "...#...", "...#...", ".......", ".#####."};
@@ -321,7 +320,7 @@ final class ChatDetails {
         String station = composer.get().stationName();
         // A draft picks its project with the composer's own P.
         if (draft.getAsBoolean()) return station.isBlank() ? y : row(g, STATION, station, x, y, x1, at) - ROW + LINE;
-        Draw.project(g, 0xFF000000 | ProjectColor.rgb(projectColor.get()), x + 1, y + 1);
+        Draw.project(g, 0xFF000000 | ProjectColor.rgb(projectColor.get()), x, y + 4);
         String project = projectName.get();
         text(g, Draw.ellipsis(project.isBlank() ? "No project" : project, x1 - at), at, y, SOFT);
         y += ROW;
@@ -334,7 +333,7 @@ final class ChatDetails {
         String path = AgentModels.text(environment, "path"), home = System.getProperty("user.home", "");
         if (!home.isBlank() && (path.equals(home) || path.startsWith(home + "/"))) path = "~" + path.substring(home.length());
         if (!path.isBlank()) {
-            Draw.pattern(g, FOLDER, x, y, 1, PAST);
+            Draw.pattern(g, Draw.FOLDER, x, y, 1, PAST);
             // Long folders keep their end, where the project's own name is.
             String shown = font.width(path) <= x1 - at ? path : "…" + font.plainSubstrByWidth(path, x1 - at - font.width("…"), true);
             text(g, shown, at, y, SOFT);

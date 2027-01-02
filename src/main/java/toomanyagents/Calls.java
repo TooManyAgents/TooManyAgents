@@ -159,6 +159,8 @@ public final class Calls {
     // Your microphone. Open microphone: muted by the key. Push to talk: the key is down, and it hears you until talkedUntil.
     private boolean muted = true, talking;
     private long talkedUntil, micUsedAt;
+    // How loud you were these last ticks, oldest first.
+    private final float[] yours = new float[10];
     // The player was told in chat that their microphone is blocked.
     private boolean toldBlocked;
     // Who hears it now, for the audio thread.
@@ -473,7 +475,7 @@ public final class Calls {
         boolean push = pushToTalk(), listening = push ? talking : !muted, world = toWorld != null, live = line != null && line.live(), far = line != null && line.far;
         var mic = !push && muted && ringing == null ? VoiceSlots.Mic.MUTED : world || live && line.micOn ? VoiceSlots.Mic.OPEN : VoiceSlots.Mic.SHUT;
         // What nobody hears, such as typing, doesn't show.
-        float yours = audio.speaking() ? audio.micLevel() : 0;
+        shift(yours, audio.speaking() ? audio.micLevel() : 0);
         var others = new ArrayList<VoiceSlots.Someone>();
         String words = "", name = "";
         boolean wrong = false, sounding = live && now - line.soundedAt < TALKING_MS, thinking = false;
@@ -510,7 +512,7 @@ public final class Calls {
             if (words.isEmpty()) { words = dictated.words(); wrong = dictated.wrong(); }
             dictated = null;
         }
-        VoiceSlots.show(dictated != null ? dictated : slots || !words.isEmpty() ? new VoiceSlots.Row(slots ? mic : null, yours, others, words, wrong, click, this::micButton) : null,
+        VoiceSlots.show(dictated != null ? dictated : slots || !words.isEmpty() ? new VoiceSlots.Row(slots ? mic : null, yours[yours.length - 1], others, words, wrong, click, this::micButton) : null,
             line != null ? new VoiceSlots.Call(line.agent, shown(agents, line), name, live, line.call == null ? "" : line.call.heard(), mic, yours,
                 sounding ? line.theirs[BARS - 1] : 0, words, wrong, click, this::micButton, this::hangUp)
             // With only players to hear you, the agent chat shows your microphone while you use it and a little after.

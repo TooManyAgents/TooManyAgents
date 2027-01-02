@@ -61,9 +61,9 @@ stonecutter parameters {
         method("1.21.11", "canInteractWithBlock", "isWithinBlockInteractionRange")
         method("1.21.11", "canInteractWithEntity", "isWithinEntityInteractionRange")
         renamed("1.21.11", "ResourceLocation", "Identifier")
-        // ResourceKey's; a TagKey, always named tag, keeps its location().
+        // ResourceKey's; a TagKey, a texture atlas and a render type's texture, always named so, keep their location().
         regex(current.parsed >= "1.21.11") {
-            replace("(?<!\\btag)\\.location\\(\\)", ".identifier()", "\\.identifier\\(\\)", ".location()")
+            replace("(?<!\\b(?:tag|atlas|texture))\\.location\\(\\)", ".identifier()", "\\.identifier\\(\\)", ".location()")
             include("**/*.java")
         }
         moved("1.21.11", "net.minecraft.client.renderer.RenderType", "net.minecraft.client.renderer.rendertype.RenderType")

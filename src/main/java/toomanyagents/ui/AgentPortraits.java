@@ -1,15 +1,18 @@
 package toomanyagents.ui;
 
-import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.RenderSystem;
+import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
+import java.util.Set;
+import java.util.UUID;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import com.google.gson.JsonObject;
-import java.util.UUID;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
@@ -18,77 +21,292 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
-import toomanyagents.Nbt;
-import toomanyagents.mobs.Mobs;
-import toomanyagents.mobs.Robot;
+import net.minecraft.world.item.SpawnEggItem;
+import net.neoforged.neoforge.client.event.RenderFrameEvent;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
+import toomanyagents.Contained;
+import toomanyagents.Nbt;
 //? if >=26.3 {
-import com.mojang.blaze3d.ProjectionType;
-import com.mojang.blaze3d.platform.Lighting;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.renderpearl.api.GpuFormat;
-import com.mojang.renderpearl.api.textures.GpuTexture;
-import java.util.Optional;
-import java.util.OptionalDouble;
-import net.minecraft.client.renderer.Projection;
-import net.minecraft.client.renderer.ProjectionMatrixBuffer;
-//? if >=26.4
-import net.minecraft.client.renderer.RenderPassLayouts;
-import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
-import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
-import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.util.ARGB;
-import org.joml.Vector4f;
-//?} else {
-/*import com.mojang.blaze3d.pipeline.TextureTarget;
-import com.mojang.blaze3d.vertex.VertexSorting;
-import net.minecraft.client.Screenshot;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
-import net.neoforged.neoforge.client.GlStateBackup;
-import org.joml.Matrix4f;
-*///?}
+//?} else
+//import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 
 /**
- * Still profile images of any mob, vanilla or modded, generated once for each variant of a mob that is shown, for the
- * whole game, and once for each modded agent's own look. Every view shares them.
+ * The heads of mobs, vanilla or modded, as the game draws a block in a slot. Each is made when it is first seen and kept
+ * for every view. A mob whose head can't be told apart shows its whole body, one that can't be drawn its spawn egg,
+ * and one without an egg a plain block, or its face from chat when it is ours.
  */
-final class AgentPortraits {
-    private static final int SIZE = 96;
-    // Kept for the whole game: one per mob and variant, and one per modded agent shown, about 37 KB each.
-    private static final Map<String, Identifier> IMAGES = new HashMap<>();
-    // Modded agents with no portrait of their own yet, and when to look for one again.
+public final class AgentPortraits {
+    // Made for at most this long a frame, so many seen at once come in over a few frames.
+    private static final long BUDGET = 2_000_000;
+    // More than every mob at each size they show at. Beyond it, the ones seen longest ago go.
+    private static final int KEPT = 600;
+    private static final Map<Key, Portrait> MADE = new LinkedHashMap<>(64, 0.75F, true);
+    // By who, as in Key. Making a mob takes a level, but drawing its shape at another size doesn't, as on the title screen.
+    private static final Map<String, MobShape> SHAPES = new HashMap<>();
+    // Modded agents' own looks, by mob, agent and body, and when to ask again for one that isn't known yet.
+    private static final Map<String, CompoundTag> LOOKS = new HashMap<>();
     private static final Map<String, Long> UNKNOWN = new HashMap<>();
-    private static Identifier placeholder;
-    //? if >=26.3 {
-    // The backdrop behind every mob, as RGBA from 0 to 1.
-    private static final Vector4f BACKDROP = new Vector4f(17 / 255F, 23 / 255F, 25 / 255F, 1);
-    private static ProjectionMatrixBuffer projection;
-    //?}
-    private static int ids;
+    private static final Set<String> EGGLESS = new HashSet<>();
+    private static long spent;
+    private static boolean stale;
+    private static ClientLevel level;
+    // The mobs there are to choose from, made ahead one a frame: null until the first answer, how wide, and how many are done.
+    private static List<String> ahead;
+    private static long askAt;
+    private static int aheadWidth, done;
 
     private AgentPortraits() {}
 
-    /** A mob as the game first makes it. */
-    static void render(GuiGraphicsExtractor graphics, String mob, int x, int y, int size) { blit(graphics, image(graphics, mob, mob, "", null), x, y, size); }
+    /** who: the mob and its looks. width: in the screen's pixels. */
+    private record Key(String who, int width) {}
 
-    /**
-     * An agent's portrait: its mob with its body's variants (Variants.of). Another mod's mob keeps its looks in fields
-     * of its own, so its agent's portrait copies its body's look once this client sees the body. Until then it wears
-     * the look the server would give that agent's body where the body was last, and the mob's own before that.
-     */
-    static void render(GuiGraphicsExtractor graphics, JsonObject agent, int x, int y, int size) {
-        String mob = AgentModels.text(agent, "mob"), variants = AgentModels.text(agent, "variant");
-        var image = toomanyagents.Variants.modded(mob) ? agentImage(graphics, agent, mob) : null;
-        blit(graphics, image != null ? image : image(graphics, mob + variants, mob, variants, null), x, y, size);
+    /** What to draw: a mob in these variants (Variants.of), or wearing this look. */
+    private record Subject(String who, String mob, String variants, CompoundTag look) {
+        Subject(String mob, String variants) { this(mob + variants, mob, variants, null); }
     }
 
-    /** Whether this mob's own portrait is made, which takes a moment the first time. */
-    static boolean made(String mob) { return IMAGES.containsKey(mob); }
+    /** A mob's portrait. Without a picture it is the mob's spawn egg, its face from chat when it is ours, or else a plain block. */
+    record Portrait(Key key, String mob, Picture picture) {
+        /** Draws it from its top left corner, tinted by color, -1 for none. */
+        void draw(GuiGraphicsExtractor g, float x, float y, int color) {
+            if (picture != null) { picture.draw(g, x, y, color); return; }
+            float width = key.width / Picture.pixels(g);
+            if (!EGGLESS.contains(mob) && egg(g, mob, x, y, width)) return;
+            var id = Identifier.tryParse(mob);
+            if (id != null && id.getNamespace().equals("too_many_agents")) {
+                float face = width * 0.8F;
+                g.pose().pushMatrix();
+                Draw.translate(g, x + (width - face) / 2, y + (width - face) / 2);
+                Draw.scale(g, face / 8);
+                Draw.blit(g, id.withPath(name -> "textures/gui/mob_face/" + name + ".png"), 0, 0, 8, 8, 0, 0, 8, 8, 8, 8, color);
+                g.pose().popMatrix();
+                return;
+            }
+            MADE.computeIfAbsent(new Key("block", key.width), plain -> new Portrait(plain, "", MobShape.BLANK.picture(true, plain.width))).picture.draw(g, x, y, color);
+        }
 
-    /** A vanilla or our own mob's portrait in these variants (Variants.of). */
-    static void render(GuiGraphicsExtractor graphics, String mob, String variants, int x, int y, int size) { blit(graphics, image(graphics, mob + variants, mob, variants, null), x, y, size); }
+        /** Draws its shape a unit larger all around, in this color. */
+        void outline(GuiGraphicsExtractor g, float x, float y, int color) {
+            if (picture == null) return;
+            int pixels = Math.max(1, Math.round(Picture.pixels(g)));
+            float by = pixels / Picture.pixels(g);
+            picture.outline(pixels).draw(g, x - by, y - by, color);
+        }
+    }
+
+    public static void register() {
+        // Once a frame is drawn. Newer versions gather what to draw before RenderFrameEvent.Pre, so a picture let go of there could still be in it.
+        Contained.listen(RenderFrameEvent.Post.class, event -> {
+            if (spent == 0) makeAhead();
+            tidy();
+            spent = 0;
+        });
+    }
+
+    /** Lets go of the pictures that are out of date, and of the oldest past KEPT. */
+    private static void tidy() {
+        var client = Minecraft.getInstance();
+        // Resource packs reload behind an overlay. Until it is gone, what there is stays.
+        if (client.gui.overlay() != null) { stale = true; return; }
+        if (stale) {
+            MADE.values().forEach(AgentPortraits::release);
+            MADE.clear();
+            SHAPES.clear();
+            EGGLESS.clear();
+            stale = false;
+            done = 0;
+        }
+        if (level != client.level) {
+            level = client.level;
+            // An egg can't always be drawn from the title screen.
+            EGGLESS.clear();
+            if (level == null) {
+                MADE.entrySet().removeIf(each -> {
+                    if (!LOOKS.containsKey(each.getKey().who)) return false;
+                    release(each.getValue());
+                    return true;
+                });
+                SHAPES.keySet().removeAll(LOOKS.keySet());
+                LOOKS.clear();
+                UNKNOWN.clear();
+                ahead = null;
+            }
+        }
+        if (SHAPES.size() > KEPT) SHAPES.clear();
+        for (var oldest = MADE.entrySet().iterator(); MADE.size() > KEPT; oldest.remove()) release(oldest.next().getValue());
+    }
+
+    private static void release(Portrait portrait) { if (portrait.picture != null) portrait.picture.release(); }
+
+    /** Makes one of the new agent screen's heads. */
+    private static void makeAhead() {
+        var access = InventoryAgents.access();
+        if (level == null || access == null) return;
+        if (ahead == null) {
+            long now = System.currentTimeMillis();
+            if (now < askAt) return;
+            askAt = now + 30_000;
+            var asked = level;
+            access.catalog().thenAccept(catalog -> Minecraft.getInstance().execute(() -> {
+                if (level != asked) return;
+                done = 0;
+                ahead = new ArrayList<>();
+                for (var mob : AgentModels.array(catalog, "allMobs")) ahead.add(mob.getAsString());
+            }));
+            return;
+        }
+        int width = Math.round(DraftChoices.FACE * InventoryAgents.faceScale() * (float) Minecraft.getInstance().getWindow().getGuiScale());
+        if (width != aheadWidth) {
+            aheadWidth = width;
+            done = 0;
+        }
+        while (done < ahead.size() && spent == 0) portrait(new Subject(ahead.get(done++), ""), width);
+    }
+
+    /** A mob as the game first makes it, in a square, tinted by color, -1 for none. */
+    static void render(GuiGraphicsExtractor g, String mob, int x, int y, int size, int color) { square(g, new Subject(mob, ""), x, y, size, color); }
+
+    static void render(GuiGraphicsExtractor g, String mob, int x, int y, int size) { render(g, mob, x, y, size, -1); }
+
+    /** A vanilla or our own mob in these variants (Variants.of). */
+    static void render(GuiGraphicsExtractor g, String mob, String variants, int x, int y, int size) { square(g, new Subject(mob, variants), x, y, size, -1); }
+
+    static void render(GuiGraphicsExtractor g, JsonObject agent, int x, int y, int size) { square(g, subject(agent), x, y, size, -1); }
+
+    private static void square(GuiGraphicsExtractor g, Subject subject, int x, int y, int size, int color) {
+        var portrait = portrait(subject, Math.round(size * Picture.pixels(g)));
+        if (portrait != null) portrait.draw(g, x, y, color);
+    }
+
+    /** An agent's, this many pixels wide; null until there is time to make it. */
+    static Portrait of(JsonObject agent, int pixels) { return portrait(subject(agent), pixels); }
+
+    private static Portrait portrait(Subject subject, int width) {
+        var key = new Key(subject.who, Math.max(1, width));
+        var portrait = MADE.get(key);
+        if (portrait != null || spent > BUDGET) return portrait;
+        var client = Minecraft.getInstance();
+        if (client.level == null && !SHAPES.containsKey(subject.who) || client.gui.overlay() != null) return new Portrait(key, subject.mob, null);
+        long start = System.nanoTime();
+        portrait = new Portrait(key, subject.mob, picture(subject, key));
+        MADE.put(key, portrait);
+        // At least something, as making one is what counts.
+        spent += Math.max(1, System.nanoTime() - start);
+        return portrait;
+    }
+
+    /** The picture of its head, or else its body, or null when neither comes out. Another mod's mob can fail in any way. */
+    private static Picture picture(Subject subject, Key key) {
+        try {
+            var shape = SHAPES.get(subject.who);
+            if (shape == null) {
+                var mob = model(subject.mob);
+                if (mob == null) return null;
+                mob.setId(-1);
+                if (subject.look != null) {
+                    SpawnGhost.wear(mob, subject.look);
+                    // The body alone: no name over it, and nothing in its hands or on it but what its mod gave it.
+                    mob.setCustomName(null);
+                    for (var slot : EquipmentSlot.values()) if (slot != EquipmentSlot.BODY) mob.setItemSlot(slot, ItemStack.EMPTY);
+                } else toomanyagents.Variants.apply(mob, subject.variants);
+                shape = MobShape.of(mob);
+                SHAPES.put(subject.who, shape);
+            }
+            var picture = shape.hasHead() ? shape.picture(true, key.width) : null;
+            if (picture == null || picture.blank()) picture = shape.picture(false, key.width);
+            if (!picture.blank()) return picture;
+            LogUtils.getLogger().info("{} can't be pictured, so it shows as its spawn egg", subject.mob);
+        } catch (Throwable failure) {
+            LogUtils.getLogger().warn("Could not picture {}, so it shows as its spawn egg", subject.mob, failure);
+        }
+        return null;
+    }
+
+    /** Draws the mob's spawn egg, size units wide. Returns false for a mob without one, and for one that fails. */
+    private static boolean egg(GuiGraphicsExtractor g, String mob, float x, float y, float size) {
+        //? if <26.3
+        //var pose = g.pose().last();
+        g.pose().pushMatrix();
+        try {
+            var id = Identifier.tryParse(mob);
+            var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
+            var egg = type == null ? null : SpawnEggItem.byId(type)/*? if >=26.3 {*/.orElse(null)/*?}*/;
+            if (egg != null) {
+                var stack = new ItemStack(egg);
+                Draw.translate(g, x, y);
+                Draw.scale(g, size / 16);
+                g.item(stack, 0, 0);
+                return true;
+            }
+        } catch (Throwable failure) {
+            LogUtils.getLogger().warn("Could not draw the spawn egg of {}", mob, failure);
+        } finally {
+            //? if >=26.3 {
+            g.pose().popMatrix();
+            //?} else {
+            /*// Drawing an item can leave poses of its own behind when it fails.
+            while (g.pose().last() != pose) g.pose().popPose();
+            *///?}
+        }
+        EGGLESS.add(mob);
+        return false;
+    }
+
+    /**
+     * An agent's mob with its body's variants (Variants.of). Another mod's mob keeps its looks in fields of its own, so
+     * it takes its body's look once this client sees the body. Until then it wears the look the server would give that
+     * agent's body where the body was last, and the mob's own before that.
+     */
+    private static Subject subject(JsonObject agent) {
+        String mob = AgentModels.text(agent, "mob");
+        if (!toomanyagents.Variants.modded(mob)) return new Subject(mob, AgentModels.text(agent, "variant"));
+        // Kept apart, so the body's own look replaces the rolled one once the body is seen.
+        String body = AgentModels.text(AgentModels.object(agent, "body"), "entityUuid"), key = mob + " " + AgentModels.text(agent, "id") + " " + body, rolled = key + " rolled";
+        if (!LOOKS.containsKey(key) && level != null) {
+            // Without either, looked for again each second rather than every frame.
+            long now = System.currentTimeMillis();
+            if (now >= UNKNOWN.getOrDefault(key, 0L)) {
+                UNKNOWN.put(key, now + 1_000);
+                find(agent, mob, uuid(body), key, rolled);
+            }
+        }
+        for (String known : new String[]{key, rolled}) if (LOOKS.containsKey(known)) return new Subject(known, mob, "", LOOKS.get(known));
+        return new Subject(mob, "");
+    }
+
+    private static void find(JsonObject agent, String mob, UUID id, String key, String rolled) {
+        var body = level.getEntities().get(id);
+        if (body != null) LOOKS.put(key, look(body));
+        // Only a loaded body has a height, and the server rolls it in your dimension.
+        var at = AgentModels.object(agent, "position");
+        if (body != null || LOOKS.containsKey(rolled) || !at.has("x") || !at.has("y") || !at.has("z")
+            || !AgentModels.text(at, "dimension").equals(level.dimension().identifier().toString())) return;
+        var look = SpawnGhost.look(mob, AgentModels.text(agent, "id"), BlockPos.containing(at.get("x").getAsDouble(), at.get("y").getAsDouble(), at.get("z").getAsDouble()));
+        if (!look.isDone()) return;
+        if (!look.join().isEmpty()) LOOKS.put(rolled, look.join());
+        // The server can't roll it where it isn't loaded, so it's asked again next time.
+        else SpawnGhost.forget(look);
+    }
+
+    /** The body's look, without its being hurt, dying or on fire, which its portrait would keep for good. */
+    private static CompoundTag look(Entity body) {
+        var look = Nbt.save(body);
+        for (String passing : new String[]{"HurtTime", "DeathTime", "Fire"}) look.remove(passing);
+        return look;
+    }
+
+    private static UUID uuid(String text) {
+        try { return UUID.fromString(text); } catch (IllegalArgumentException none) { return new UUID(0, 0); }
+    }
+
+    /** A model of the mob, never spawned or ticked, or null for a mob that isn't a living entity this game knows. */
+    private static LivingEntity model(String mob) {
+        var id = Identifier.tryParse(mob);
+        var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
+        return type != null && toomanyagents.Compat.create(type, Minecraft.getInstance().level) instanceof LivingEntity model ? model : null;
+    }
 
     /** A body drawn live, turned a little to its right and seen from a little above, looking toward the mouse. It fits between these bounds. */
     static void body(GuiGraphicsExtractor graphics, LivingEntity body, int x0, int y0, int x1, int y1, int mouseX, int mouseY) {
@@ -127,210 +345,5 @@ final class AgentPortraits {
         body.xRotO = pitch;
         *///?}
         body.tickCount = ticks;
-    }
-
-    private static void blit(GuiGraphicsExtractor graphics, Identifier image, int x, int y, int size) {
-        //? if >=26.3 {
-        // Pictures the GPU renders are stored from their bottom row up, so every picture here is.
-        graphics.blit(image, x, y, x + size, y + size, 0, 1, 1, 0);
-        //?} else
-        //graphics.blit(image, x, y, size, size, 0, 0, SIZE, SIZE, SIZE, SIZE);
-    }
-
-    /** A modded agent's own portrait, from its body when seen, else as rolled for it; null until either is known. */
-    private static Identifier agentImage(GuiGraphicsExtractor graphics, JsonObject agent, String mob) {
-        String key = mob + " " + AgentModels.text(agent, "id");
-        var image = IMAGES.get(key);
-        if (image != null) return image;
-        // Kept apart, so the body's own look replaces it once the body is seen.
-        var rolled = IMAGES.get(key + " rolled");
-        // Without either, looked for again each second rather than every frame.
-        if (rolled == null && System.currentTimeMillis() < UNKNOWN.getOrDefault(key, 0L)) return null;
-        var level = Minecraft.getInstance().level;
-        if (level == null) return null;
-        var body = level.getEntities().get(uuid(AgentModels.text(AgentModels.object(agent, "body"), "entityUuid")));
-        if (body != null) return image(graphics, key, mob, "", () -> look(body));
-        if (rolled != null) return rolled;
-        // Only a loaded body has a height, and the server rolls it in your dimension.
-        var at = AgentModels.object(agent, "position");
-        boolean askable = at.has("x") && at.has("y") && at.has("z") && AgentModels.text(at, "dimension").equals(level.dimension().identifier().toString());
-        var look = !askable ? null : SpawnGhost.look(mob, AgentModels.text(agent, "id"),
-            BlockPos.containing(at.get("x").getAsDouble(), at.get("y").getAsDouble(), at.get("z").getAsDouble()));
-        if (look != null && !look.isDone()) return null;
-        if (look != null && !look.join().isEmpty()) return image(graphics, key + " rolled", mob, "", look::join);
-        // The server can't roll it where it isn't loaded, so it's asked again next time.
-        if (look != null) SpawnGhost.forget(look);
-        UNKNOWN.put(key, System.currentTimeMillis() + 1_000);
-        return null;
-    }
-
-    /** The body's look, without its being hurt, dying or on fire, which its portrait would keep for good. */
-    private static CompoundTag look(Entity body) {
-        var look = Nbt.save(body);
-        for (String passing : new String[]{"HurtTime", "DeathTime", "Fire"}) look.remove(passing);
-        return look;
-    }
-
-    private static UUID uuid(String text) {
-        try { return UUID.fromString(text); } catch (IllegalArgumentException none) { return new UUID(0, 0); }
-    }
-
-    /** The image stored under key: the mob with these variants, or wearing this look. */
-    private static Identifier image(GuiGraphicsExtractor graphics, String key, String mob, String variants, Supplier<CompoundTag> look) {
-        var image = IMAGES.get(key);
-        if (image != null) return image;
-        // A model needs a level to be made in, so without one the placeholder stands in until there is.
-        if (Minecraft.getInstance().level == null) return placeholder();
-        Draw.flush(graphics);
-        try {
-            var model = model(mob);
-            if (model != null && look != null) {
-                SpawnGhost.wear(model, look.get());
-                // The body alone: no name over it, and nothing in its hands or on it but what its mod gave it.
-                model.setCustomName(null);
-                for (var slot : EquipmentSlot.values()) if (slot != EquipmentSlot.BODY) model.setItemSlot(slot, ItemStack.EMPTY);
-            } else if (model != null) toomanyagents.Variants.apply(model, variants);
-            image = model == null ? placeholder() : register(capture(model));
-        } catch (RuntimeException failure) {
-            LogUtils.getLogger().warn("Could not create profile image for {}", mob, failure);
-            image = placeholder();
-        }
-        IMAGES.put(key, image);
-        return image;
-    }
-
-    /** A model of the mob, never spawned or ticked, or null for a mob that isn't a living entity this game knows. */
-    private static LivingEntity model(String mob) {
-        var id = Identifier.tryParse(mob);
-        var type = id == null ? null : BuiltInRegistries.ENTITY_TYPE.getOptional(id).orElse(null);
-        return type != null && toomanyagents.Compat.create(type, Minecraft.getInstance().level) instanceof LivingEntity model ? model : null;
-    }
-
-    /** How high its face is: at its eyes, but a robot with a screen sees from over the ones on it. */
-    private static float faceHeight(LivingEntity model) {
-        return model instanceof Robot && model.getType() != Mobs.CLINKER.get() ? 0.875F : model.getEyeHeight();
-    }
-
-    /** The model's image. */
-    //? if >=26.3 {
-    private static GpuTexture capture(LivingEntity model) {
-    //?} else
-    //private static NativeImage capture(LivingEntity model) {
-        var client = Minecraft.getInstance();
-        model.setId(-1);
-        model.yBodyRot = model.yHeadRot = model.yHeadRotO = 180;
-        model.setYRot(180);
-        float scale = SIZE * 0.85F / Math.max(0.5F, model.getBbWidth());
-        //? if >=26.3 {
-        var device = RenderSystem.getDevice();
-        // Depth as the main target has it, as NeoForge gives picture-in-picture renderers, for mods that use its stencil.
-        var depthFormat = client.gameRenderer.mainRenderTarget().getDepthTexture().getFormat();
-        var picture = device.createTexture(() -> "Agent portrait",
-            GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING | GpuTexture.USAGE_RENDER_ATTACHMENT, GpuFormat.RGBA8_UNORM, SIZE, SIZE, 1, 1);
-        var matrices = RenderSystem.getModelViewStack();
-        matrices.pushMatrix();
-        try (var depth = device.createTexture(() -> "Agent portrait depth", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_RENDER_ATTACHMENT, depthFormat, SIZE, SIZE, 1, 1);
-             var depthView = device.createTextureView(depth);
-             var view = device.createTextureView(picture)) {
-            device.createCommandEncoder().clearColorAndDepthTextures(picture, BACKDROP, depth, 0);
-            if (projection == null) projection = new ProjectionMatrixBuffer("Agent portrait");
-            var ortho = new Projection();
-            ortho.setupOrtho(-1000, 1000, SIZE, SIZE, true);
-            RenderSystem.setProjectionMatrix(projection.getBuffer(ortho), ProjectionType.ORTHOGRAPHIC);
-            var state = client.getEntityRenderDispatcher().getRenderer(model).createRenderState(model, 1);
-            state.shadowPieces.clear();
-            state.outlineColor = 0;
-            state.lightCoords = 0xF000F0;
-            // Facing you, a little above the middle, scaled to its width.
-            var pose = new PoseStack();
-            pose.translate(SIZE / 2F, SIZE * 0.42F, 50);
-            pose.scale(scale, scale, -scale);
-            pose.translate(0, faceHeight(model), 0);
-            pose.rotate(new Quaternionf().rotateZ((float) Math.PI));
-            client.gameRenderer.lighting().setupFor(Lighting.Entry.ENTITY_IN_UI);
-            var camera = new CameraRenderState();
-            camera.orientation = new Quaternionf().rotateY((float) Math.PI);
-            var submits = new SubmitNodeStorage();
-            client.getEntityRenderDispatcher().submit(state, camera, 0, 0, 0, pose, submits);
-            try (var frame = client.gameRenderer.featureRenderDispatcher().prepareFrame(submits);
-                 var pass = device.createCommandEncoder().createRenderPass(() -> "Agent portrait", /*? if >=26.4 {*/RenderPassLayouts.COLOR_DEPTH, /*?}*/view, Optional.empty(), depthView, OptionalDouble.empty())) {
-                RenderSystem.bindDefaultUniforms(pass);
-                FeatureRenderDispatcher.renderAllFeatures(pass, frame);
-            }
-            return picture;
-        } catch (RuntimeException failure) {
-            picture.close();
-            throw failure;
-        } finally {
-            matrices.popMatrix();
-        }
-        //?} else {
-        /*var state = new GlStateBackup();
-        RenderSystem.backupGlState(state);
-        var projection = new Matrix4f(RenderSystem.getProjectionMatrix());
-        var sorting = RenderSystem.getVertexSorting();
-        var lights = RenderSystem.shaderLightDirections.clone();
-        var camera = new Quaternionf(client.getEntityRenderDispatcher().cameraOrientation());
-        var matrices = RenderSystem.getModelViewStack();
-        matrices.pushMatrix();
-        TextureTarget target = null;
-        try {
-            RenderSystem.disableScissor();
-            target = new TextureTarget(SIZE, SIZE, true, Minecraft.ON_OSX);
-            target.setClearColor(17 / 255F, 23 / 255F, 25 / 255F, 1);
-            target.clear(Minecraft.ON_OSX);
-            target.bindWrite(true);
-            matrices.identity();
-            RenderSystem.applyModelViewMatrix();
-            RenderSystem.setProjectionMatrix(new Matrix4f().setOrtho(0, SIZE, SIZE, 0, -1000, 1000), VertexSorting.ORTHOGRAPHIC_Z);
-            var graphics = new GuiGraphicsExtractor(client, client.renderBuffers().bufferSource());
-            InventoryScreen.renderEntityInInventory(graphics, SIZE / 2F, SIZE * 0.42F, scale,
-                new Vector3f(0, faceHeight(model), 0), new Quaternionf().rotateZ((float)Math.PI), new Quaternionf(), model);
-            return Screenshot.takeScreenshot(target);
-        } finally {
-            if (target != null) target.destroyBuffers();
-            client.getMainRenderTarget().bindWrite(true);
-            matrices.popMatrix();
-            RenderSystem.applyModelViewMatrix();
-            RenderSystem.setProjectionMatrix(projection, sorting);
-            RenderSystem.setShaderLights(lights[0], lights[1]);
-            client.getEntityRenderDispatcher().overrideCameraOrientation(camera);
-            client.getEntityRenderDispatcher().setRenderShadow(true);
-            RenderSystem.restoreGlState(state);
-        }
-        *///?}
-    }
-
-    private static Identifier register(NativeImage pixels) {
-        var id = id();
-        Textures.register(id, pixels);
-        return id;
-    }
-
-    //? if >=26.3 {
-    private static Identifier register(GpuTexture picture) {
-        var id = id();
-        Textures.register(id, picture);
-        return id;
-    }
-    //?}
-
-    private static Identifier id() { return Identifier.fromNamespaceAndPath("too_many_agents", "agent_profile/" + ids++); }
-
-    private static Identifier placeholder() {
-        if (placeholder != null) return placeholder;
-        var image = new NativeImage(SIZE, SIZE, false);
-        fill(image, 0, 0, SIZE, SIZE, 0xFF191711);
-        fill(image, 34, 18, 28, 28, 0xFF9C9E92);
-        fill(image, 22, 54, 52, 30, 0xFF9C9E92);
-        return placeholder = register(image);
-    }
-
-    /** Fills a rectangle of the picture, its corner x, y from the top left; abgr has red in its low byte. */
-    private static void fill(NativeImage image, int x, int y, int width, int height, int abgr) {
-        //? if >=26.3 {
-        image.fillRect(x, SIZE - y - height, width, height, ARGB.fromABGR(abgr));
-        //?} else
-        //image.fillRect(x, y, width, height, abgr);
     }
 }

@@ -9,7 +9,7 @@
 
 ## Talking and interrupting
 
-Right-click your agent to chat. Sneak and right-click for a world agent's inventory or a project agent's message box. Hold the Agent key and scroll to select a face. A question mark means an agent wants attention. Open its chat to see whether it's finished, blocked or asking for approval. A dim line in the chat that isn't the agent's work is a note the game sent the agent, such as that it is being attacked or that its script ended, which can start a turn; click it to read all of it.
+Right-click your agent to chat. Sneak and right-click for a world agent's inventory or a project agent's message box. Hold the Agent key and scroll to select a face. Beside a face, a question mark means the agent waits for an answer or approval, an exclamation mark that an error stopped it, a dot that it has something unread, and `>_` that a script of its own is running. A face bobs while its agent works. A dim line in the chat that isn't the agent's work is a note the game sent the agent, such as that it is being attacked or that its script ended, which can start a turn; click it to read all of it.
 
 Hold **Z** while looking at the agent, say your message and release to dictate it. It hears nothing until the player looks at an agent. To dictate to several, keep holding **Z** and look at each of them. While you dictate, a microphone and the agent's face show left of the hotbar, or "Look at an agent", and the last line of chat names who is listening until your words take its place. In chat, type `@Hazel @Ivy` before the message to send it to both. If typing works but voice fails, check **Voice → Microphone** and **Voice → Dictation settings → Open in BB…**. In multiplayer, what is dictated is said in public chat, which every player sees.
 

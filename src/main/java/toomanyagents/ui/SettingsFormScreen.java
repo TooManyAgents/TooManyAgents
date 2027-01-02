@@ -656,7 +656,7 @@ public abstract class SettingsFormScreen extends Screen {
                 case Item it -> {
                     if (over) g.fill(x0 + 2, top + 1, x1 - 2, bottom - 1, 0x30FFFFFF);
                     int ty = top + (line.height() - 8) / 2;
-                    if (it.color() != 0) Draw.project(g, it.color(), labelX, ty + 1);
+                    if (it.color() != 0) Draw.project(g, it.color(), labelX, ty + 3.5F);
                     else g.text(font, "+", labelX, ty, TEXT);
                     int nameX = labelX + 11, arrow = x1 - 5 - font.width("›");
                     String name = Draw.ellipsis(it.name(), arrow - 8 - nameX);

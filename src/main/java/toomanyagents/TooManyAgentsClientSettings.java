@@ -54,7 +54,7 @@ public final class TooManyAgentsClientSettings {
     // The pen's color for drawing on screens, as #rrggbb; one no longer offered means the first.
     private String penColor = "";
     // How agents' replies, questions and approvals reach you.
-    private boolean speechBubbles = true, repliesInChat = true, headsInChat = true;
+    private boolean speechBubbles = true, coloredNames, repliesInChat = true, headsInChat = true;
     // Talking out loud. The microphone is open until its key mutes it, or hears you only while you hold that key.
     private volatile boolean pushToTalk;
     // The chosen microphone's name, or empty for the system's default.
@@ -128,6 +128,7 @@ public final class TooManyAgentsClientSettings {
             if (json.has("downloadsFolder")) downloadsFolder = json.get("downloadsFolder").getAsString();
             if (json.has("penColor")) penColor = json.get("penColor").getAsString();
             if (json.has("speechBubbles")) speechBubbles = json.get("speechBubbles").getAsBoolean();
+            if (json.has("coloredNames")) coloredNames = json.get("coloredNames").getAsBoolean();
             if (json.has("repliesInChat")) repliesInChat = json.get("repliesInChat").getAsBoolean();
             if (json.has("headsInChat")) headsInChat = json.get("headsInChat").getAsBoolean();
             if (json.has("microphone")) microphone = json.get("microphone").getAsString();
@@ -234,6 +235,8 @@ public final class TooManyAgentsClientSettings {
     public void setPenColor(String color) { penColor = color; save(); }
     public boolean speechBubbles() { return speechBubbles; }
     public void setSpeechBubbles(boolean shown) { speechBubbles = shown; save(); }
+    public boolean coloredNames() { return coloredNames; }
+    public void setColoredNames(boolean colored) { coloredNames = colored; save(); }
     public boolean repliesInChat() { return repliesInChat; }
     public void setRepliesInChat(boolean shown) { repliesInChat = shown; save(); }
     public boolean headsInChat() { return headsInChat; }
@@ -385,6 +388,7 @@ public final class TooManyAgentsClientSettings {
             json.addProperty("downloadsFolder", downloadsFolder);
             json.addProperty("penColor", penColor);
             json.addProperty("speechBubbles", speechBubbles);
+            json.addProperty("coloredNames", coloredNames);
             json.addProperty("repliesInChat", repliesInChat);
             json.addProperty("headsInChat", headsInChat);
             json.addProperty("pushToTalk", pushToTalk);

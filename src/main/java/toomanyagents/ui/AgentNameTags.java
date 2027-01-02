@@ -43,7 +43,7 @@ import toomanyagents.ProjectColor;
 
 /**
  * Replaces the vanilla badge for embodied agents. The nametag is there always, or only while you look at the agent if you choose, at the game's own nametag size: the
- * name in its project's color, then one small slot. It holds a red archive box while a hit would archive the agent,
+ * name, white or in its project's color if you choose, then one small slot. It holds a red archive box while a hit would archive the agent,
  * else your voice while it hears you or its own while it talks, dots while it thinks as you talk with it, else the agent's mark, else its provider's icon. A second plate above the name shows what
  * it says for as long as chat shows a line. After that the crosshair on the agent brings
  * back the last thing it said in this visit to the world; "Working..." when it has started on something new and
@@ -204,10 +204,11 @@ public final class AgentNameTags {
             agents.putAll(saying);
         }
         aimed = findAimed();
-        // Text measures differently after a language, font or resource pack change, and the plate above the name can be turned off.
+        // Text measures differently after a language, font or resource pack change, and settings turn the plate above the name and the name's color on and off.
         var mc = Minecraft.getInstance();
+        var settings = toomanyagents.TooManyAgentsClientSettings.get();
         String now = mc.getLanguageManager().getSelected() + mc.options.forceUnicodeFont().get() + mc.font.width("Agents 0123")
-            + toomanyagents.TooManyAgentsClientSettings.get().speechBubbles();
+            + settings.speechBubbles() + settings.coloredNames();
         if (!now.equals(measured)) {
             measured = now;
             layouts = Map.of();
@@ -437,14 +438,14 @@ public final class AgentNameTags {
         }
         else if (layout.mark() == Mark.NONE) { if (layout.provider() != null) out.icon(small, layout.provider()); }
         else {
-            // Seven pixels square, as beside a face in the strip.
+            // Seven pixels square.
             var mark = new Matrix4f(matrix).translate(x, top + 1 + (7 - 7 * MARK_SCALE) / 2, 0).scale(MARK_SCALE, MARK_SCALE, 1);
             int rgb = layout.color();
             long now = System.currentTimeMillis();
             switch (layout.mark()) {
                 case WORKING -> AgentAvatars.workingMark(now, (x0, y0, x1, y1, alpha) -> out.mark(mark, x0, y0, x1, y1, alpha << 24 | rgb));
                 case UNREAD -> {
-                    // The strip's dot, four pixels square with its corners cut, in the middle of the square.
+                    // A dot, four pixels square with its corners cut, in the middle of the square.
                     out.mark(mark, 2.5F, 1.5F, 4.5F, 5.5F, WHITE);
                     out.mark(mark, 1.5F, 2.5F, 5.5F, 4.5F, WHITE);
                 }
@@ -477,13 +478,14 @@ public final class AgentNameTags {
             for (var line : lines) widest = Math.max(widest, font.width(line));
             var mark = Mark.of(agent);
             boolean slot = reserveSlot || mark != Mark.NONE || provider != null;
-            return new Layout(name, nameWidth, provider, mark, ProjectColor.nameRgb(agent.projectColor()), nameWidth + (slot ? GAP + SLOT : 0),
+            int color = toomanyagents.TooManyAgentsClientSettings.get().coloredNames() ? ProjectColor.nameRgb(agent.projectColor()) : 0xFFFFFF;
+            return new Layout(name, nameWidth, provider, mark, color, nameWidth + (slot ? GAP + SLOT : 0),
                 lines, widest * LINE_SCALE, lines.isEmpty() ? 0 : ((lines.size() - 1) * LINE + 8) * LINE_SCALE + 2);
         }
     }
 
     /**
-     * What a tag's slot shows, as the strip does beside a face: "?" when it wants you, a circling square while
+     * What a tag's slot shows: "?" when it wants you, a circling square while
      * it works, a dot for a reply you haven't read, and a breathing square while a script of its runs. Another player's
      * agent wants and owes you nothing, so it only works or runs its script.
      */

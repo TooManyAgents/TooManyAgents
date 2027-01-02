@@ -117,6 +117,7 @@ public final class ClientControls {
         //? if <26.3
         //toomanyagents.ui.LateOverlays.register();
         toomanyagents.ui.ContainedDraw.register();
+        toomanyagents.ui.AgentPortraits.register();
         var nameTags = new toomanyagents.ui.AgentNameTags(() -> {
             var agents = service.get();
             if (agents == null) return java.util.Map.of();

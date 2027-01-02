@@ -16,21 +16,17 @@ import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
 import net.neoforged.neoforge.client.gui.VanillaHudLayers;
-import net.neoforged.neoforge.common.NeoForge;
-import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
- * This world's agents as faces on the HUD, a step larger than the panels, up to the game's own GUI scale. The border is the project color:
- * circling while working, breathing while a script of its own runs between turns. Beside it, "?" when it wants you.
+ * This world's agents as items on the HUD, a step larger than the panels, up to the game's own GUI scale.
  * Hidden while a screen is open, where the sidebar takes over. The agent key shows it even when it's turned off.
  */
 public final class AgentAvatars {
     // Faces sit where the sidebar's rows do: a header's room above each group, then a row per agent.
     // The column grows down, stopping short of chat and the hotbar.
-    static final int CELL = 18, ROW = 22, HEADER = 15, EDGE = 4, TOP = 28;
+    static final int CELL = AgentItem.CELL, ROW = 22, HEADER = 17, EDGE = 4, TOP = 26;
     private static final int BOTTOM = 52;
-    private static final int PERIMETER = 4 * (CELL - 1);
     private final Supplier<? extends AgentUiAccess> access;
     private List<Face> faces = List.of();
     // Faces shown last frame win ties, so a cut-off strip doesn't reshuffle while nothing changes.
@@ -40,7 +36,7 @@ public final class AgentAvatars {
     private int chosenFor;
     private Set<String> chosenShown;
     private int ticks;
-    // Set by the agent key: the agent its scroll wheel is on, outlined, and whether to number the faces.
+    // Set by the agent key: the agent its scroll wheel is on, picked, and whether to number the faces.
     private String focus;
     private boolean numbered;
     // Set by the locator: this face has left the strip, its slot kept empty.
@@ -50,11 +46,9 @@ public final class AgentAvatars {
     private int scroll;
 
     // headers: how many group headers the sidebar puts directly above this face, counting empty groups.
-    // stacked: a collapsed parent, its child threads folded behind it.
-    // wanting and unread: the sidebar row's mark, "?" or a dot.
-    // vitals: a mortal body's health and food, empty for bodies that can't be hurt.
+    // folded: how many child threads are hidden under it.
     // index: where it is in the strip's order.
-    private record Face(int index, String id, String group, int headers, JsonObject agent, String activity, int color, boolean stacked, boolean wanting, boolean unread) {}
+    private record Face(int index, String id, String group, int headers, JsonObject agent, int folded) {}
 
     public AgentAvatars(IEventBus modBus, Supplier<? extends AgentUiAccess> access) {
         this.access = access;
@@ -79,10 +73,7 @@ public final class AgentAvatars {
             headers++;
             for (var member : group.members()) {
                 var agent = member.agent();
-                next.add(new Face(next.size(), AgentModels.text(agent, "id"), group.key(), headers, agent,
-                    activity(agent), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")),
-                    member.parent() && AgentOrder.collapsed(AgentModels.text(agent, "id")),
-                    AgentOrder.blocked(agent), !AgentOrder.busy(agent) && AgentModels.unread(agent)));
+                next.add(new Face(next.size(), AgentModels.text(agent, "id"), group.key(), headers, agent, member.folded()));
                 headers = 0;
             }
         }
@@ -102,8 +93,7 @@ public final class AgentAvatars {
         graphics.pose().pushMatrix();
         Draw.translate(graphics, x, y);
         Draw.scale(graphics, scale);
-        face(graphics, agent, activity(agent), 0xFF000000 | ProjectColor.rgb(AgentModels.text(agent, "projectColor")), -CELL / 2, -CELL / 2,
-            System.currentTimeMillis());
+        AgentItem.draw(graphics, agent, -CELL / 2, -CELL / 2, System.currentTimeMillis(), AgentItem.Extra.NONE);
         graphics.pose().popMatrix();
     }
 
@@ -155,60 +145,21 @@ public final class AgentAvatars {
         for (var face : visible) {
             y += headers(previous, face) * HEADER;
             previous = face;
-            if (!face.id.equals(located)) {
-                if (face.stacked) stack(graphics, face.color, EDGE, y);
-                face(graphics, face.agent, face.activity, face.color, EDGE, y, now);
-            }
-            if (face.id.equals(focus)) {
-                graphics.fill(EDGE - 2, y - 2, EDGE + CELL + 2, y - 1, 0xFFFFFFFF);
-                graphics.fill(EDGE - 2, y + CELL + 1, EDGE + CELL + 2, y + CELL + 2, 0xFFFFFFFF);
-                graphics.fill(EDGE - 2, y - 1, EDGE - 1, y + CELL + 1, 0xFFFFFFFF);
-                graphics.fill(EDGE + CELL + 1, y - 1, EDGE + CELL + 2, y + CELL + 1, 0xFFFFFFFF);
-            }
-            if (AgentNameTags.hears(face.id)) voice(graphics, EDGE + CELL + 5, y + CELL / 2, AgentNameTags.voice(), now);
-            else if (!face.id.equals(located)) mark(graphics, face.wanting, VoiceSlots.with(face.id), face.unread, EDGE + CELL + 4, y + CELL / 2);
-            int number = numberedIds.indexOf(face.id) + 1;
-            if (numbered && number > 0 && number <= 9) KeyBadge.drawCorner(graphics, String.valueOf(number), EDGE + CELL - 1, y + CELL - 1);
+            int number = numbered ? numberedIds.indexOf(face.id) + 1 : 0;
+            // While the agent key picks, a face that left is back to show its number and whether it is picked.
+            if (numbered || !face.id.equals(located)) AgentItem.draw(graphics, face.agent, EDGE, y, now,
+                new AgentItem.Extra(face.folded, number > 9 ? 0 : number, face.id.equals(focus) ? 1 : 0, false));
             y += ROW;
         }
         if (below > 0) more(graphics, y, below);
         graphics.pose().popMatrix();
     }
 
-    /** Your voice beside the face of the agent hearing it, as on its nametag; while transcribing, a light running along a flat line. */
-    private static void voice(GuiGraphicsExtractor graphics, int x, int middle, float[] levels, long now) {
-        int bars = 11, running = (int) (now / 80 % bars);
-        for (int i = 0; i < bars; i++) {
-            int height = levels == null ? 1 : 1 + Math.round(levels[levels.length - bars + i] * 6);
-            int color = levels != null || i == running ? 0xFFFFFFFF : 0x66FFFFFF;
-            graphics.fill(x + i * 2, middle - height / 2, x + i * 2 + 1, middle - height / 2 + height, color);
-        }
-    }
-
-    /** The sidebar row's mark beside a face: "?" when it wants you, a sound wave when you're talking with it, a dot when it has something unread. */
-    static void mark(GuiGraphicsExtractor graphics, boolean wanting, boolean talking, boolean unread, int x, int middle) {
-        if (wanting) graphics.text(Minecraft.getInstance().font, "?", x, middle - 4, 0xFFFFFFFF, true);
-        else if (talking) Draw.pattern(graphics, VoiceSlots.TALK, x, middle - 5, 1, 0xFFFFFFFF);
-        else if (unread) {
-            // Shadowed as the font shadows white text.
-            dot(graphics, x + 1, middle - 1, 0xFF3F3F3F);
-            dot(graphics, x, middle - 2, 0xFFFFFFFF);
-        }
-    }
-
-    /** The unread mark: a 4x4 dot with its corners cut. */
-    static void dot(GuiGraphicsExtractor graphics, int x, int y, int color) {
-        graphics.fill(x + 1, y, x + 3, y + 4, color);
-        graphics.fill(x, y + 1, x + 1, y + 3, color);
-        graphics.fill(x + 3, y + 1, x + 4, y + 3, color);
-    }
-
-    /** A "+N" cell standing in for folded faces. */
+    /** "+N" standing in for the faces that don't fit. */
     private static void more(GuiGraphicsExtractor graphics, int y, int count) {
-        var font = Minecraft.getInstance().font;
-        Draw.shape(graphics, shape -> outline(shape, EDGE, y, 0x66FFFFFF));
         String more = "+" + count;
-        graphics.text(font, more, EDGE + (CELL - font.width(more)) / 2 + 1, y + 5, 0xFFDDDDDD, true);
+        var font = Minecraft.getInstance().font;
+        graphics.text(font, more, EDGE + (CELL - font.width(more)) / 2 + 1, y + 5, 0xFFFFFFFF, true);
     }
 
     /** The end of the longest run of faces from start that fits, with a "+N" cell for each folded side. */
@@ -221,7 +172,7 @@ public final class AgentAvatars {
     /** As many faces as fit: those that want you, then working, then idle; within each, the ones already shown. */
     private List<Face> choose(int available) {
         var ranked = new ArrayList<>(faces);
-        ranked.sort(Comparator.comparingInt((Face face) -> switch (face.activity) { case "wants_you" -> 0; case "working" -> 1; default -> 2; })
+        ranked.sort(Comparator.comparingInt((Face face) -> switch (AgentModels.text(face.agent, "activity")) { case "wants_you" -> 0; case "working" -> 1; default -> 2; })
             .thenComparing(face -> !shown.contains(face.id))
             .thenComparingInt(Face::index));
         for (int count = ranked.size(); count > 0; count--) {
@@ -247,22 +198,16 @@ public final class AgentAvatars {
         return previous == null || !previous.group.equals(face.group) ? 1 : 0;
     }
 
-    /** What a face shows: the agent's activity, or "scripted" while it is idle and a script of its own has the body. */
-    static String activity(JsonObject agent) {
-        String activity = AgentModels.text(agent, "activity");
-        return (AgentModels.flag(agent, "idleRunning") || AgentModels.flag(agent, "scriptRunning")) && !activity.equals("working") && !activity.equals("wants_you") ? "scripted" : activity;
-    }
-
     /** A rectangle at an offset from a mark's corner, with its alpha. */
     interface Shade { void at(int x0, int y0, int x1, int y1, int alpha); }
 
-    /** The script mark, seven pixels square: the face's breathing border in miniature. */
+    /** The script mark on a nametag, seven pixels square: a breathing border. */
     static void scriptMark(long now, Shade out) {
         int alpha = breath(now);
         ring(6, i -> alpha, out);
     }
 
-    /** The working mark, the same square: the face's circling border in miniature. */
+    /** The working mark, the same square: a light circling it. */
     static void workingMark(long now, Shade out) {
         int head = (int) (now / 80 % 24);
         ring(6, i -> {
@@ -284,61 +229,11 @@ public final class AgentAvatars {
     /** A script's border alpha: a slow breath, never fully dark, so it reads as running on its own rather than loading. */
     private static int breath(long now) { return (int) Math.round(150 + 105 * Math.sin(now % 2600 / 2600.0 * 2 * Math.PI)); }
 
-    /** One face as the strip draws it; the sidebar draws its faces with this too, so they line up exactly. */
-    static void face(GuiGraphicsExtractor graphics, JsonObject agent, String activity, int color, int x, int y, long now) {
-        int rgb = color & 0xFFFFFF;
-        Draw.shape(graphics, shape -> border(shape, activity, rgb, x, y, now));
-        AgentPortraits.render(graphics, agent, x + 1, y + 1, CELL - 2);
-        Draw.shape(graphics, shape -> vitals(shape, AgentModels.object(agent, "vitals"), x, y));
-    }
-
-    /** A face's border in the project's color: circling while it works, breathing while a script runs. */
-    private static void border(Draw.Rects shape, String activity, int rgb, int x, int y, long now) {
-        if (activity.equals("working")) {
-            int head = (int) (now / 40 % PERIMETER);
-            ring(CELL - 1, i -> {
-                int behind = Math.floorMod(head - i, PERIMETER);
-                return behind < 10 ? 255 - behind * 20 : 64;
-            }, (x0, y0, x1, y1, alpha) -> shape.fill(x + x0, y + y0, x + x1, y + y1, alpha << 24 | rgb));
-        } else if (activity.equals("scripted")) {
-            outline(shape, x, y, breath(now) << 24 | rgb);
-        } else {
-            outline(shape, x, y, 0xFF000000 | rgb);
-        }
-    }
-
-    /** A mortal body's food as the face's bottom edge, with its health just above. */
-    private static void vitals(Draw.Rects shape, JsonObject vitals, int x, int y) {
-        if (!vitals.has("health")) return;
-        float health = vitals.get("health").getAsFloat() / Math.max(1, vitals.get("maxHealth").getAsFloat());
-        float food = vitals.get("food").getAsFloat() / 20;
-        shape.fill(x, y + CELL - 2, x + CELL, y + CELL, 0xFF1A1A1A);
-        shape.fill(x, y + CELL - 2, x + Math.round(CELL * Math.clamp(health, 0, 1)), y + CELL - 1, 0xFFE0413A);
-        shape.fill(x, y + CELL - 1, x + Math.round(CELL * Math.clamp(food, 0, 1)), y + CELL, 0xFFD39B4A);
-    }
-
-    /** Two darker cells behind a face, standing for the child threads folded under it. */
-    static void stack(GuiGraphicsExtractor graphics, int color, int x, int y) {
-        int dim = 0xFF000000 | (color >> 17 & 0x7F) << 16 | (color >> 9 & 0x7F) << 8 | (color >> 1 & 0x7F);
-        for (int offset = 4; offset > 0; offset -= 2) {
-            graphics.fill(x + offset, y + offset, x + offset + CELL, y + offset + CELL, 0xFF1A1A1A);
-            int at = offset;
-            Draw.shape(graphics, shape -> outline(shape, x + at, y + at, dim));
-        }
-    }
-
     /** Clockwise from the top-left corner around a square's one-pixel border, side + 1 pixels across. */
     private static int[] perimeter(int i, int side) {
         if (i < side) return new int[] {i, 0};
         if (i < 2 * side) return new int[] {side, i - side};
         if (i < 3 * side) return new int[] {side - (i - 2 * side), side};
         return new int[] {0, side - (i - 3 * side)};
-    }
-
-    private static void outline(Draw.Rects shape, int x, int y, int color) {
-        shape.fill(x, y, x + CELL, y + 1, color);
-        shape.fill(x, y + CELL - 1, x + CELL, y + CELL, color);
-        shape.fill(x, y + 1, x + 1, y + CELL - 1, color);
-        shape.fill(x + CELL - 1, y + 1, x + CELL, y + CELL - 1, color);
     }
 }

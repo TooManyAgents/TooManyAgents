@@ -22,8 +22,8 @@ final class AgentOrder {
 
     /** A group's key is its project id, or "status:" and the activity. */
     record Group(String key, String title, boolean project, List<Member> members) {}
-    /** parent: whether it has child threads, shown or not. */
-    record Member(JsonObject agent, int depth, boolean parent) {}
+    /** parent: whether it has child threads, shown or not. folded: how many are hidden under it. */
+    record Member(JsonObject agent, int depth, boolean parent, int folded) {}
 
     private static final List<String> ACTIVITIES = List.of("wants_you", "working", "idle");
     private static final Map<String, String> TITLES = Map.of("wants_you", "Wants you", "working", "Working", "idle", "Idle");
@@ -100,8 +100,13 @@ final class AgentOrder {
     /** Working and actually running: a turn BB holds is pending, but nothing runs until it starts. */
     static boolean busy(JsonObject agent) { return working(agent) && !AgentModels.held(agent); }
 
-    static boolean blocked(JsonObject agent) {
-        if (text(agent, "status").equals("error")) return true;
+    /** Whether it waits for you: on an answer, or stopped by an error. */
+    static boolean blocked(JsonObject agent) { return failed(agent) || asks(agent); }
+
+    static boolean failed(JsonObject agent) { return text(agent, "status").equals("error"); }
+
+    /** Whether it has a question or an approval waiting for you. */
+    static boolean asks(JsonObject agent) {
         for (var value : AgentModels.interactions(agent))
             if (text(value.getAsJsonObject(), "status").equals("pending")) return true;
         return false;
@@ -117,18 +122,21 @@ final class AgentOrder {
         String id = text(agent, "id");
         if (!added.add(id)) return;
         var own = children.getOrDefault(id, List.of());
-        members.add(new Member(agent, depth, !own.isEmpty()));
         if (own.isEmpty()) collapsed.remove(id);
         else collapsed.putIfAbsent(id, TooManyAgentsClientSettings.get().collapseNewChildThreads());
-        boolean folded = collapsed(id);
-        for (var child : own) if (folded) fold(child, depth + 1, children, added, members); else append(child, depth + 1, children, added, members);
+        int place = members.size(), folded = 0;
+        if (collapsed(id)) for (var child : own) folded += fold(child, depth + 1, children, added, members);
+        else for (var child : own) append(child, depth + 1, children, added, members);
+        members.add(place, new Member(agent, depth, !own.isEmpty(), folded));
     }
 
-    /** Under a collapsed parent, only the child threads blocked on you show, all just beneath it. */
-    private static void fold(JsonObject agent, int depth, Map<String, List<JsonObject>> children, Set<String> added, List<Member> members) {
-        if (!added.add(text(agent, "id"))) return;
-        if (blocked(agent)) members.add(new Member(agent, depth, false));
-        for (var child : children.getOrDefault(text(agent, "id"), List.of())) fold(child, depth, children, added, members);
+    /** Under a collapsed parent, only the child threads blocked on you show, all just beneath it. Gives how many don't. */
+    private static int fold(JsonObject agent, int depth, Map<String, List<JsonObject>> children, Set<String> added, List<Member> members) {
+        if (!added.add(text(agent, "id"))) return 0;
+        int folded = 1;
+        if (blocked(agent)) { members.add(new Member(agent, depth, false, 0)); folded = 0; }
+        for (var child : children.getOrDefault(text(agent, "id"), List.of())) folded += fold(child, depth, children, added, members);
+        return folded;
     }
 
     /** A family is as urgent as its most urgent member. */

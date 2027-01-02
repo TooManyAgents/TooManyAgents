@@ -61,10 +61,17 @@ public final class VoiceSlots {
 
     /**
      * Talking with an agent, for the agent chat: its id, itself as its face is drawn, and its name. heard: your words the
-     * agent hasn't been given yet. With no agent, your microphone for the players near you, with nothing to hang up.
+     * agent hasn't been given yet. yours: your voice's latest levels, oldest first. With no agent, your microphone for the
+     * players near you, with nothing to hang up.
      */
-    public record Call(String agentId, JsonObject agent, String name, boolean live, String heard, Mic mic, float yours, float theirs, String words, boolean wrong,
-                       String doing, Runnable micClick, Runnable hangUp) {}
+    public record Call(String agentId, JsonObject agent, String name, boolean live, String heard, Mic mic, float[] yours, float theirs, String words, boolean wrong,
+                       String doing, Runnable micClick, Runnable hangUp) {
+        /** Whether you're heard now, or were just before. */
+        boolean hearsYou() {
+            if (mic == Mic.OPEN) for (float level : yours) if (level > 0) return true;
+            return false;
+        }
+    }
 
     private static final Identifier HOTBAR = Identifier.withDefaultNamespace("hud/hotbar"), SELECTION = Identifier.withDefaultNamespace("hud/hotbar_selection");
     // The hotbar's size, a slot's step in it, an offhand slot's width and the attack indicator's beside it, and the gap before the hotbar.
@@ -77,7 +84,7 @@ public final class VoiceSlots {
         "#.#####.#", "#..###..#", ".#.....#.", "..#####..", "....#....", "..#####.."
     };
     static final String[] SMALL_MIC = {"..###..", "..###..", "..###..", "#.###.#", "#.###.#", ".#...#.", "..###..", "...#...", "..###.."};
-    // Talking with an agent, as sound: the microphone is only ever yours.
+    // Talking with an agent, as sound.
     static final String[] TALK = {
         "....#....", "..#.#....", "..#.#.#..", "#.#.#.#.#", "#.#.#.#.#", "#.#.#.#.#", "..#.#.#..", "..#.#....", "....#...."
     };
@@ -301,7 +308,7 @@ public final class VoiceSlots {
         }
         x = at;
         graphics.text(font, words, x, y + 2, call.wrong() ? RED : !away || hover ? WHITE : SOFT, true);
-        meter(graphics, x + font.width(words) + 5, y + 5, Math.max(call.theirs(), call.mic() == Mic.OPEN ? call.yours() : 0));
+        meter(graphics, x + font.width(words) + 5, y + 5, Math.max(call.theirs(), call.mic() == Mic.OPEN ? call.yours()[call.yours().length - 1] : 0));
     }
 
     /**

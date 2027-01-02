@@ -104,6 +104,8 @@ public final class ModSettings {
             TooManyAgentsClientSettings::agentNames, TooManyAgentsClientSettings::setAgentNames));
         all.add(toggle("speechBubbles", Section.INTERFACE, "Agent replies above nametag", "",
             TooManyAgentsClientSettings::speechBubbles, TooManyAgentsClientSettings::setSpeechBubbles));
+        all.add(toggle("coloredNames", Section.INTERFACE, "Colored project agent nametags", "",
+            TooManyAgentsClientSettings::coloredNames, TooManyAgentsClientSettings::setColoredNames));
         all.add(toggle("stationNames", Section.INTERFACE, "Always show station nametags (vs hover)", "",
             TooManyAgentsClientSettings::stationNames, TooManyAgentsClientSettings::setStationNames));
         all.add(toggle("projectNames", Section.INTERFACE, "Always show project nametags (vs hover)", "",

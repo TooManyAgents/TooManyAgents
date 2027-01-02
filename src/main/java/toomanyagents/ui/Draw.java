@@ -24,6 +24,10 @@ public final class Draw {
         "......###", ".......##", "......#.#", ".....#...", "#####....",
         ".....#...", "......#.#", ".......##", "......###"
     };
+    static final String[] FOLDER = {".......", "###....", "#######", "#.....#", "#.....#", "#.....#", "#######"};
+    // Minecraft's diamond pickaxe, smaller, in its own colors. Each digit is a place in the colors.
+    private static final String[] PICKAXE = {"..3333...", ".3011235.", "..444214.", "....65224", "...657414", "..657.414", ".657..404", "657....4.", "77......."};
+    private static final int[] PICKAXE_COLORS = {0x33EBCB, 0x2BC7AC, 0x27B29A, 0x0E3F36, 0x082520, 0x896727, 0x493615, 0x281E0B};
 
     private Draw() {}
 
@@ -122,13 +126,17 @@ public final class Draw {
         *///?}
     }
 
-    /** A project's six-pixel mark: the world's grass block, or a square in the project's color. */
-    static void project(GuiGraphicsExtractor graphics, int argb, int x, int y) {
-        if ((argb & 0xFFFFFF) != toomanyagents.ProjectColor.rgb("white")) { graphics.fill(x, y, x + 6, y + 6, argb); return; }
+    /** A project's mark with its middle this far down: a square in its color, six pixels wide, or the world's pickaxe, nine and starting one further left. */
+    static void project(GuiGraphicsExtractor graphics, int argb, float x, float middle) {
+        boolean world = (argb & 0xFFFFFF) == toomanyagents.ProjectColor.rgb("white");
         graphics.pose().pushMatrix();
-        translate(graphics, x - 1, y - 1);
-        scale(graphics, 0.5F);
-        graphics.item(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.GRASS_BLOCK), 0, 0);
+        // Each of its pixels starts on one of the screen's.
+        float pixels = Picture.pixels(graphics), top = poseY(graphics) / poseScale(graphics);
+        translate(graphics, world ? x - 1 : x, Math.round((top + middle - (world ? 4.5F : 3)) * pixels) / pixels - top);
+        if (world) shape(graphics, out -> {
+            for (int i = 0; i < PICKAXE_COLORS.length; i++) rows(out, PICKAXE, (char) ('0' + i), 0, 0, argb & 0xFF000000 | PICKAXE_COLORS[i]);
+        });
+        else graphics.fill(0, 0, 6, 6, argb);
         graphics.pose().popMatrix();
     }
 
@@ -204,15 +212,20 @@ public final class Draw {
         graphics.pose().pushMatrix();
         translate(graphics, x, y);
         scale(graphics, scale);
-        shape(graphics, shape -> {
-            for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++) {
-                if (rows[row].charAt(col) != '#') continue;
-                int start = col;
-                while (col + 1 < rows[row].length() && rows[row].charAt(col + 1) == '#') col++;
-                shape.fill(start, row, col + 1, row + 1, color);
-            }
-        });
+        shape(graphics, shape -> rows(shape, rows, 0, 0, color));
         graphics.pose().popMatrix();
+    }
+
+    /** Rows of '#' from x, y, each pixel one unit. */
+    static void rows(Rects out, String[] rows, int x, int y, int color) { rows(out, rows, '#', x, y, color); }
+
+    private static void rows(Rects out, String[] rows, char ink, int x, int y, int color) {
+        for (int row = 0; row < rows.length; row++) for (int col = 0; col < rows[row].length(); col++) {
+            if (rows[row].charAt(col) != ink) continue;
+            int start = col;
+            while (col + 1 < rows[row].length() && rows[row].charAt(col + 1) == ink) col++;
+            out.fill(x + start, y + row, x + col + 1, y + row + 1, color);
+        }
     }
 
     static int background() { return Minecraft.getInstance().options.getBackgroundColor(0.25F); }

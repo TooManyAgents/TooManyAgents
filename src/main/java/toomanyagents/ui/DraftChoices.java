@@ -10,8 +10,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
 
@@ -22,10 +20,11 @@ import toomanyagents.TooManyAgentsClientSettings;
 final class DraftChoices {
     static final String NEW = "New project…", CONTINUE = "Continue a session…";
     private static final int WHITE = Composer.WHITE, TEXT = 0xFFAEB6B5, DIM = Composer.DIM, ROW = 14, LEAD = 18;
+    private static final int WORLD = 0xFF000000 | ProjectColor.rgb("white");
     // The two kinds' cards, and the most room beside them.
     private static final int CARD = 24, WIDEST = 308;
-    // A portrait in the sidebar, inside its border.
-    private static final int FACE = AgentAvatars.CELL - 2;
+    // A portrait before the grid scales it.
+    static final int FACE = AgentAvatars.CELL - 2;
     private static final String[] PENCIL = {".....##", "....#.#", "...#.#.", "..#.#..", ".#.#...", "##.....", "#......"};
     // How much of the last row shows while there are more.
     private static final int PEEK = 9;
@@ -95,7 +94,7 @@ final class DraftChoices {
         var world = world();
         boolean picked = !draft.offered(), worlds = picked && draft.worldDraft();
         if (world != null) {
-            card(g, x, y, width, "World agent", -1, worlds, !picked, !picked ? () -> draft.selectProject(AgentModels.text(world, "id")) : worlds ? this::picked : draft::switchKind);
+            card(g, x, y, width, "World agent", WORLD, worlds, !picked, !picked ? () -> draft.selectProject(AgentModels.text(world, "id")) : worlds ? this::picked : draft::switchKind);
             y += CARD + 8;
         }
         if (!TooManyAgentsClientSettings.get().spawns(false)) return;
@@ -129,7 +128,7 @@ final class DraftChoices {
                 g.fill(x, line - 3, x + width, line + ROW - 3, 0x20FFFFFF);
                 Draw.pattern(g, AgentSearchScreen.TICK, x + width - 14, line, 1, WHITE);
             }
-            Draw.project(g, worlds && !lit ? color(project) & 0x80FFFFFF : color(project), x + 5, line + 1);
+            Draw.project(g, worlds && !lit ? color(project) & 0x80FFFFFF : color(project), x + 5, line + 3.5F);
             g.text(font, Draw.ellipsis(font, AgentModels.text(project, "name"), width - 36), x + 17, line, on || lit ? WHITE : text, false);
         });
         y += shown + 6;
@@ -146,20 +145,20 @@ final class DraftChoices {
     private int chosen(GuiGraphicsExtractor g, int x, int y, int width) {
         boolean worlds = draft.worldDraft();
         var project = projects.stream().filter(each -> AgentModels.text(each, "id").equals(draft.projectId())).findFirst().orElse(new JsonObject());
-        card(g, x, y, width, Draw.ellipsis(font, worlds ? "World agent" : draft.projectControl().label.get(), width - 46), worlds ? -1 : color(project), true, false, () -> listing = true);
+        card(g, x, y, width, Draw.ellipsis(font, worlds ? "World agent" : draft.projectControl().label.get(), width - 46), worlds ? WORLD : color(project), true, false, () -> listing = true);
         Draw.pattern(g, DOWN, x + width - 16, y + (CARD - 4) / 2, 1, WHITE);
         return y + CARD;
     }
 
     private static final String[] DOWN = {"#######", ".#####.", "..###..", "...#..."};
 
-    /** A button for where the agent goes, with a square in this color, or for -1 the world's grass block. ready: before anything is picked, when none is dimmed. */
+    /** A button for where the agent goes, with a folder in this color, or the world's pickaxe. ready: before anything is picked, when none is dimmed. */
     private void card(GuiGraphicsExtractor g, int x, int y, int width, String label, int ink, boolean current, boolean ready, Runnable action) {
         boolean over = over(x, y, x + width, y + CARD);
         g.fill(x, y, x + width, y + CARD, current ? 0x20FFFFFF : over ? 0x18FFFFFF : 0x0CFFFFFF);
         g.outline(x, y, width, CARD, current ? WHITE : over ? 0xFFA0A0A0 : 0xFF5C6264);
-        if (ink == -1) g.item(new ItemStack(Items.GRASS_BLOCK), x + 5, y + (CARD - 16) / 2);
-        else g.fill(x + 9, y + (CARD - 8) / 2, x + 17, y + (CARD + 8) / 2, ink);
+        if (ink == WORLD) Draw.project(g, ink, x + 10, y + (CARD - 8) / 2 + 3.5F);
+        else Draw.pattern(g, Draw.FOLDER, x + 10, y + (CARD - 8) / 2, 1, ink);
         g.text(font, Draw.ellipsis(font, label, width - 30), x + 26, y + (CARD - 8) / 2, current || ready || over ? WHITE : Composer.MUTED, false);
         hits.add(new Hit(x, y, x + width, y + CARD, action));
     }
@@ -204,8 +203,6 @@ final class DraftChoices {
         gridX = x;
         gridStep = cell;
         gridScroll = Math.clamp(gridScroll, 0, all - shown);
-        // Making a portrait takes a moment, so a list opened for the first time fills in over a few frames.
-        int makes = 4;
         g.enableScissor(x - 2, y - 2, x + width + 2, y + shown - 2);
         for (int i = gridScroll / cell * columns; i < cells && i / columns * cell - gridScroll < shown; i++) {
             int left = x + i % columns * cell, top = y + i / columns * cell - gridScroll, right = left + size, low = top + size;
@@ -223,10 +220,9 @@ final class DraftChoices {
                 Draw.translate(g, left, top);
                 Draw.scale(g, scale);
                 if (current && dressed && !toomanyagents.Variants.modded(mob)) AgentPortraits.render(g, mob, SpawnGhost.bodyVariants(), 0, 0, FACE);
-                else if (AgentPortraits.made(mob) || makes-- > 0) AgentPortraits.render(g, mob, 0, 0, FACE);
+                else AgentPortraits.render(g, mob, 0, 0, FACE, in ? -1 : over ? 0xC0FFFFFF : 0x60FFFFFF);
                 g.pose().popMatrix();
-                if (!in) g.fill(left, top, right, low, over ? 0x30181E1A : 0x78181E1A);
-                else if (editing) {
+                if (in && editing) {
                     g.fill(right - 9, low - 8, right, low, 0xFF101214);
                     Draw.pattern(g, AgentSearchScreen.TICK, right - 8, low - 7, 1, WHITE);
                 }

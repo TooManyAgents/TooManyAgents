@@ -919,7 +919,7 @@ final class Composer {
 
     int chipWidth(Control control) {
         int label = control.mark == Mark.PROVIDER && ProviderIcon.hasOwn(control.markValue.get()) ? ProviderIcon.SIZE : font.width(chipLabel(control));
-        int mark = control.mark == Mark.PROJECT || control.on != null ? 9 : 0;
+        int mark = control.mark == Mark.PROJECT ? 10 : control.on != null ? 9 : 0;
         return (badged(control) ? KeyBadge.width(control.letter) + 4 : 0) + mark + label + (control == corner ? 3 + UP.length : 0);
     }
 
@@ -1000,10 +1000,10 @@ final class Composer {
         if (badged(control)) at += KeyBadge.draw(graphics, control.letter, at, y) + 4;
         int color = control.color.getAsInt();
         if (control.mark == Mark.PROJECT) {
-            Draw.project(graphics, 0xFF000000 | Integer.parseInt(control.markValue.get().isBlank() ? "808080" : control.markValue.get(), 16), at, y + 2);
-            at += 9;
+            Draw.project(graphics, 0xFF000000 | Integer.parseInt(control.markValue.get().isBlank() ? "808080" : control.markValue.get(), 16), at, y + 4.5F);
+            at += 10;
         } else if (control.on != null) {
-            // Unlike the project's solid mark. Its label dims with it when off.
+            // Its label dims with it when off.
             boolean on = control.on.getAsBoolean();
             if (!on) color = MUTED;
             checkbox(graphics, at, y + 2, on, color);
@@ -1118,7 +1118,7 @@ final class Composer {
             at += KeyBadge.width("9") + 5;
             switch (control.mark) {
                 case MOB -> { AgentPortraits.render(graphics, option.value(), at, rowY + 1, 10); at += 13; }
-                case PROJECT -> { Draw.project(graphics, option.color(), at + 2, rowY + 3); at += 13; }
+                case PROJECT -> { Draw.project(graphics, option.color(), at + 1, rowY + 5.5F); at += 13; }
                 case PROVIDER -> { ProviderIcon.render(graphics, option.value(), at, rowY + 2); at += 13; }
                 default -> {}
             }

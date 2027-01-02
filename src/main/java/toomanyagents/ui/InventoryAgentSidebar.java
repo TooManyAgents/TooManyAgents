@@ -12,14 +12,13 @@ import java.util.function.Consumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import toomanyagents.ProjectColor;
 import toomanyagents.TooManyAgentsClientSettings;
 
 /**
- * This world's agents beside the chat. Faces keep their places whether open or collapsed, and the HUD's face strip
- * uses the same places; opening fills the headers' empty room and slides each face's name and task out beside it.
+ * This world's agents beside the chat. Faces keep their places whether open or collapsed, but for child threads, which
+ * step in from their parent when open. The HUD's face strip uses the same places; opening fills the headers' empty room
+ * and slides each face's name and task out beside it.
  * Drawn at the faces' scale from the screen's corner so the faces sit exactly where the strip draws them;
  * its text, task titles included, matches the chat's size. Collapsed, the face under the pointer slides its own row
  * out over whatever is beside it; as the inventory's icons it stays collapsed. The host owns input routing.
@@ -29,7 +28,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
     private static final int CELL = AgentAvatars.CELL, EDGE = AgentAvatars.EDGE, TOP = AgentAvatars.TOP;
     // Where the list is cut off as it scrolls, just below the header row.
     private static final int CLIP = 22;
-    private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E;
+    private static final int WHITE = 0xFFFFFFFF, MUTED = 0xFF9A9A9A, DIM = 0xFF6E6E6E, HEADING = 0xFFB8B8B8;
     private static final long TOGGLE_MS = 220, SORT_MS = 320;
     private static final String[] INFO = {"..#####..", ".#.....#.", "#...#...#", "#.......#", "#...#...#", "#...#...#", "#...#...#", ".#.....#.", "..#####.."};
     private static final String[] SORT = {"..#...#..", ".###..#..", "#.#.#.#..", "..#...#..", "..#...#..", "..#...#..", "..#.#.#.#", "..#..###.", "..#...#.."};
@@ -46,10 +45,10 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
     private static final String SEARCH = "Search", NEW = "+ New Agent";
     // Where the header's words can start, past the toggle, and the room between them.
     private static final int HEADER = 22, GAP = 8;
-    // Room a row keeps beside its name for the fold and the three hover actions.
-    private static final int ACTIONS = 50;
+    // How wide each of a row's buttons is. They are as tall as the row.
+    private static final int BUTTON = 13;
 
-    private record Row(JsonObject agent, String id, int depth, boolean parent, int y, int number) {}
+    private record Row(JsonObject agent, String id, int depth, boolean parent, int folded, int y, int number) {}
     private record Header(AgentOrder.Group group, int y) {}
     private record Layout(List<Row> rows, List<Header> headers, int bottom) {}
     private record Hit(int x0, int y0, int x1, int y1, Runnable action) {
@@ -134,7 +133,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
     float openness() { return ease(open); }
     /** Whether the pointer still belongs to the sidebar: open, its edge's grip reaches just past it; collapsed, so does a face's slid-out row. */
     boolean reaches(double x, double y) {
-        return x < visibleWidth() + (open >= 1 ? 2 : 0) || popped != null && x < poppedRight && y >= poppedY - 1 && y < poppedY + CELL + 1;
+        return x < visibleWidth() + (open >= 1 ? 2 : 0) || popped != null && x < poppedRight && y >= poppedY - 2 && y < poppedY + CELL + 2;
     }
 
     /** The width the edge was dragged to, never narrower than the details column's minimum or what the header and footer need. */
@@ -227,7 +226,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
             y += AgentAvatars.HEADER;
             headers.add(new Header(group, y));
             for (var member : group.members()) {
-                rows.add(new Row(member.agent(), text(member.agent(), "id"), member.depth(), member.parent(), y, ++number));
+                rows.add(new Row(member.agent(), text(member.agent(), "id"), member.depth(), member.parent(), member.folded(), y, ++number));
                 y += AgentAvatars.ROW;
             }
         }
@@ -282,7 +281,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
             int y = Math.round(lerp(from, target, u));
             drawnY.put(row.id(), y);
             boolean moving = sorting < 1 && from != target;
-            boolean over = within(mouseX, mouseY, 0, y - 1, w, y + CELL + 1) && mouseY >= TOP - 2 && mouseY < listBottom();
+            boolean over = within(mouseX, mouseY, 0, y - 2, w, y + CELL + 2) && mouseY >= TOP - 2 && mouseY < listBottom();
             if (over) hovered = row;
             agentRow(g, row, y, w, e, text * (moving ? Math.abs(1 - 2 * u) : 1), over, keys, mouseX, mouseY, now);
         }
@@ -300,16 +299,11 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
         if (hovered == null && popped != null && reaches(mouseX, mouseY))
             for (var row : layout.rows()) if (row.id().equals(popped)) hovered = row;
         popped = null;
-        // As the inventory's icons, each face keeps the strip's mark beside it, until its row slides out over it.
-        // The one being located shows the pin instead.
-        if (icons) for (var row : layout.rows()) {
-            int y = drawnY.get(row.id());
-            if (row == hovered || y < TOP - 2 || y + CELL > listBottom()) continue;
-            if (row.id().equals(AgentLocator.target())) Draw.pattern(g, LOCATE, EDGE + CELL + 3, y + 5, 7 / 9F, WHITE);
-            else AgentAvatars.mark(g, AgentOrder.blocked(row.agent()), VoiceSlots.with(row.id()), !AgentOrder.busy(row.agent()) && AgentModels.unread(row.agent()), EDGE + CELL + 4, y + CELL / 2);
-        }
         if (hovered != null && e <= 0) slideOut(g, layout.rows(), hovered, drawnY.get(hovered.id()), keys, mouseX, mouseY, now);
-        else if (hovered != null && within(mouseX, mouseY, EDGE, drawnY.get(hovered.id()), EDGE + CELL, drawnY.get(hovered.id()) + CELL)) tag(g, hovered, drawnY.get(hovered.id()));
+        else if (hovered != null) {
+            int faceX = faceX(hovered, e), faceY = drawnY.get(hovered.id());
+            if (within(mouseX, mouseY, faceX, faceY, faceX + CELL, faceY + CELL)) tag(g, hovered, faceX, faceY);
+        }
         usagePopup.render(g, font, type(), w, height, mouseX, mouseY);
         aboutPopup.render(g, font, type(), w, height, mouseX, mouseY);
         if (!actionTooltip.isBlank()) g.setTooltipForNextFrame(font, font.split(Component.literal(actionTooltip), Math.max(120, width / 2)),
@@ -361,11 +355,14 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
     private int width(String text, float scale) { return (int) Math.ceil(net.minecraft.client.Minecraft.getInstance().font.width(text) * scale); }
     private String fit(String text, int room, float scale) { return Draw.ellipsis(text, (int) (room / scale)); }
 
-    /** A label cut to fit. With the pointer on its text, and only there, a tooltip shows whole what it leaves out. */
-    private String fitted(GuiGraphicsExtractor g, String text, String whole, int room, float x, float y, int color, float scale, boolean shadow, int mouseX, int mouseY) {
+    /**
+     * A label cut to fit. With the pointer on its text, and only there, a tooltip shows whole what it leaves out
+     * even in the room it has at rest.
+     */
+    private String fitted(GuiGraphicsExtractor g, String text, String whole, int room, int rest, float x, float y, int color, float scale, boolean shadow, int mouseX, int mouseY) {
         String shown = fit(text, room, scale);
         label(g, shown, x, y, color, scale, shadow);
-        if (!shown.equals(whole) && within(mouseX, mouseY, (int) x, (int) y, (int) x + width(shown, scale), (int) Math.ceil(y + 8 * scale)))
+        if (within(mouseX, mouseY, (int) x, (int) y, (int) x + width(shown, scale), (int) Math.ceil(y + 8 * scale)) && !fit(text, rest, scale).equals(whole))
             actionTooltip = whole;
         return shown;
     }
@@ -374,42 +371,40 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
 
     /** A project's name above its agents, with a key for a new agent in it and, on hover, its settings. */
     private void headerRow(GuiGraphicsExtractor g, Header header, int y, int w, float alpha, int mouseX, int mouseY) {
-        int top = y - 12;
+        int top = y - 13;
         if (y < CLIP || top > listBottom()) return;
         var group = header.group();
         var project = projects.get(group.key());
         boolean world = project != null && text(project, "kind").equals("world");
-        int x = 6;
-        if (world) {
-            // The world's own color is never shown; its grass block marks it instead.
-            g.pose().pushMatrix();
-            Draw.translate(g, x - 1, top + 1);
-            Draw.scale(g, 0.5F);
-            g.item(new ItemStack(Items.GRASS_BLOCK), 0, 0);
-            g.pose().popMatrix();
-            x += 10;
-        } else if (group.project()) {
-            g.fill(x, top + 2, x + 6, top + 8, alpha(0xFF000000 | ProjectColor.rgb(project == null ? "" : ProjectColor.of(project)), alpha));
-            x += 9;
-        }
-        boolean over = within(mouseX, mouseY, 0, top - 1, w, top + 11);
+        boolean over = within(mouseX, mouseY, 0, top - 2, w, top + 11);
         boolean spawns = toomanyagents.TooManyAgentsClientSettings.get().spawns(world);
         int actions = group.project() && project != null ? (spawns ? 14 : 0) + (world ? 0 : 12) : 0;
-        fitted(g, group.title(), group.title(), w - x - 6 - actions, x, middle(top + 1, type()), alpha(DIM, alpha), type(), false, mouseX, mouseY);
+        // It meets the row beneath.
+        if (over && actions > 0) g.fill(2, top - 2, w - 2, top + 11, alpha(0x0CFFFFFF, alpha));
+        int x = 6;
+        if (group.project()) {
+            int color = 0xFF000000 | ProjectColor.rgb(world ? "white" : project == null ? "" : ProjectColor.of(project));
+            Draw.project(g, alpha(color, alpha), x, middle(top + 1, type()) + 3.5F * type());
+            x += 11;
+        }
+        fitted(g, group.title(), group.title(), w - x - 6 - actions, w - x - 6 - actions, x, middle(top + 1, type()), alpha(HEADING, alpha), type(), false, mouseX, mouseY);
         if (actions == 0) return;
         String id = group.key();
         int plusX = w - 11;
         if (spawns) {
-            boolean overPlus = within(mouseX, mouseY, plusX - 3, top - 1, plusX + 8, top + 11);
+            boolean overPlus = within(mouseX, mouseY, plusX - 3, top - 2, plusX + 8, top + 11);
             label(g, "+", plusX, middle(top + 1, type()), alpha(overPlus ? WHITE : over ? MUTED : DIM, alpha), type(), false);
-            hits.add(new Hit(plusX - 3, top - 1, plusX + 8, top + 11, () -> newAgent.accept(id)));
+            hits.add(new Hit(plusX - 3, top - 2, plusX + 8, top + 11, () -> newAgent.accept(id)));
         }
         if (world || text(project, "kind").equals("personal") || !over) return;
         int editX = spawns ? plusX - 12 : plusX;
-        boolean overEdit = within(mouseX, mouseY, editX - 3, top - 1, editX + 9, top + 11);
+        boolean overEdit = within(mouseX, mouseY, editX - 3, top - 2, editX + 9, top + 11);
         label(g, "…", editX, middle(top + 1, type()), alpha(overEdit ? WHITE : MUTED, alpha), type(), false);
-        hits.add(new Hit(editX - 3, top - 1, editX + 9, top + 11, () -> editProject.accept(id)));
+        hits.add(new Hit(editX - 3, top - 2, editX + 9, top + 11, () -> editProject.accept(id)));
     }
+
+    /** Where a row's face starts. Child threads step in from their parent as the sidebar opens; collapsed, every face is in line with the HUD's. */
+    private static int faceX(Row row, float e) { return EDGE + Math.round(Math.min(row.depth(), 3) * 8 * e); }
 
     /** Name and provider above the task title. */
     private void agentRow(GuiGraphicsExtractor g, Row row, int y, int w, float e, float alpha, boolean over, boolean keys, int mouseX, int mouseY, long now) {
@@ -417,71 +412,44 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
         var agent = row.agent();
         boolean chosen = !icons && row.id().equals(selected);
         boolean confirming = row.id().equals(archivePending);
-        if (chosen && alpha > 0) g.fill(2, y - 1, w - 2, y + 19, alpha(0x14FFFFFF, alpha));
-        else if (over && alpha > 0) g.fill(2, y - 1, w - 2, y + 19, alpha(0x0CFFFFFF, alpha));
-        hits.add(new Hit(0, y - 1, w, y + CELL + 1, () -> select.accept(row.id())));
-        String activity = AgentAvatars.activity(agent);
-        int color = 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor"));
-        if (row.parent() && AgentOrder.collapsed(row.id())) AgentAvatars.stack(g, color, EDGE, y);
-        AgentAvatars.face(g, agent, activity, color, EDGE, y, now);
-        if (chosen && e < 1) g.outline(EDGE - 2, y - 2, CELL + 4, CELL + 4, alpha(WHITE, 1 - e));
-        if (keys && numbersShown.getAsBoolean() && row.number() <= 9) KeyBadge.drawCorner(g, String.valueOf(row.number()), EDGE + CELL - 1, y + CELL - 1);
+        if (chosen && alpha > 0) g.fill(2, y - 2, w - 2, y + CELL + 2, alpha(0x14FFFFFF, alpha));
+        else if (over && alpha > 0) g.fill(2, y - 2, w - 2, y + CELL + 2, alpha(0x0CFFFFFF, alpha));
+        hits.add(new Hit(0, y - 2, w, y + CELL + 2, () -> select.accept(row.id())));
+        boolean locating = row.id().equals(AgentLocator.target());
+        // Open, the row says itself which is chosen and located.
+        int faceX = faceX(row, e);
+        AgentItem.draw(g, agent, faceX, y, now, new AgentItem.Extra(row.folded(), keys && numbersShown.getAsBoolean() && row.number() <= 9 ? row.number() : 0,
+            chosen ? 1 - e : 0, icons && locating));
         if (alpha <= 0) return;
 
-        int x = EDGE + CELL + 5 + Math.min(row.depth(), 3) * 6, right = w - 6;
+        int x = faceX + CELL + 5, rest = w - 6, right = w - 2;
         boolean working = AgentOrder.busy(agent);
-        boolean wanting = AgentOrder.blocked(agent);
-        // Hovering trades the mark for the row's own actions. The pin stays, lit, while its agent is being located.
-        boolean locating = row.id().equals(AgentLocator.target());
-        boolean pinned = AgentLocator.locatable(agent) && (over || confirming || locating);
-        int actionsX = right - (pinned ? 31 : 19);
-        if (pinned) {
-            boolean overLocate = within(mouseX, mouseY, right - 33, y - 1, right - 22, y + 10);
-            Draw.pattern(g, LOCATE, right - 31, y + 1, 7 / 9F, alpha(overLocate || locating ? WHITE : MUTED, alpha));
-            if (overLocate) actionTooltip = locating ? "Stop locating" : "Locate";
-            hits.add(new Hit(right - 33, y - 1, right - 22, y + 10, () -> locate(row.id())));
-        }
-        if (over || confirming) {
-            // The dot marks it unread and the ring marks it read. A request stays until it's answered, so it keeps its "?", in place unless Archive is there.
-            if (!wanting) {
-                boolean unread = AgentModels.unread(agent), overUnread = within(mouseX, mouseY, right - 21, y - 1, right - 10, y + 10);
-                Draw.pattern(g, unread ? READ : UNREAD, right - 19, y + 1, 7 / 9F, alpha(overUnread ? WHITE : MUTED, alpha));
-                if (overUnread) actionTooltip = unread ? "Mark read" : "Mark unread";
-                hits.add(new Hit(right - 21, y - 1, right - 10, y + 10, () -> { if (unread) access.markRead(row.id(), 0); else markUnread(row.id()); }));
-            } else label(g, "?", working ? right - width("?") : right - 17, y + 2, alpha(WHITE, alpha), type(), true);
-            if (!working) {
-                boolean overArchive = within(mouseX, mouseY, right - 9, y - 1, right + 2, y + 10);
-                Draw.pattern(g, confirming ? CONFIRM : ARCHIVE, right - 7, y + 1, 7 / 9F,
-                    alpha(confirming ? (overArchive ? 0xFFFF9A8A : 0xFFFF6858) : overArchive ? WHITE : MUTED, alpha));
-                if (overArchive) actionTooltip = confirming ? "Confirm archive" : "Archive";
-                hits.add(new Hit(right - 9, y - 1, right + 2, y + 10, () -> { if (confirming) archive(row.id()); else archivePending = row.id(); }));
+        // Hovering shows the row's buttons, from the right, and its text ends before them. The pin stays, lit, while its
+        // agent is being located, in the place it has among them, so none of them comes up under a pointer on its way to it.
+        boolean buttons = over || confirming, pinned = AgentLocator.locatable(agent) && (buttons || locating);
+        if (buttons || pinned) {
+            if (!working) right = !buttons ? right - BUTTON : button(g, confirming ? CONFIRM : ARCHIVE, right, y, alpha, confirming ? 0xFFFF6858 : MUTED, confirming ? 0xFFFF9A8A : WHITE,
+                confirming ? "Confirm archive" : "Archive", mouseX, mouseY, () -> { if (confirming) archive(row.id()); else archivePending = row.id(); });
+            // The dot marks it unread and the ring marks it read. A request stays until it's answered, so neither would do anything.
+            if (!AgentOrder.blocked(agent)) {
+                boolean unread = AgentModels.unread(agent);
+                right = !buttons ? right - BUTTON : button(g, unread ? READ : UNREAD, right, y, alpha, MUTED, WHITE, unread ? "Mark read" : "Mark unread", mouseX, mouseY,
+                    () -> { if (unread) access.markRead(row.id(), 0); else markUnread(row.id()); });
             }
-        } else if (wanting) {
-            label(g, "?", right - width("?"), y + 2, alpha(WHITE, alpha), type(), true);
-            if (!pinned) actionsX = right - width("?") - 4;
-        } else if (!working && AgentModels.unread(agent)) {
-            AgentAvatars.dot(g, right - 4, y + 3, alpha(WHITE, alpha));
-            if (!pinned) actionsX = right - 8;
-        } else if (!pinned) actionsX = right;
-        if (row.parent()) {
-            // As BB's sidebar does it: a chevron before the row's marks folds its child threads away.
-            // It keeps one place, clear of the hover actions, so it never moves under the pointer.
-            boolean collapsed = AgentOrder.collapsed(row.id());
-            int foldX = right - 43;
-            boolean overFold = within(mouseX, mouseY, foldX - 2, y - 1, foldX + 9, y + 10);
-            Draw.pattern(g, collapsed ? FOLDED : UNFOLDED, foldX, y + 1, 7 / 9F, alpha(overFold ? WHITE : over ? MUTED : DIM, alpha));
-            if (overFold) actionTooltip = collapsed ? "Show child agents" : "Hide child agents";
-            hits.add(new Hit(foldX - 2, y - 1, foldX + 9, y + 10, () -> { AgentOrder.toggle(row.id()); refresh(); }));
-            actionsX = foldX - 3;
         }
+        if (pinned) right = button(g, LOCATE, right, y, alpha, locating ? WHITE : MUTED, WHITE, locating ? "Stop locating" : "Locate", mouseX, mouseY, () -> locate(row.id()));
+        if (row.parent() && buttons) {
+            boolean collapsed = AgentOrder.collapsed(row.id());
+            right = button(g, collapsed ? FOLDED : UNFOLDED, right, y, alpha, MUTED, WHITE, collapsed ? "Show child agents" : "Hide child agents", mouseX, mouseY,
+                () -> { AgentOrder.toggle(row.id()); refresh(); });
+        }
+        int end = Math.min(rest, right - 3);
         String provider = text(agent, "providerId");
         float type = type();
         int iconW = ProviderIcon.textureFor(provider) == null ? 0 : Math.round((ProviderIcon.SIZE + 3) * type);
-        // A sound wave after it on the agent you're talking with.
-        int talkW = VoiceSlots.with(row.id()) ? Math.round((VoiceSlots.TALK_WIDTH + 4) * type) : 0;
         // The name and task title center as one block on the face.
         float top = y + (CELL - 15 * type - 2) / 2;
-        String name = fitted(g, text(agent, "name"), text(agent, "name"), actionsX - 4 - iconW - talkW - x, x, top, alpha(WHITE, alpha), type, true, mouseX, mouseY);
+        String name = fitted(g, text(agent, "name"), text(agent, "name"), end - iconW - x, rest - iconW - x, x, top, alpha(WHITE, alpha), type, true, mouseX, mouseY);
         if (iconW > 0 && alpha > 0.5F) {
             // At the name's scale, as the chat draws it beside its text.
             g.pose().pushMatrix();
@@ -490,24 +458,31 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
             ProviderIcon.render(g, provider, 0, 0);
             g.pose().popMatrix();
         }
-        if (talkW > 0) Draw.pattern(g, VoiceSlots.TALK, x + width(name) + iconW + 4 * type, top - type, type, alpha(WHITE, alpha));
-
-        // In the project's color, as the agent's nametag shows it.
         int project = 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor"));
-        fitted(g, AgentUiAccess.task(agent), AgentModels.fullTask(agent), right - x, x, top + 8 * type + 2, alpha(project, alpha), type, false, mouseX, mouseY);
+        fitted(g, AgentUiAccess.task(agent), AgentModels.fullTask(agent), end - x, rest - x, x, top + 8 * type + 2, alpha(project, alpha), type, false, mouseX, mouseY);
+    }
+
+    /** One of a row's buttons, ending at right. Returns where it starts. */
+    private int button(GuiGraphicsExtractor g, String[] icon, int right, int y, float alpha, int color, int lit, String name, int mouseX, int mouseY, Runnable action) {
+        int left = right - BUTTON;
+        boolean over = within(mouseX, mouseY, left, y - 2, right, y + CELL + 2);
+        Draw.pattern(g, icon, left + 2, y + 5, 1, alpha(over ? lit : color, alpha));
+        if (over) actionTooltip = name;
+        hits.add(new Hit(left, y - 2, right, y + CELL + 2, action));
+        return left;
     }
 
     /** Hovering an open sidebar's face says where it works: the color is the project, the tag names it. */
-    private void tag(GuiGraphicsExtractor g, Row row, int y) {
+    private void tag(GuiGraphicsExtractor g, Row row, int faceX, int y) {
         var agent = row.agent();
         String project = text(agent, "projectName").isBlank() ? "No project" : text(agent, "projectName");
-        int x0 = EDGE + CELL + 4, x1 = x0 + width(project) + 17, y1 = y + Math.round(9 * type()) + 6;
+        int x0 = faceX + CELL + 4, x1 = x0 + width(project) + 19, y1 = y + Math.round(9 * type()) + 6;
         g.pose().pushMatrix();
         Draw.lift(g, 400);
         g.fill(x0, y, x1, y1, 0xE0000000);
         g.outline(x0, y, x1 - x0, y1 - y, 0x30FFFFFF);
-        Draw.project(g, 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor")), x0 + 4, y + 3);
-        label(g, project, x0 + 13, y + 3, WHITE, type(), false);
+        Draw.project(g, 0xFF000000 | ProjectColor.rgb(text(agent, "projectColor")), x0 + 4, y + 3 + 3.5F * type());
+        label(g, project, x0 + 15, y + 3, WHITE, type(), false);
         g.pose().popMatrix();
     }
 
@@ -520,8 +495,7 @@ public final class InventoryAgentSidebar extends PlainInputScreen {
         for (var each : rows) {
             var agent = each.agent();
             int icon = ProviderIcon.textureFor(text(agent, "providerId")) == null ? 0 : Math.round((ProviderIcon.SIZE + 3) * type());
-            if (VoiceSlots.with(each.id())) icon += Math.round((VoiceSlots.TALK_WIDTH + 4) * type());
-            need = Math.max(need, EDGE + CELL + 5 + Math.min(each.depth(), 3) * 6 + Math.max(width(text(agent, "name")) + icon + ACTIONS, width(AgentUiAccess.task(agent))) + 8);
+            need = Math.max(need, EDGE + CELL + 5 + Math.max(width(text(agent, "name")) + icon, width(AgentUiAccess.task(agent))) + (each.parent() ? 4 : 3) * BUTTON + 6);
         }
         popped = row.id();
         poppedY = y;
