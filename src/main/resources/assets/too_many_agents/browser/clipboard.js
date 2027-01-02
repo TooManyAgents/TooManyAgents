@@ -10,6 +10,12 @@
       if (!event.isTrusted) return;
       const text = String(getSelection()), selected = text || getSelection().type === 'Range' ? text : null;
       own = '';
+      // A page that puts in its own text may also keep the event from getting any further.
+      const data = event.clipboardData, {setData} = data;
+      data.setData = (format, value) => {
+        setData.call(data, format, value);
+        own = data.getData('text/plain');
+      };
       // Once Chromium has the copy, so that the game's comes last. Empty for a picture, or for what nobody may see.
       setTimeout(() => {
         const copy = event.defaultPrevented ? own : selected;

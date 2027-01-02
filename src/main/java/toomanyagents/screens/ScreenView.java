@@ -1089,6 +1089,13 @@ final class ScreenView implements ScreenBrowser.View {
         title = "";
         page.release();
         popup.release();
+        // Leaving a world drops the uploads still waiting, which would have freed these.
+        synchronized (copies) {
+            for (int slot = 0; slot < copies.length; slot++) {
+                if (copies[slot] != null) MemoryUtil.memFree(copies[slot].pixels);
+                copies[slot] = null;
+            }
+        }
         var failure = new ScreenTools.ScreenError("unavailable", "The screen's page was closed.");
         for (var call : pending) call.completeExceptionally(failure);
         // Native close completes raw DevTools futures synchronously; screen calls must fail first.
@@ -1106,10 +1113,11 @@ final class ScreenView implements ScreenBrowser.View {
     // Each names its browser, so a closed or replaced browser's late callbacks are ignored.
 
     @Override public void paint(ScreenBrowser source, boolean isPopup, Rectangle[] dirty, ByteBuffer frame, int width, int height) {
-        if (!live) return;
+        if (!live || source != browser) return;
         var target = isPopup ? popup : page;
         if (RenderSystem.isOnRenderThread()) {
-            if (source == browser) { target.upload(dirty, frame, width, height); if (!isPopup) painted(source, dirty, frame, width, height); }
+            target.upload(dirty, frame, width, height);
+            if (!isPopup) painted(source, dirty, frame, width, height);
             return;
         }
         // The frame is only valid during this call, so copy what changed before handing it over.
@@ -1152,6 +1160,7 @@ final class ScreenView implements ScreenBrowser.View {
             copy = copies[slot];
             copies[slot] = null;
         }
+        if (copy == null) return;
         if (copy.source == browser) {
             var changed = copy.dirty.toArray(Rectangle[]::new);
             target.upload(changed, copy.pixels, copy.width, copy.height);

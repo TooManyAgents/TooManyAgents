@@ -1003,7 +1003,12 @@ final class Chromium {
 
     private static void closeLater(ScreenBrowser browser) {
         closing.add(browser);
-        Minecraft.getInstance().schedule(() -> { if (closing.remove(browser)) browser.close(true); });
+        Minecraft.getInstance().schedule(Chromium::closeWaiting);
+    }
+
+    /** Every one, as leaving a world drops what was scheduled. */
+    private static void closeWaiting() {
+        for (var browser : closing) if (closing.remove(browser)) browser.close(true);
     }
 
     /** Called on the render thread as the game closes, after the world has saved. */
@@ -1024,7 +1029,7 @@ final class Chromium {
         app.dispose();
         // Chromium's shutdown finishes on the main thread, so keep its run loop turning until it does.
         while (CefApp.getState() != CefApp.CefAppState.TERMINATED && System.nanoTime() < deadline) {
-            closing.removeIf(browser -> { browser.close(true); return true; });
+            closeWaiting();
             pump();
         }
         LOG.debug("Chromium stopped: {}", CefApp.getState());

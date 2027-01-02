@@ -223,12 +223,14 @@ const markUser = (event: Event) => {
 for (const type of marks) host.addEventListener(type, markUser, { capture: true, passive: true });
 
 // Under X11 the game puts a paste in as one edit. Hand it over as a paste, so the shell doesn't run its lines.
+// A single character may be a typed emoji. xterm would leave it out while a shortcut's keys are still down.
 host.addEventListener("beforeinput", (event) => {
   const typed = userEvent?.type === "keypress";
   markUser(event);
   if (typed || event.inputType !== "insertText" || !event.data) return;
   event.preventDefault();
-  term.paste(event.data);
+  if ([...event.data].length > 1) term.paste(event.data);
+  else term.input(event.data);
 }, { capture: true });
 
 let inputQueue: Uint8Array[] = [];
@@ -275,7 +277,8 @@ term.onBinary((data) => send(Uint8Array.from(data, (c) => c.charCodeAt(0) & 0xff
 let sentSize = "";
 let resizing = false;
 const syncSize = async () => {
-  if (resizing || !live()) return;
+  // Not before the first output, where a question the resize raises would pass for an old one.
+  if (resizing || !live() || nextSeq === undefined) return;
   const size = `${term.cols}x${term.rows}`;
   if (size === sentSize || (session && size === `${session.cols}x${session.rows}`)) return void (sentSize = size);
   resizing = true;
@@ -338,7 +341,6 @@ async function poll() {
       if (!authorized) {
         updateSession(await query<Session>("state"));
         authorized = true;
-        void syncSize();
       }
       const { session: next, output } = await query<{ session: Session; output: Output }>(
         "output",
@@ -347,6 +349,7 @@ async function poll() {
       if (stopped) return;
       await writeOutput(output);
       updateSession(next);
+      void syncSize();
       retry = 250;
       if (output.chunks.length) continue;
       if (session?.status === "exited") return;

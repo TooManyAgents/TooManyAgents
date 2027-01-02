@@ -73,7 +73,7 @@ public final class AgentKey {
     public static void track(long window, int key, int scanCode, int action) {
         if (instance == null || window != Minecraft.getInstance().getWindow().handle()) return;
         if (matches(instance.key, key, scanCode)
-                || instance.rightAlt(key) && (action == InputConstants.RELEASE ? down() : Minecraft.getInstance().gui.screen() == null)) {
+                || instance.rightAlt(key) && (action == InputConstants.RELEASE ? down() : Minecraft.getInstance().gui.screen() == null && !toomanyagents.screens.ScreenInput.typing())) {
             if (action == InputConstants.PRESS) instance.chorded = false;
             if (action == InputConstants.RELEASE && instance.chorded) dropAccent(window);
             instance.down = action == InputConstants.RELEASE ? null : instance.key.getKey();
@@ -155,7 +155,7 @@ public final class AgentKey {
 
     /**
      * Whether this is Right Alt standing in for Left Alt, unless it has a use of its own. Some key remappers, such as
-     * Toshy, hold it in place of Left Alt while a letter is down. Only in the world: in chats it types characters like @.
+     * Toshy, hold it in place of Left Alt while a letter is down. Only while playing: in chats and on screens it types characters like @.
      */
     private boolean rightAlt(int code) {
         var right = InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_RALT);

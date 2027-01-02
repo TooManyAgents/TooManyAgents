@@ -106,6 +106,8 @@ public final class ScreenInput {
     static String fieldText(ScreenView view, ScreenView.Part part) { return typing == view && field == part ? fieldText.toString() : null; }
     static boolean fieldSelected() { return fieldSelected; }
     static boolean typing(ScreenView view) { return typing == view && (opened == view || Minecraft.getInstance().gui.screen() == null); }
+    /** Whether keys go to any screen rather than the game. */
+    public static boolean typing() { return typing != null && typing(typing); }
     static boolean pageTyping(ScreenView view) { return typing(view) && field == null; }
     static boolean pointing(ScreenView view) { return aim != null && aim.view == view && pointing(); }
     /** The crosshair is on the screen or its name. */
@@ -210,7 +212,7 @@ public final class ScreenInput {
     /** On 26.3 typed text arrives only while text input is on, which vanilla turns on just for its own fields. */
     private static void textInput(Minecraft mc) {
         //? if >=26.3 {
-        if (typing != null && typing(typing)) mc.textInputManager().startTextInput(ScreenInput.class);
+        if (typing()) mc.textInputManager().startTextInput(ScreenInput.class);
         else mc.textInputManager().stopTextInput(ScreenInput.class);
         //?}
     }
