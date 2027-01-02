@@ -1,6 +1,8 @@
 package toomanyagents.ui;
 
 import com.google.gson.JsonObject;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -12,7 +14,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 final class AgentItem {
     /** The cell it is laid out in. Its marks reach a little past it. */
     static final int CELL = 18;
-    private static final int BOB_MS = 2_200;
+    private static final int BOB_MS = 2_200, SETTLE_MS = 500;
     private static final float BOB = 1.5F;
     private static final int WHITE = 0xFFFFFFFF, FAINT = 0x73FFFFFF, SHADOW = 0xFF3F3F3F;
     private static final String[] ASKS = {".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."}, FAILED = {"#", "#", "#", "#", "#", ".", "#"};
@@ -23,7 +25,13 @@ final class AgentItem {
     // How much taller the bars of your voice get, lower at the ends so a loud one isn't a block.
     private static final int[] TALL = {2, 5, 7, 4, 2};
 
+    // Of the agents that bob or are still settling.
+    private static final Map<String, Bob> BOBS = new HashMap<>();
+
     private AgentItem() {}
+
+    /** How much of its bob an agent has, from 0 to 1, and when that was. */
+    private record Bob(float much, long at) {}
 
     /**
      * What its place adds: how many child threads are folded under it, the number key that opens it or 0, how picked it
@@ -38,7 +46,7 @@ final class AgentItem {
         String id = AgentModels.text(agent, "id");
         boolean working = AgentModels.text(agent, "activity").equals("working");
         // Each at a moment of its own, so a few at work don't move as one.
-        if (working) head -= (float) (1 - Math.cos((now + Math.floorMod(id.hashCode(), BOB_MS)) % BOB_MS / (double) BOB_MS * 2 * Math.PI)) * BOB / 2;
+        head -= bob(id, working, now) * (float) (1 - Math.cos((now + Math.floorMod(id.hashCode(), BOB_MS)) % BOB_MS / (double) BOB_MS * 2 * Math.PI)) * BOB / 2;
         var portrait = AgentPortraits.of(agent, Math.round(CELL * Picture.pixels(g)));
         if (portrait != null) {
             if (extra.picked > 0) portrait.outline(g, x, head, Math.round(255 * Math.min(1, extra.picked)) << 24 | 0xFFFFFF);
@@ -62,6 +70,15 @@ final class AgentItem {
             g.text(font, count, x + CELL + 3 - font.width(count), y + 11, WHITE, true);
         }
         g.pose().popMatrix();
+    }
+
+    /** Comes in and goes over SETTLE_MS, so a head never jumps to where the bob is. */
+    private static float bob(String id, boolean working, long now) {
+        var was = BOBS.getOrDefault(id, new Bob(0, now));
+        float step = (now - was.at) / (float) SETTLE_MS, much = Math.clamp(was.much + (working ? step : -step), 0, 1);
+        if (working || much > 0) BOBS.put(id, new Bob(much, now));
+        else BOBS.remove(id);
+        return much;
     }
 
     /** The one mark at the top right, which matters most: your voice going to it, a question, a failure, its pin, its call, then something unread. */

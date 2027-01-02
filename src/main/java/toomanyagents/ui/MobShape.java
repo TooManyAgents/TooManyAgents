@@ -166,44 +166,72 @@ record MobShape(List<Part> parts, boolean hasHead) {
         var face = new Face(raw.at, u, v, raw.color, pixels, raw.bright, raw.front);
         var seen = seen(face);
         if (seen == null) return null;
+        var box = seen.box;
         var middle = new Vector3f();
-        for (var corner : seen) middle.add(corner.x / seen.length, corner.y / seen.length, corner.z / seen.length);
-        float area = new Vector3f(seen[1]).sub(seen[0]).cross(new Vector3f(seen[2]).sub(seen[1])).length();
-        return new Part(face, seen, area, middle, turns);
+        for (var corner : box) middle.add(corner.x / box.length, corner.y / box.length, corner.z / box.length);
+        float area = new Vector3f(box[1]).sub(box[0]).cross(new Vector3f(box[2]).sub(box[1])).length();
+        // The sides of a box without thickness, as flat parts are.
+        if (area < 1e-8) return null;
+        return new Part(face, seen.edge, area, middle, turns);
     }
 
-    /** The corners of the part of a face its texture isn't clear on, or null when it is clear all over. */
-    private static Vector3f[] seen(Face face) {
-        if (!face.even()) return face.at();
+    /** What shows of a face: the corners of the box around it, and those of its own edge, which can be far inside the box's. */
+    private record Seen(Vector3f[] box, Vector3f[] edge) {
+        Seen(Vector3f[] all) { this(all, all); }
+    }
+
+    /** The part of a face its texture isn't clear on, or null when it is clear all over. */
+    private static Seen seen(Face face) {
+        if (!face.even()) return new Seen(face.at());
         float[] u = face.u(), v = face.v();
-        float au = u[1] - u[0], av = v[1] - v[0], bu = u[3] - u[0], bv = v[3] - v[0], det = au * bv - bu * av;
-        if (Math.abs(det) < 1e-9) return face.at();
+        if (Math.abs((u[1] - u[0]) * (v[3] - v[0]) - (u[3] - u[0]) * (v[1] - v[0])) < 1e-9) return new Seen(face.at());
         var texture = face.texture();
         int width = texture.width(), height = texture.height();
         float left = Math.min(Math.min(u[0], u[1]), Math.min(u[2], u[3])), right = Math.max(Math.max(u[0], u[1]), Math.max(u[2], u[3])),
             top = Math.min(Math.min(v[0], v[1]), Math.min(v[2], v[3])), bottom = Math.max(Math.max(v[0], v[1]), Math.max(v[2], v[3]));
         // Repeated over and over, as a beam's is.
-        if (!(right - left <= 2 && bottom - top <= 2)) return face.at();
-        int x0 = Integer.MAX_VALUE, y0 = Integer.MAX_VALUE, x1 = Integer.MIN_VALUE, y1 = Integer.MIN_VALUE;
-        for (int y = (int) Math.floor(top * height + 0.01F); y < bottom * height - 0.01F; y++) for (int x = (int) Math.floor(left * width + 0.01F); x < right * width - 0.01F; x++) {
-            if (texture.at(x, y) >>> 24 <= Picture.CUT) continue;
-            x0 = Math.min(x0, x);
-            y0 = Math.min(y0, y);
-            x1 = Math.max(x1, x + 1);
-            y1 = Math.max(y1, y + 1);
+        if (!(right - left <= 2 && bottom - top <= 2)) return new Seen(face.at());
+        // From its first pixel that shows to its last, row by row, with rows alike as one: left, top, right, bottom.
+        var rows = new ArrayList<int[]>();
+        for (int y = (int) Math.floor(top * height + 0.01F); y < bottom * height - 0.01F; y++) {
+            int from = Integer.MAX_VALUE, to = Integer.MIN_VALUE;
+            for (int x = (int) Math.floor(left * width + 0.01F); x < right * width - 0.01F; x++) if (texture.at(x, y) >>> 24 > Picture.CUT) {
+                from = Math.min(from, x);
+                to = x + 1;
+            }
+            if (to < from) continue;
+            var last = rows.isEmpty() ? null : rows.getLast();
+            if (last != null && last[0] == from && last[2] == to && last[3] == y) last[3] = y + 1;
+            else rows.add(new int[]{from, y, to, y + 1});
         }
-        if (x0 > x1) return null;
-        left = Math.max(left, x0 / (float) width);
-        right = Math.min(right, x1 / (float) width);
-        top = Math.max(top, y0 / (float) height);
-        bottom = Math.min(bottom, y1 / (float) height);
+        if (rows.isEmpty()) return null;
+        int[] box = rows.getFirst().clone();
+        var edge = new ArrayList<Vector3f>();
+        for (int[] row : rows) {
+            box[0] = Math.min(box[0], row[0]);
+            box[2] = Math.max(box[2], row[2]);
+            box[3] = row[3];
+            edge.addAll(List.of(corners(face, row, left, top, right, bottom)));
+        }
+        return new Seen(corners(face, box, left, top, right, bottom), edge.toArray(Vector3f[]::new));
+    }
+
+    /** Where the corners of this box of its texture's pixels are on a face that has the texture between these edges. */
+    private static Vector3f[] corners(Face face, int[] box, float left, float top, float right, float bottom) {
+        float[] u = face.u(), v = face.v();
+        float au = u[1] - u[0], av = v[1] - v[0], bu = u[3] - u[0], bv = v[3] - v[0], det = au * bv - bu * av;
+        float width = face.texture().width(), height = face.texture().height();
+        left = Math.max(left, box[0] / width);
+        top = Math.max(top, box[1] / height);
+        right = Math.min(right, box[2] / width);
+        bottom = Math.min(bottom, box[3] / height);
         float[] us = {left, right, right, left}, vs = {top, top, bottom, bottom};
-        var seen = new Vector3f[4];
+        var corners = new Vector3f[4];
         for (int i = 0; i < 4; i++) {
             float du = us[i] - u[0], dv = vs[i] - v[0], a = (du * bv - dv * bu) / det, b = (dv * au - du * av) / det;
-            seen[i] = new Vector3f(face.at()[0]).add(new Vector3f(face.at()[1]).sub(face.at()[0]).mul(a)).add(new Vector3f(face.at()[3]).sub(face.at()[0]).mul(b));
+            corners[i] = new Vector3f(face.at()[0]).add(new Vector3f(face.at()[1]).sub(face.at()[0]).mul(a)).add(new Vector3f(face.at()[3]).sub(face.at()[0]).mul(b));
         }
-        return seen;
+        return corners;
     }
 
     // --- its renderer
