@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { readdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
 import { inWorld, relativeInside } from "../paths.js";
@@ -37,7 +38,7 @@ function place(session: AgentSession) {
 
 /** Without what the agent or BB added for itself, such as thread storage, a repository's .git and folders for temporary files, and what is in another of them. */
 const chosen = (extra: string[], { folder, root }: { folder: string; root: string }) => [...new Set(extra.map((path) => resolve(path)))].filter((path) =>
-  existsSync(path) && !/[\\/](\.|thread-storage[\\/])|^(\/private)?(\/tmp|\/var\/folders)\//.test(path)
+  existsSync(path) && !/[\\/](\.|thread-storage[\\/])|^(\/private)?(\/tmp|\/var\/folders)\//.test(path) && relativeInside(tmpdir(), path) === null
     && ![folder, root].some((own) => relativeInside(own, path) !== null || relativeInside(path, own) !== null))
   .filter((path, _, all) => !all.some((other) => other !== path && relativeInside(other, path) !== null));
 

@@ -26,7 +26,8 @@ final class FileWatches {
     private static final int MAX_GROUPS = 32, MAX_SUBSCRIPTIONS = 64, MAX_INPUTS = 512, MAX_EVENTS = 256;
     private static final Semaphore THREADS = new Semaphore(MAX_GROUPS);
     private static final int CONTENT = 1, STRUCTURE = 2, GIT = 4, RULES = 8, ALL = 15;
-    private static final boolean MAC = System.getProperty("os.name", "").startsWith("Mac"), WINDOWS = com.sun.jna.Platform.isWindows();
+    private static final boolean MAC = System.getProperty("os.name", "").startsWith("Mac"), WINDOWS = com.sun.jna.Platform.isWindows(), LINUX = !MAC && !WINDOWS;
+    private static final WatchEvent.Kind<?>[] KINDS = { StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_DELETE, StandardWatchEventKinds.ENTRY_MODIFY };
     private static final ScheduledExecutorService LOOP = Executors.newSingleThreadScheduledExecutor(r -> daemon(r, "screen-file-watches"));
     // All maps belong to LOOP. Native callbacks see only immutable snapshots and bounded dirty bits.
     private static final Map<ScreenView.Access, Subscription> subscriptions = new HashMap<>();
@@ -190,6 +191,7 @@ final class FileWatches {
                     continue; // These rare broad ancestor changes are reconciled quietly every 30 seconds.
                 }
                 if (WINDOWS && inside) path = "*" + path; // Kept apart from a one-folder watch of the same folder.
+                if (LINUX) path = ""; // It can't watch a tree, so one group watches every folder.
                 if (!desired.containsKey(path) && desired.size() >= MAX_GROUPS) { sub.limited = true; continue; }
                 desired.computeIfAbsent(path, ignored -> new ArrayList<>()).add(new Target(sub, input));
             }
@@ -208,6 +210,7 @@ final class FileWatches {
             } else {
                 group.targets = List.copyOf(entry.getValue());
                 if (!group.running) group.start();
+                else if (LINUX) group.watchFolders();
             }
         }
         groupCount = groups.size(); subscriptionCount = (int) subscriptions.values().stream().filter(s -> s.subscribed).count();
@@ -273,6 +276,7 @@ final class FileWatches {
         volatile List<Target> targets = List.of();
         volatile WatchService service;
         volatile boolean running;
+        private Set<WatchKey> folders = Set.of();
         Group(String path, boolean tree) { this.path = path; this.tree = tree; }
         void start() {
             if (stopped.get() || running) return;
@@ -310,18 +314,37 @@ final class FileWatches {
                     interest.input.kind() == FileWatchInput.Kind.CONTENT ? interest.input.path() : null, full);
             }
         }
+        /** Linux only, on LOOP: watches the targets' folders and no others. */
+        void watchFolders() {
+            var watch = service;
+            if (watch == null || stopped.get()) return;
+            var keys = new HashMap<String, WatchKey>();
+            for (var target : targets) {
+                try {
+                    var key = keys.get(target.interest.directory);
+                    if (key == null) keys.put(target.interest.directory, key = Path.of(target.interest.directory).register(watch, KINDS));
+                    // It may have changed after it was read and before it was watched.
+                    if (!folders.contains(key)) target.subscription.dirty(ALL, null, true);
+                } catch (IOException | ClosedWatchServiceException unavailable) { target.subscription.limited = true; }
+            }
+            var watched = Set.copyOf(keys.values());
+            for (var key : folders) if (!watched.contains(key)) key.cancel();
+            folders = watched;
+        }
         void portable() throws Exception {
             try (var watch = FileSystems.getDefault().newWatchService()) {
                 service = watch;
                 if (stopped.get()) return;
-                Path directory = Path.of(path);
-                var kinds = new WatchEvent.Kind<?>[] { StandardWatchEventKinds.ENTRY_CREATE, StandardWatchEventKinds.ENTRY_DELETE, StandardWatchEventKinds.ENTRY_MODIFY };
-                // Events then name paths below the root, so they match interests as the Mac stream's do.
-                if (tree) directory.register(watch, kinds, com.sun.nio.file.ExtendedWatchEventModifier.FILE_TREE);
-                else directory.register(watch, kinds);
-                event(path, true, true);
+                if (LINUX) LOOP.execute(this::watchFolders);
+                else {
+                    // Events then name paths below the root, so they match interests as the Mac stream's do.
+                    if (tree) Path.of(path).register(watch, KINDS, com.sun.nio.file.ExtendedWatchEventModifier.FILE_TREE);
+                    else Path.of(path).register(watch, KINDS);
+                    event(path, true, true);
+                }
                 while (!stopped.get()) {
                     var key = watch.take();
+                    var directory = (Path) key.watchable();
                     var events = key.pollEvents();
                     if (events.size() > MAX_EVENTS) event(path, true, true);
                     else for (var change : events) {
@@ -329,7 +352,10 @@ final class FileWatches {
                         else if (change.context() instanceof Path name)
                             event(directory.resolve(name).toString(), change.kind() != StandardWatchEventKinds.ENTRY_MODIFY, false);
                     }
-                    if (!key.reset()) { event(path, true, true); break; }
+                    if (!key.reset()) {
+                        event(path, true, true);
+                        if (!LINUX) break;
+                    }
                 }
             } finally { service = null; }
         }

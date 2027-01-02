@@ -53,6 +53,8 @@ let wake: (() => void) | undefined;
 let lastUserInput = -Infinity;
 let noticeTimer: number | undefined;
 let writingOutput = false;
+let replaying = false;
+let cursorAsked: { row: number; column: number } | undefined;
 let userEvent: Event | undefined;
 
 const query = <T>(op: string, args: object = {}) =>
@@ -184,6 +186,14 @@ const fit = new FitAddon();
 term.loadAddon(fit);
 // Terminal output cannot read or write the clipboard.
 term.parser.registerOscHandler(52, () => true);
+// After a resize, Windows' console asks where the cursor is and holds output back until it's told. Questions in old
+// output are past answering: the shell would take the answer as typing.
+term.parser.registerCsiHandler({ final: "n" }, ([kind]) => {
+  if (kind !== 6) return false;
+  const { cursorX, cursorY } = term.buffer.active;
+  if (!replaying) cursorAsked = { row: cursorY + 1, column: Math.min(cursorX + 1, term.cols) };
+  return true;
+});
 
 // Cmd-C on macOS is a browser copy that xterm already handles. Elsewhere Ctrl-C stays a signal and
 // Ctrl-Shift-C/V copy and paste.
@@ -304,6 +314,7 @@ const reportEditing = (editing: boolean) => {
 const writeOutput = (output: Output) =>
   new Promise<void>((resolve) => {
     const chunks = output.chunks.filter((chunk) => nextSeq === undefined || chunk.seq >= nextSeq);
+    replaying = nextSeq === undefined;
     nextSeq = Math.max(nextSeq ?? 0, output.nextSeq);
     if (!chunks.length) return resolve();
     const parts = chunks.map((chunk) => bytes(chunk.dataBase64));
@@ -313,6 +324,8 @@ const writeOutput = (output: Output) =>
     writingOutput = true;
     term.write(all, () => {
       writingOutput = false;
+      if (cursorAsked) void query("cursor", cursorAsked).catch(() => {});
+      cursorAsked = undefined;
       resolve();
     });
   });

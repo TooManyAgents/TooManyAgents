@@ -999,11 +999,12 @@ final class FilePicker {
         String text = look.field();
         int room = p.width() - 8;
         boolean editing = look.typing() && focus == Focus.PATH;
+        int last = text.length() - font.plainSubstrByWidth(text, room, true).length();
         if (editing) {
-            fieldStart = Math.min(fieldStart, caret);
+            fieldStart = Math.min(Math.min(fieldStart, caret), last);
             if (font.width(text.substring(fieldStart, caret)) > room)
                 fieldStart = caret - font.plainSubstrByWidth(text.substring(0, caret), room, true).length();
-        } else fieldStart = text.length() - font.plainSubstrByWidth(text, room, true).length();
+        } else fieldStart = last;
         String visible = font.plainSubstrByWidth(text.substring(fieldStart), room);
         int textX = p.x() + 4, textY = p.y() + 4, end = fieldStart + visible.length();
         int low = Math.clamp(Math.min(caret, anchor), fieldStart, end), high = Math.clamp(Math.max(caret, anchor), fieldStart, end);

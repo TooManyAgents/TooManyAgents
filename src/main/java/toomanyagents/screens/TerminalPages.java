@@ -92,6 +92,12 @@ final class TerminalPages {
                         if (!view.recentInput()) throw new IllegalStateException("Terminal input needs your player's keyboard or paste.");
                         args.add("dataBase64", data.get("dataBase64"));
                     }
+                    // The terminal's answer to a program, not typing: only two numbers ever reach the shell.
+                    case "cursor" -> {
+                        op = "input";
+                        String answer = "\u001b[" + data.get("row").getAsInt() + ";" + data.get("column").getAsInt() + "R";
+                        args.addProperty("dataBase64", java.util.Base64.getEncoder().encodeToString(answer.getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+                    }
                     default -> throw new IllegalArgumentException("Unknown terminal operation.");
                 }
                 view.terminalPending++;

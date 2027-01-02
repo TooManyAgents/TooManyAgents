@@ -130,7 +130,7 @@ function parts({ type, message }: Entry, running: Map<string, Extract<Part, { ki
     }
     if (block.type === "tool_use") {
       const input = (block.input ?? {}) as Record<string, unknown>;
-      const part = block.name === "Bash" && typeof input.command === "string"
+      const part = (block.name === "Bash" || block.name === "PowerShell") && typeof input.command === "string"
         ? { kind: "command" as const, command: input.command, output: "", failed: false }
         : { kind: "tool" as const, name: block.name ?? "", arguments: briefArguments(input), output: "", failed: false };
       running.set(block.id ?? "", part);
