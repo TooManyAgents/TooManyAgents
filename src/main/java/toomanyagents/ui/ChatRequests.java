@@ -36,6 +36,9 @@ final class ChatRequests {
     private boolean focused;
     /** The key named by the hovered choice or button, drawn after the card. */
     private String tip;
+    // The request whose long text is shown whole, how many of its lines fit, the first of them, and where they are drawn.
+    private String whole = "";
+    private int rows, first, textTop, textBottom;
 
     /**
      * @param respond sends a resolution; the future settles when the agent's state has it
@@ -49,8 +52,8 @@ final class ChatRequests {
         this.relayout = relayout;
     }
 
-    /** Takes the agent's interactions; returns the height the dock will draw. */
-    int layout(Font font, JsonArray interactions, int width) {
+    /** Takes the agent's interactions; returns the height the dock will draw, within room unless it takes more to answer. */
+    int layout(Font font, JsonArray interactions, int width, int room) {
         this.font = font;
         this.width = width;
         var waiting = new ArrayList<JsonObject>();
@@ -65,7 +68,13 @@ final class ChatRequests {
         pending = waiting;
         editor();
         if (pending.isEmpty()) return 0;
-        return openHeight(open()) + slivers();
+        var request = open();
+        int lines = text(request).size();
+        rows = Math.min(lines, MAX_BODY - 1);
+        first = Math.clamp(first, 0, lines - rows);
+        if (whole.equals(request.id())) rows = Math.clamp(rows + (room - openHeight(request) - slivers()) / ROW, rows, lines);
+        first = Math.clamp(first, 0, lines - rows);
+        return openHeight(request) + slivers();
     }
 
     /** True while keys belong to an answer being written rather than the composer. */
@@ -117,12 +126,21 @@ final class ChatRequests {
 
     private int labelX() { return PAD + KeyBadge.width("9") + 5; }
 
+    private List<FormattedCharSequence> text(AgentRequest request) { return font.split(Component.literal(ChatFont.shown(request.text())), inner()); }
+
+    /** Long text shows its start and a row that opens the rest. */
+    private static boolean clamped(List<FormattedCharSequence> text) { return text.size() > MAX_BODY; }
+
     private List<FormattedCharSequence> body(AgentRequest request) {
-        var lines = font.split(Component.literal(ChatFont.shown(request.text())), inner());
-        if (lines.size() <= MAX_BODY) return lines;
-        var shown = new ArrayList<>(lines.subList(0, MAX_BODY - 1));
-        shown.add(Component.literal("…").getVisualOrderText());
-        return shown;
+        var text = text(request);
+        if (!clamped(text)) return text;
+        return whole.equals(request.id()) ? text.subList(first, first + rows) : text.subList(0, MAX_BODY - 1);
+    }
+
+    private void toggle(AgentRequest request) {
+        whole = whole.equals(request.id()) ? "" : request.id();
+        first = 0;
+        relayout.run();
     }
 
     private List<FormattedCharSequence> descriptionLines(AgentRequest.Choice choice) {
@@ -137,6 +155,7 @@ final class ChatRequests {
 
     private int openHeight(AgentRequest request) {
         int height = 4 + ROW + body(request).size() * ROW + 4;
+        if (clamped(text(request))) height += ROW;
         if (request.note() != null) height += ROW;
         for (var choice : request.choices()) height += choiceHeight(choice);
         if (request.writing()) height += editor.getHeight() + 4;
@@ -189,7 +208,21 @@ final class ChatRequests {
             graphics.text(font, count, x1 - PAD - font.width(count), y + 2, Composer.DIM, false);
         }
         y += ROW;
+        textTop = y;
         for (var line : body(request)) { graphics.text(font, line, x0 + PAD, y + 2, Composer.WHITE, false); y += ROW; }
+        textBottom = y;
+        int lines = text(request).size();
+        if (lines > MAX_BODY) {
+            boolean shown = whole.equals(request.id()), over = Composer.within(mouseX, mouseY, x0 + 2, y, x1 - 2, y + ROW);
+            if (over) graphics.fill(x0 + 2, y, x1 - 2, y + ROW, Composer.HOVER);
+            graphics.text(font, shown ? "Show less" : "Show all " + lines + " lines", x0 + PAD, y + 2, over ? Composer.WHITE : Composer.MUTED, false);
+            if (shown && rows < lines) {
+                String place = "Lines " + (first + 1) + "-" + (first + rows) + " of " + lines;
+                graphics.text(font, place, x1 - PAD - font.width(place), y + 2, Composer.DIM, false);
+            }
+            hits.add(new Hit(x0 + 2, y, x1 - 2, y + ROW, () -> toggle(request)));
+            y += ROW;
+        }
         if (request.note() != null) { graphics.text(font, request.note(), x0 + PAD, y + 2, Composer.DIM, false); y += ROW; }
         y += 4;
         var choices = request.choices();
@@ -259,6 +292,13 @@ final class ChatRequests {
         for (var hit : List.copyOf(hits)) if (button == InputConstants.MOUSE_BUTTON_LEFT && hit.contains(x, y)) { hit.action().run(); return true; }
         blur();
         return false;
+    }
+
+    /** Scrolls text shown whole that doesn't fit. */
+    boolean mouseScrolled(double y, double vertical) {
+        if (pending.isEmpty() || !whole.equals(open().id()) || y < textTop || y >= textBottom) return false;
+        first = Math.clamp(first - (int) Math.signum(vertical) * 3, 0, text(open()).size() - rows);
+        return true;
     }
 
     boolean mouseDragged(double x, double y, int button, double dx, double dy) {

@@ -185,12 +185,16 @@ public final class AgentInteractions {
     }
 
     /** The reason, then what approving grants, so nothing is granted unseen. */
-    private static String approvalLine(JsonObject interaction) {
-        var payload = AgentModels.object(interaction, "payload");
-        String reason = AgentModels.text(payload, "reason"), subject = approvalSubject(interaction).replaceAll("\n+", ", ");
+    private static String approvalLine(JsonObject interaction) { return approval(interaction, approvalSubject(interaction).replaceAll("\n+", ", ")); }
+
+    /** The same with its lines as they are, where there is room for them. */
+    static String approvalText(JsonObject interaction) { return approval(interaction, approvalSubject(interaction)); }
+
+    private static String approval(JsonObject interaction, String subject) {
+        String reason = AgentModels.text(AgentModels.object(interaction, "payload"), "reason");
         if (reason.isBlank()) return subject;
         if (subject.isBlank()) return reason;
-        return reason + (reason.matches(".*[.!?:]") ? " " : ": ") + subject;
+        return reason + (reason.matches(".*[.!?:]") ? "" : ":") + (subject.contains("\n") ? "\n" : " ") + subject;
     }
 
     private static String approvalSubject(JsonObject interaction) {

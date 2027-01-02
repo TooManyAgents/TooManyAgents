@@ -132,7 +132,7 @@ final class AgentRequest {
     }
 
     /** What's asked, in full: the approval's reason and subject, the open question, or the form's title. */
-    String text() { return AgentInteractions.said(interaction); }
+    String text() { return approval() ? AgentInteractions.approvalText(interaction) : AgentInteractions.said(interaction); }
 
     /** A line under what's asked: how to answer, or that it can't be answered here. */
     String note() {

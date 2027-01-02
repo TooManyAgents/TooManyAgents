@@ -2867,9 +2867,9 @@ public final class AgentChatScreen extends PlainInputScreen {
         int chipsY = composerTop() - callHeight() - attachmentHeight;
         queueHeight = queue().layout(font, AgentModels.queuedMessages(state), AgentModels.failedTurn(state), state.has("canSteer") && state.get("canSteer").getAsBoolean(),
             contentWidth - 8, Math.max(0, height - 240));
-        requestsHeight = requests().layout(font, AgentModels.interactions(state), contentWidth - 8);
-        int stack = queueHeight + requestsHeight + (queueHeight > 0 && requestsHeight > 0 ? 4 : 0);
         int support = supportHeight();
+        requestsHeight = requests().layout(font, AgentModels.interactions(state), contentWidth - 8, chipsY - transcriptTop - queueHeight - support - 60);
+        int stack = queueHeight + requestsHeight + (queueHeight > 0 && requestsHeight > 0 ? 4 : 0);
         supportTop = chipsY - (stack == 0 ? 0 : stack + 4) - (support == 0 ? 0 : support + 4);
         transcriptBottom = supportTop - 2;
         int chipX = left;
@@ -3532,6 +3532,7 @@ public final class AgentChatScreen extends PlainInputScreen {
             if (composer.isMouseOver(mouseX, mouseY)) return composer.mouseScrolled(mouseX, mouseY, horizontal, vertical);
             return true;
         }
+        if (requests().mouseScrolled(mouseY, vertical)) return true;
         if (queue().mouseScrolled(mouseX, mouseY, vertical, left, left + contentWidth, transcriptBottom + 4, transcriptBottom + 4 + queueHeight)) return true;
         if (composerOnly()) return true;
         if (choosing()) { choices.mouseScrolled(mouseX, vertical); return true; }
